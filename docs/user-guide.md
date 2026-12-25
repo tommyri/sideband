@@ -362,6 +362,23 @@ your choices.
 Emoji motion follows your computer’s reduced motion setting. Choose a
 skin tone for each server in the emoji picker.
 
+## Your stats
+
+Sideband counts your time in voice rooms, who you spent it with, how much you
+talked, and the screens you shared or watched. It never records what anyone
+says, writes or shows. Nobody else can see your stats, and there is no page
+for them in the app yet.
+
+A message says so the first time you connect with a profile on a computer.
+Recording starts when that message is on screen. Open **Settings → Privacy →
+Your stats** to turn it off for that profile on that computer, or to delete
+what is there.
+
+With a sync server, your computers share your stats and the server keeps an
+encrypted copy. **Delete my stats** then also deletes them there and on your
+other computers, once they are online. Profile backups include your stats, and
+a backup file you have saved keeps its copy.
+
 ## Talk
 
 Select a voice room once to read its chat. To talk, choose **Join voice**

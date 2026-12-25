@@ -190,7 +190,7 @@ pub async fn share_privacy(
 }
 
 impl ShareView {
-    fn paused(&mut self, reason: Option<&'static str>) {
+    pub(super) fn paused(&mut self, reason: Option<&'static str>) {
         self.id = Id::generate().to_string();
         self.state = "paused".into();
         self.reason = reason;

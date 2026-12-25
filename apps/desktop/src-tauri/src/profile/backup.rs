@@ -7,8 +7,12 @@ use crate::{
     state::{AppState, lock},
     types::ApiError,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
-use ss_client_core::profile::ProfileCredentials;
+use ss_client_core::{
+    profile::ProfileCredentials,
+    stats::{Month, PartId, unpack},
+};
 use ss_core::Id;
 use ss_net::pins::ServerId;
 use std::{
@@ -52,6 +56,9 @@ struct Body {
     grants: Grants,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     relay: Option<super::relay::SyncServer>,
+    /// The member's stats, one compressed part for each computer and month.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    stats: Vec<String>,
 }
 
 impl Body {
@@ -67,7 +74,15 @@ impl Body {
                 return Err(damaged());
             }
         }
-        Ok(())
+        self.parts().map(drop)
+    }
+
+    fn parts(&self) -> Result<Vec<(PartId, Month)>, ApiError> {
+        let read = |part: &String| unpack(&STANDARD.decode(part).ok()?).ok();
+        self.stats
+            .iter()
+            .map(|part| read(part).ok_or_else(damaged))
+            .collect()
     }
 }
 
@@ -120,8 +135,10 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
             roster: BTreeMap::default(),
             relays: None,
             devices: BTreeMap::default(),
+            stats_cleared: record.stats_cleared,
         },
         grants,
+        stats: Vec::new(),
     };
     body.validate()?;
     Ok((Zeroizing::new(*root), body))
@@ -147,8 +164,13 @@ pub(super) fn current_grant(
     }
 }
 
-fn export(path: &Path, vault: &impl Vault) -> Result<(Vec<u8>, String), ApiError> {
-    let (root, body) = portable(path, vault)?;
+pub(super) fn export(path: &Path, vault: &impl Vault) -> Result<(Vec<u8>, String), ApiError> {
+    let (root, mut body) = portable(path, vault)?;
+    body.stats = crate::stats::packed(path)
+        .map_err(storage_error)?
+        .iter()
+        .map(|part| STANDARD.encode(part))
+        .collect();
     format::seal(root.as_ref(), &body)
 }
 
@@ -159,10 +181,20 @@ pub(super) fn transfer(path: &Path, vault: &impl Vault) -> Result<Zeroizing<Vec<
     Ok(bytes)
 }
 
-fn restore(path: &Path, file: &[u8], words: &str, vault: &impl Vault) -> Result<String, ApiError> {
+pub(super) fn restore(
+    path: &Path,
+    file: &[u8],
+    words: &str,
+    vault: &impl Vault,
+) -> Result<String, ApiError> {
     let (root, body) = format::open(file, words)?;
     let destination = super::selection::import_path(path, &root, vault)?;
-    install_portable(&destination, &root, body, vault)
+    let parts = body.parts()?;
+    let name = install_portable(&destination, &root, body, vault)?;
+    // The profile is back and cannot be restored twice, so a full disk here
+    // must not look like a failed restore.
+    let _ = crate::stats::restore(&destination, parts);
+    Ok(name)
 }
 
 pub(super) fn install_transfer(

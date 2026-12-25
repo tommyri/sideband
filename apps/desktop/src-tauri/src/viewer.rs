@@ -239,6 +239,20 @@ impl Viewers {
             .collect()
     }
 
+    /// Every open viewer for the member's own stats: its label, server and
+    /// track, and whether it is playing.
+    pub(crate) fn recorded(&self) -> Vec<(String, String, u32, bool)> {
+        lock(&self.0)
+            .iter()
+            .filter(|(_, viewer)| !viewer.output.borrow().closed)
+            .map(|(label, viewer)| {
+                let stats = lock(&viewer.stats);
+                let playing = stats.state == "playing";
+                (label.clone(), stats.server.clone(), stats.track, playing)
+            })
+            .collect()
+    }
+
     pub(crate) fn watching(&self, server: &str) -> Vec<Watching> {
         lock(&self.0)
             .values()

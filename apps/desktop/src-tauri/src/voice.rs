@@ -6,7 +6,8 @@ use crate::{
     voice_view::{self, ActiveVoiceView, MemberAction, ServerView, SpeakingView},
 };
 use ss_client_core::{
-    AudioConfig, Client, ConnectionState, Error, StateStore, VoiceSession, v1, voice::Membership,
+    AudioConfig, Client, ConnectionState, Error, StateStore, VoiceSession, stats::VoiceSample, v1,
+    voice::Membership,
 };
 use ss_core::Id;
 use ss_net::pins::ServerId;
@@ -56,6 +57,48 @@ impl ActiveVoice {
         self.deafened = self.session.self_deafened();
         if old != (self.muted, self.deafened) {
             self.store.local_call_changed();
+        }
+    }
+    /// This moment in the room, for the member's own stats.
+    pub(crate) fn recorded(&self, profile: String) -> VoiceSample {
+        let room = self.session.channel();
+        let own = self.session.connection();
+        let (seated, moderated, others, names) =
+            self.session.with_membership(|membership, state| {
+                let here = |seat: &&v1::VoiceState| {
+                    seat.channel_id.as_deref() == Some(room.as_bytes().as_slice())
+                };
+                let others: std::collections::BTreeSet<Id> = state
+                    .voice_states
+                    .iter()
+                    .filter(|(conn, seat)| **conn != own && here(seat))
+                    // Their earlier connection can keep a seat for a while.
+                    .filter(|(_, seat)| {
+                        state
+                            .own_user
+                            .as_ref()
+                            .is_none_or(|own| own.id != seat.user_id)
+                    })
+                    .filter_map(|(_, seat)| Id::try_from(seat.user_id.as_ref()).ok())
+                    .collect();
+                (
+                    membership == Membership::Seated,
+                    state.voice_states.get(&own).is_some_and(|s| s.server_mute),
+                    others.clone(),
+                    crate::stats::names(state, room, others),
+                )
+            });
+        VoiceSample {
+            session: self.playback_id.to_string(),
+            profile,
+            server: self.server.as_str().into(),
+            room,
+            names,
+            seated,
+            muted: moderated || self.session.self_muted(),
+            deafened: self.session.self_deafened(),
+            others,
+            speech: self.session.speech(),
         }
     }
     // Stable over roster refreshes. Even rejoining the same room on the

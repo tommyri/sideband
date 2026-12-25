@@ -7,13 +7,14 @@ use super::{
     parse_server_id, record, servers, storage_error, unlock_relay_key, vault, verified_copy,
 };
 use crate::{
-    profile::{Vault, backup, devices, roster, selection},
+    profile::{Vault, backup, devices, latest_clear, roster, selection},
     state::lock,
+    stats::sync as stats,
 };
 use ss_client_core::{ServerAddr, profile_sync::RelayAccess};
 use ss_net::pins::PinStore;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -63,6 +64,8 @@ impl ProfileSync {
 pub(crate) struct Synced {
     /// The sync server holds this device's history.
     pub reached: bool,
+    /// The sync servers that hold it.
+    pub servers: BTreeSet<String>,
     pub changed: bool,
     pub photo_revision: Option<i64>,
     /// Memberships another device removed.
@@ -157,6 +160,7 @@ pub(super) struct Exchanged {
     pub(super) roster: roster::Roster,
     relays: Option<RelaySet>,
     devices: devices::Directory,
+    stats_cleared: Option<i64>,
 }
 
 pub(super) async fn exchange(
@@ -216,6 +220,7 @@ pub(super) async fn exchange(
         let mut directory = remote.devices.clone();
         devices::merge(&mut directory, &local.devices);
         devices::validate(&directory)?;
+        let stats_cleared = latest_clear(remote.stats_cleared, local.stats_cleared);
         let held = Exchanged {
             photo_revision: remote.photo_revision,
             photo: remote.photo.clone(),
@@ -225,6 +230,7 @@ pub(super) async fn exchange(
             roster: members.clone(),
             relays: relays.clone(),
             devices: directory.clone(),
+            stats_cleared,
         };
         if etag.is_some()
             && !update_photo
@@ -233,6 +239,7 @@ pub(super) async fn exchange(
             && remote.roster == members
             && remote.relays == relays
             && remote.devices == directory
+            && remote.stats_cleared == stats_cleared
         {
             return Ok(held);
         }
@@ -245,6 +252,7 @@ pub(super) async fn exchange(
         remote.roster = members;
         remote.relays = relays;
         remote.devices = directory;
+        remote.stats_cleared = stats_cleared;
         let ciphertext = key
             .seal(&serde_json::to_vec(&remote).map_err(storage_error)?)
             .map_err(api_error)?;
@@ -312,11 +320,15 @@ async fn reconcile(
     if appearance_saved {
         rec.previous_appearance = None;
     }
+    let stats_cleared = latest_clear(rec.stats_cleared, held.stats_cleared);
+    let deleted_stats = rec.stats_cleared != stats_cleared;
+    rec.stats_cleared = stats_cleared;
     let joined = rec.profile.memberships != listed;
     if photo_changed
         || appearance_saved
         || joined
         || listed_devices
+        || deleted_stats
         || rec.profile.roster != previous
         || rec.profile.synced != synced
     {
@@ -339,6 +351,7 @@ async fn reconcile(
     }
     Ok(Synced {
         reached: true,
+        servers: BTreeSet::new(),
         changed: joined || received || photo_changed,
         photo_revision: held.photo_revision.filter(|_| photo_changed),
         removed,
@@ -521,6 +534,7 @@ pub(super) async fn sync_relays(
                 Ok(synced) => {
                     reached[i] = true;
                     total.reached = true;
+                    total.servers.insert(endpoint.id.clone());
                     total.changed |= synced.changed;
                     total.photo_revision = total.photo_revision.max(synced.photo_revision);
                     total.relays_changed |= synced.relays_changed;
@@ -544,6 +558,38 @@ pub(super) async fn sync_relays(
         }
     }
     Ok(total)
+}
+
+/// Delete stats the member deleted elsewhere, then exchange them with the
+/// servers whose profile copy was just exchanged.
+pub(super) async fn sync_stats(
+    state: &AppState,
+    slot: &str,
+    path: &Path,
+    endpoints: &[Endpoint],
+    servers: &BTreeSet<String>,
+) {
+    let (recorder, profile) = (Arc::clone(&state.stats), slot.to_owned());
+    let caught_up = tokio::task::spawn_blocking(move || recorder.catch_up(&profile)).await;
+    if !matches!(caught_up, Ok(Ok(()))) {
+        // Never send what should have been deleted.
+        return;
+    }
+    for endpoint in endpoints.iter().filter(|e| servers.contains(&e.id)) {
+        let Ok((access, key)) = &endpoint.link else {
+            continue;
+        };
+        let relay = stats::Relay {
+            path,
+            owner: &endpoint.owner,
+            id: &endpoint.id,
+            access,
+            key,
+        };
+        if let Some(problem) = stats::exchange(&state.stats, relay).await {
+            state.diagnostics.record(problem);
+        }
+    }
 }
 
 pub(crate) async fn watch(app: tauri::AppHandle) {
@@ -570,11 +616,16 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
                                 state.profile_sync.reach(&path, &e.id) == RelayReach::Offline
                             });
                         }
-                        sync_relays(&state, &path, &endpoints, vault::System, |id, reach| {
-                            state.profile_sync.record_reach(&path, id, reach);
-                            let _ = app.emit("ss://profile-sync", ());
-                        })
-                        .await
+                        let synced =
+                            sync_relays(&state, &path, &endpoints, vault::System, |id, reach| {
+                                state.profile_sync.record_reach(&path, id, reach);
+                                let _ = app.emit("ss://profile-sync", ());
+                            })
+                            .await;
+                        let servers = synced.as_ref().map(|s| s.servers.clone());
+                        let servers = servers.unwrap_or_default();
+                        sync_stats(&state, &slot, &path, &endpoints, &servers).await;
+                        synced
                     }
                     Err(error) => Err(error),
                 };

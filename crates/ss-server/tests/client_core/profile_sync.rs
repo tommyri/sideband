@@ -3,7 +3,12 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use ss_client_core::{profile::ProfileCredentials, profile_sync::RelayKey, storage::Storage};
+use ss_client_core::{
+    profile::ProfileCredentials,
+    profile_sync::{RelayKey, STATS_FULL},
+    stats::{Month, PartId},
+    storage::Storage,
+};
 use ss_server::{
     config::Config,
     http::{hardening, info},
@@ -313,5 +318,143 @@ async fn a_removed_device_cannot_replace_the_copy_its_paired_device_keeps_syncin
     assert!(access.read(&key).await.unwrap().is_none());
     removed.close().await;
     kept.close().await;
+    http.abort();
+}
+
+fn part(month: &str) -> PartId {
+    PartId::new(&"ab".repeat(32), month).unwrap()
+}
+
+#[tokio::test]
+async fn stats_are_member_private_and_go_with_the_copy() {
+    let mut world = World::new().await;
+    let http = start_https(&mut world).await;
+    let id = world.address.id().unwrap();
+    let key = RelayKey::new(&[1; 32], id.clone()).unwrap();
+    let owner = sign_in_profile(&world, 2, &world.invite).await.unwrap();
+    let mut fields = owner.server_settings().await.unwrap().settings;
+    fields.profile_sync = true;
+    owner.save_server_settings(&fields).await.unwrap();
+    let access = owner.relay_access().unwrap();
+    let january = part("2027-01");
+    let name = key.part_name(&january);
+    let sealed = || key.seal_part(&january, &Month::default()).unwrap();
+    // Stats are only kept next to a profile copy.
+    assert!(
+        access
+            .write_part(&key, &name, None, sealed())
+            .await
+            .is_err()
+    );
+    let copy = key.seal(b"profile").unwrap();
+    owner.write_relay_copy(&key, None, copy).await.unwrap();
+    let first = access
+        .write_part(&key, &name, None, sealed())
+        .await
+        .unwrap();
+    let list = access.stats_parts(&key).await.unwrap();
+    assert_eq!(
+        (&list[0].name, &list[0].etag, list.len()),
+        (&name, &first, 1)
+    );
+    // Another computer wrote in between.
+    let second = access
+        .write_part(&key, &name, Some(&first), sealed())
+        .await
+        .unwrap();
+    for stale in [None, Some(first.as_str())] {
+        assert!(
+            access
+                .write_part(&key, &name, stale, sealed())
+                .await
+                .is_err()
+        );
+    }
+    assert!(access.delete_part(&key, &name, &first).await.is_err());
+    let read = access.read_part(&key, &name).await.unwrap().unwrap();
+    assert_eq!(read.etag, second);
+    assert_eq!(
+        key.open_part(&name, read.ciphertext),
+        Ok((january.clone(), Month::default()))
+    );
+
+    let invite = owner
+        .create_invite(v1::CreateInvite::default())
+        .await
+        .unwrap();
+    let other = Client::connect(
+        world.address.clone(),
+        Credentials::Profile(Box::new(
+            ProfileCredentials::new(&[9; 32], &[8; 32], &id, "second_member".into(), invite.code)
+                .unwrap(),
+        )),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    let theirs = RelayKey::new(&[9; 32], id).unwrap();
+    let reach = other.relay_access().unwrap();
+    assert_eq!(reach.stats_parts(&theirs).await.unwrap(), []);
+    assert!(reach.read_part(&theirs, &name).await.unwrap().is_none());
+    assert!(reach.stats_parts(&key).await.is_err());
+    // Deleting nothing succeeds and changes nothing for the owner.
+    reach.delete_part(&theirs, &name, &second).await.unwrap();
+    assert_eq!(access.stats_parts(&key).await.unwrap().len(), 1);
+
+    let saved = owner.relay_copy(&key).await.unwrap().unwrap();
+    access.delete_copy(&key, &saved.etag).await.unwrap();
+    assert_eq!(access.stats_parts(&key).await.unwrap(), []);
+    owner.close().await;
+    other.close().await;
+    http.abort();
+}
+
+#[tokio::test]
+async fn stats_have_a_limit_for_each_member() {
+    let mut world = World::new().await;
+    let http = start_https(&mut world).await;
+    let key = RelayKey::new(&[1; 32], world.address.id().unwrap()).unwrap();
+    let owner = sign_in_profile(&world, 2, &world.invite).await.unwrap();
+    let mut fields = owner.server_settings().await.unwrap().settings;
+    fields.profile_sync = true;
+    owner.save_server_settings(&fields).await.unwrap();
+    let copy = key.seal(b"profile").unwrap();
+    owner.write_relay_copy(&key, None, copy).await.unwrap();
+    let access = owner.relay_access().unwrap();
+    let names: Vec<_> = (0..17)
+        .map(|i| key.part_name(&part(&format!("20{i:02}-01"))))
+        .collect();
+    let full = vec![1; 512 * 1024];
+    let mut etag = String::new();
+    for name in &names[..16] {
+        etag = access
+            .write_part(&key, name, None, full.clone())
+            .await
+            .unwrap();
+    }
+    let small = vec![1; 4096];
+    let refused = access
+        .write_part(&key, &names[16], None, small.clone())
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains(STATS_FULL), "{refused}");
+    // A part that is already there can still change.
+    access
+        .write_part(&key, &names[15], Some(&etag), small.clone())
+        .await
+        .unwrap();
+    access
+        .write_part(&key, &names[16], None, small)
+        .await
+        .unwrap();
+    for invalid in [vec![1; 4095], vec![2; 4096]] {
+        assert!(
+            access
+                .write_part(&key, &names[16], None, invalid)
+                .await
+                .is_err()
+        );
+    }
+    owner.close().await;
     http.abort();
 }

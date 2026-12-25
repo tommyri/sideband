@@ -21,6 +21,8 @@ type Route = {
   profileId?: string
   focusProfileName?: boolean
   backupFromChat?: boolean
+  /** Privacy opens at Your stats. */
+  focusStats?: boolean
   audioFocus?: AudioSettingsFocus
   audioDevices?: Pick<AudioPreferences, 'input' | 'output'>
   profileSection?: 'restore' | 'join' | 'pair' | 'backup' | 'device' | 'devices'

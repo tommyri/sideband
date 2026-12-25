@@ -28,6 +28,7 @@ mod safe_write;
 mod search;
 mod server_settings;
 mod state;
+mod stats;
 mod stream;
 #[cfg(test)]
 mod test_support;
@@ -291,6 +292,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         audio::audio_level,
         audio::test_audio,
         audio::stop_audio_test,
+        stats::stats_settings,
+        stats::stats_notice,
+        stats::set_stats_recording,
+        stats::delete_stats,
         input::input_snapshot,
         input::save_shortcuts,
         input::suspend_shortcuts,
@@ -348,6 +353,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
     tauri::async_runtime::spawn(diagnostics::watch(app.handle().clone()));
+    tauri::async_runtime::spawn(stats::watch(app.handle().clone()));
     let about = PredefinedMenuItem::about(
         app,
         Some("About this test build"),

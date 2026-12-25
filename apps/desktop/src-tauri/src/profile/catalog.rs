@@ -39,6 +39,9 @@ pub(crate) struct PortableProfile {
     // copy without it decodes as an empty list.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) devices: super::devices::Directory,
+    // Stats from before this Unix millisecond have been deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) stats_cleared: Option<i64>,
 }
 
 pub(crate) fn missing() -> ApiError {
@@ -110,6 +113,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
         roster: current.profile.roster,
         relays: None,
         devices: current.devices,
+        stats_cleared: super::latest_clear(current.stats_cleared, None),
     };
     result.validate()?;
     Ok(result)
@@ -359,6 +363,7 @@ mod tests {
             ..m.clone()
         };
         let mut p = PortableProfile {
+            stats_cleared: None,
             photo: None,
             photo_revision: None,
             name: "Sam".into(),

@@ -39,6 +39,7 @@ pub struct AppState {
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
+    pub(crate) stats: Arc<crate::stats::Stats>,
 }
 
 impl AppState {
@@ -69,6 +70,7 @@ impl AppState {
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
             audio_settings: Arc::new(audio_settings),
             diagnostics,
+            stats: Arc::new(crate::stats::Stats::new(path.join("profile.json"))),
         })
     }
 
@@ -128,6 +130,10 @@ impl Clients {
     #[cfg(test)]
     pub fn insert(&mut self, client: Client) -> Result<Option<Arc<Client>>, ClientError> {
         self.insert_session(client, None, None)
+    }
+    #[cfg(test)]
+    pub fn set_profile(&mut self, server: &ServerId, profile: &str) {
+        self.0.get_mut(server).unwrap().profile_id = Some(profile.into());
     }
     pub fn session(&self, server: &ServerId) -> Option<&ClientSession> {
         self.0.get(server)

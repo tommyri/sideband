@@ -58,6 +58,7 @@ pub mod role_admin;
 pub mod search;
 pub mod server_settings;
 pub mod state;
+pub mod stats;
 pub mod storage;
 pub mod unread;
 pub mod upload_storage;

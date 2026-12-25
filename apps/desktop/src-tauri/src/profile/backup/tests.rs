@@ -32,8 +32,10 @@ fn sample() -> Body {
             roster: std::collections::BTreeMap::new(),
             relays: None,
             devices: std::collections::BTreeMap::new(),
+            stats_cleared: None,
         },
         relay: None,
+        stats: Vec::new(),
         grants: BTreeMap::from([(
             server.as_str().to_owned(),
             Grant {

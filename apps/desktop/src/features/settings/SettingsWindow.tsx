@@ -10,6 +10,7 @@ import { TaskHeadingLevel } from '../profile/headingLevel'
 import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
+import { StatsPrivacy } from '../stats/StatsPrivacy'
 import { StartupSettings } from '../startup/StartupSettings'
 import { DisplaySettings, PrivacySettings } from '../display/DisplaySettings'
 import { HelpSettings } from '../help/HelpSettings'
@@ -295,7 +296,12 @@ function WindowContents({
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
           {section === 'notifications' && <NotificationSettings close={close} />}
           {section === 'display' && <DisplaySettings />}
-          {section === 'privacy' && <PrivacySettings />}
+          {section === 'privacy' && (
+            <>
+              <PrivacySettings />
+              <StatsPrivacy key={visit} focus={route.focusStats} />
+            </>
+          )}
           {section === 'startup' && <StartupSettings />}
           {section === 'updates' && <UpdatesPanel />}
           {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
