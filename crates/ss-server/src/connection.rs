@@ -4,7 +4,9 @@
 //! requires [`auth`] and then answers `Ping`, presence, profile, role, channel,
 //! direct message, text, and voice commands. Events are delivered to the actor on the command reply and
 //! published for every other visible session. Media datagrams are forwarded
-//! only to members of the same voice channel.
+//! only to members of the same voice channel. Voice and presence changes are
+//! the exception: every session, the actor's included, takes them from the
+//! bus, in the order they happened. The actor gets the reply first.
 //!
 //! Each command runs on its own task while the session keeps draining the
 //! event bus, so a command that waits on the database does not make the
@@ -22,7 +24,7 @@
 use crate::{
     Error, MAX_CONNECTIONS,
     auth::{self, Auth},
-    events::{EventBus, ServerEvent},
+    events::{Cause, EventBus, ServerEvent},
     handlers::{
         Bots, Channels, DirectMessages, EmojiCommands, Messages, Moderation, Presence, Profiles,
         Roles, Topics, Webhooks,
@@ -32,7 +34,7 @@ use crate::{
     perms::PermissionService,
     registry::{self, ClientInfo, ConnectionRegistry, Kick, Registration},
     snapshot, storage,
-    voice::{self, Voice},
+    voice::Voice,
 };
 use prost::Message;
 use ss_core::{Id, Permissions, Timestamp};
@@ -59,6 +61,8 @@ use tokio::{
 
 mod bots;
 mod paging;
+#[cfg(test)]
+mod voice_order;
 
 pub(crate) use bots::StreamFilter;
 
@@ -127,6 +131,9 @@ pub struct Server {
     peers: PeerSessions,
     /// Full channel-view recomputations, for tests and diagnostics.
     channel_views: std::sync::atomic::AtomicU64,
+    /// Holds a sign-in between its subscription and its list of voice seats.
+    #[cfg(test)]
+    snapshot_gate: crate::handlers::bots::Gate,
 }
 
 struct Answer {
@@ -153,14 +160,17 @@ impl Server {
         policy: storage::UploadPolicy,
     ) -> Result<Self, crate::db::Error> {
         let perms = Arc::new(PermissionService::open(Arc::clone(&pool)).await?);
-        let registry = Arc::new(ConnectionRegistry::new(registry::SLOW_CONSUMER_AFTER));
-        let (voice, media) = Voice::open(Arc::clone(&perms), Arc::clone(&registry));
+        let bus = EventBus::new();
+        let registry = Arc::new(ConnectionRegistry::new(
+            registry::SLOW_CONSUMER_AFTER,
+            bus.clone(),
+        ));
+        let (voice, media) = Voice::open(Arc::clone(&perms), Arc::clone(&registry), bus.clone());
         let (stop, _) = watch::channel(false);
         let files = storage::Store::open_with_policy(Arc::clone(&pool), policy).await?;
         // The operator may have changed a ceiling, and so the limits in
         // force: clients refetch them on a new marker.
         crate::emoji::advertise_at_start(&pool, files.emoji_ceilings()).await?;
-        let bus = EventBus::new();
         files.start_expiry(bus.clone(), stop.subscribe());
         let messages = Messages::new(Arc::clone(&perms), Arc::clone(&pool), bus.clone());
         let webhooks = Arc::new(Webhooks::new(
@@ -209,6 +219,8 @@ impl Server {
             commands: KeyedLimiter::new(quota(limits::COMMAND_BURST, limits::COMMAND_PERIOD)),
             peers: PeerSessions::default(),
             channel_views: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            snapshot_gate: crate::handlers::bots::Gate::default(),
         })
     }
 
@@ -437,11 +449,14 @@ impl Server {
         let direct = Arc::new(registry::DirectQueue::default());
         let (kicks, kick_rx) = mpsc::channel(1);
         let quic = connection.quic().clone();
-        conn_id = self.attach_voice(conn_id, &authed, &quic);
+        // Resumes a leased seat when the member may still hold it.
+        conn_id = self
+            .voice
+            .connect(conn_id, &authed.resume_token, authed.user.id, quic.clone());
         let _attached =
             self.sessions
                 .attach(conn_id, authed.session_id, kicks.clone(), quic.clone());
-        let event = self.registry.register(Registration {
+        self.registry.register(Registration {
             conn_id,
             user_id: authed.user.id,
             connection: quic.clone(),
@@ -456,15 +471,10 @@ impl Server {
         });
         let unregister = Unregister {
             registry: Arc::clone(&self.registry),
-            bus: self.bus.clone(),
             conn_id,
         };
-        if let Some(event) = event {
-            self.bus.publish(Some(conn_id), event);
-        }
         let mut voice_guard = VoiceGuard {
             voice: Arc::clone(&self.voice),
-            bus: self.bus.clone(),
             conn_id,
             user_id: authed.user.id,
             resume_token: authed.resume_token.clone(),
@@ -484,7 +494,7 @@ impl Server {
             )
             .await
         {
-            Ok((welcome, mut subscription)) => {
+            Ok((welcome, voice_change, mut subscription)) => {
                 self.pump(
                     &context,
                     stream,
@@ -494,6 +504,7 @@ impl Server {
                         direct,
                         kicks: kick_rx,
                         quic: quic.clone(),
+                        voice_change,
                     },
                     &mut subscription,
                     request_id,
@@ -507,18 +518,6 @@ impl Server {
         drop(unregister);
         drop(voice_guard);
         result
-    }
-
-    /// Registers the connection with voice, resuming a leased seat when the
-    /// member may still hold it. A dropped lease's leave is published.
-    fn attach_voice(&self, conn: Id, authed: &auth::Authenticated, quic: &quinn::Connection) -> Id {
-        let (conn, dropped) =
-            self.voice
-                .connect(conn, &authed.resume_token, authed.user.id, quic.clone());
-        for event in dropped {
-            self.bus.publish(None, event);
-        }
-        conn
     }
 
     async fn receive_hello(
@@ -622,7 +621,8 @@ impl Server {
     }
 
     /// Builds the `Welcome` and the bus subscription that continues from it:
-    /// a message counted in its read states is not delivered again.
+    /// a message counted in its read states is not delivered again, and of the
+    /// voice changes only those after the returned one are.
     async fn prepare_welcome(
         &self,
         connection: &Connection,
@@ -631,7 +631,7 @@ impl Server {
         conn_id: Id,
         request_id: u32,
         paged: bool,
-    ) -> Result<(v1::ServerEnvelope, broadcast::Receiver<ServerEvent>), Error> {
+    ) -> Result<(v1::ServerEnvelope, u64, broadcast::Receiver<ServerEvent>), Error> {
         let built = snapshot::initial(&self.perms, &self.bus, authed.user.id, paged, |id| {
             self.registry.presence(id)
         })
@@ -648,13 +648,13 @@ impl Server {
                 return reject(connection, stream, &envelope).await;
             }
         };
+        #[cfg(test)]
+        self.snapshot_gate.pass().await;
         // The snapshot build reloaded permissions, which may carry a change
         // made outside this process (the operator CLI). Seats are otherwise
         // rechecked only after role, override and channel commands.
-        for event in self.voice.refresh_seats() {
-            self.bus.publish(None, event);
-        }
-        self.voice.fill(&mut snapshot, authed.user.id);
+        self.voice.refresh_seats(None);
+        let voice_change = self.voice.fill(&mut snapshot, authed.user.id);
         let generation = self.auth.profile_grant_generation(authed.session_id).await;
         let mut welcome =
             welcome_envelope(request_id, authed, conn_id, &identity, generation, snapshot);
@@ -700,7 +700,7 @@ impl Server {
         }
         self.admit_again(connection, stream, authed, request_id)
             .await?;
-        Ok((welcome, subscription))
+        Ok((welcome, voice_change, subscription))
     }
 
     /// Checks again, once the snapshot is built, what `Hello` checked: the
@@ -787,7 +787,7 @@ impl Server {
         let media_conn_id = context.conn_id;
         let video_conn = pump.quic.clone();
         let video = self.voice.streams();
-        let view = View::from_welcome(&welcome);
+        let view = View::from_welcome(&welcome, pump.voice_change);
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
         {
@@ -856,6 +856,8 @@ struct Pump {
     direct: Arc<registry::DirectQueue>,
     kicks: mpsc::Receiver<Kick>,
     quic: quinn::Connection,
+    /// The last voice change the `Welcome` covers.
+    voice_change: u64,
 }
 
 /// Assemble the authenticated, untrimmed sign-in reply. This may exceed the
@@ -938,15 +940,19 @@ struct View {
     direct: HashSet<Id>,
     /// When a debounced guild diff is due.
     refresh_at: Option<Instant>,
+    /// The last voice change the `Welcome` covers. The subscription is
+    /// older than that, so it still holds events up to it.
+    voice_change: u64,
 }
 
 impl View {
-    fn from_welcome(welcome: &v1::ServerEnvelope) -> Self {
+    fn from_welcome(welcome: &v1::ServerEnvelope, voice_change: u64) -> Self {
         let mut view = Self {
             pager: None,
             guild: BTreeMap::new(),
             direct: HashSet::new(),
             refresh_at: None,
+            voice_change,
         };
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
@@ -966,6 +972,14 @@ impl View {
         }
         view
     }
+
+    /// Whether the `Welcome` already showed what `event` announces.
+    fn covers(&self, event: &ServerEvent) -> bool {
+        event
+            .voice
+            .as_ref()
+            .is_some_and(|news| news.change <= self.voice_change)
+    }
 }
 
 /// The command running for this connection. Dropping it, when the
@@ -973,7 +987,7 @@ impl View {
 /// may be past its commit, and the reload and publish after it must still
 /// happen. Only the reply to the closed connection is lost.
 struct Inflight {
-    request_id: u32,
+    cause: Cause,
     task: tokio::task::JoinHandle<(Answer, Option<paging::Pager>)>,
 }
 
@@ -986,7 +1000,7 @@ impl Inflight {
                 (
                     Answer {
                         frames: vec![v1::ServerEnvelope::error(
-                            self.request_id,
+                            self.cause.request_id,
                             v1::ErrorCode::Internal,
                             "internal error",
                         )],
@@ -1045,7 +1059,7 @@ async fn read_inbound(
             (answer, pager) = answered(&mut inflight) => {
                 inflight = None;
                 view.pager = pager;
-                finish(server, context, &mut view, &outbound, answer).await?;
+                finish(server, context, &mut view, &outbound, subscription, answer, None).await?;
             }
             inbound = receiver.recv(), if inflight.is_none() => {
                 let envelope = inbound?;
@@ -1074,7 +1088,10 @@ async fn read_inbound(
                 // this connection's cursors, without a global snapshot cache.
                 let mut pager = view.pager.take();
                 inflight = Some(Inflight {
-                    request_id: envelope.request_id,
+                    cause: Cause {
+                        conn: context.conn_id,
+                        request_id: envelope.request_id,
+                    },
                     task: tokio::spawn(async move {
                         let answer = if let (Some(pager), Some(Msg::ListWelcomePage(request))) = (&mut pager, &envelope.msg) {
                             pager.reply(&task_server, &task_context, envelope.request_id, request).await
@@ -1088,12 +1105,23 @@ async fn read_inbound(
             }
             event = subscription.recv() => {
                 match event {
+                    // This session's own command made the change, so its reply
+                    // is due first. The command is past everything that can
+                    // take long: at most its audit row is being committed.
+                    Ok(event) if inflight.as_ref().is_some_and(|command| {
+                        event.cause == Some(command.cause)
+                    }) => {
+                        let (answer, pager) = answered(&mut inflight).await;
+                        inflight = None;
+                        view.pager = pager;
+                        finish(
+                            server, context, &mut view, &outbound, subscription, answer, Some(event),
+                        )
+                        .await?;
+                    }
                     Ok(event) => on_event(server, context, &mut view, &outbound, &event).await?,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        // The writer sends the notice and closes; the session
-                        // ends with it. Nothing more is read or delivered.
-                        server.registry.kick_slow(context.conn_id);
-                        std::future::pending::<()>().await;
+                        fell_behind(server, context).await;
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -1106,14 +1134,25 @@ async fn read_inbound(
     Ok(())
 }
 
+/// Ends a session that fell behind the bus. The writer sends the notice and
+/// closes; the session ends with it. Nothing more is read or delivered.
+async fn fell_behind(server: &Server, context: &AuthedContext) {
+    server.registry.kick_slow(context.conn_id);
+    std::future::pending::<()>().await;
+}
+
 /// Sends a finished command's reply and updates this session's view. The
 /// command's task has already published the events for everyone else.
+/// `caused` is an event of this command that the session took from the bus
+/// before the reply.
 async fn finish(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
     outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    subscription: &mut broadcast::Receiver<ServerEvent>,
     answer: Answer,
+    caused: Option<ServerEvent>,
 ) -> Result<(), Error> {
     let refresh = answer.events.iter().any(refreshes_guild);
     for frame in answer.frames {
@@ -1141,7 +1180,20 @@ async fn finish(
             apply_direct(server, context, view, outbound, event).await?;
         }
     }
+    if let Some(event) = caused {
+        on_event(server, context, view, outbound, &event).await?;
+    }
     if refresh {
+        // Members leave a deleted room before the room goes.
+        for _ in 0..subscription.len() {
+            match subscription.try_recv() {
+                Ok(event) => on_event(server, context, view, outbound, &event).await?,
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {
+                    fell_behind(server, context).await;
+                }
+                Err(_) => break,
+            }
+        }
         sync_channels(server, context, view, outbound).await?;
     }
     Ok(())
@@ -1190,11 +1242,30 @@ async fn on_event(
     outbound: &mpsc::Sender<v1::ServerEnvelope>,
     event: &ServerEvent,
 ) -> Result<(), Error> {
-    if event.origin == Some(context.conn_id) {
+    if event.origin == Some(context.conn_id) || view.covers(event) {
         return Ok(());
+    }
+    if let Some(news) = &event.voice
+        && let Some((conn, present)) = &news.direct
+        && *conn == context.conn_id
+    {
+        for msg in present.iter() {
+            on_message(server, context, view, outbound, msg).await?;
+        }
     }
     let followed = followed(event, context.user_id);
     let msg = followed.as_ref().unwrap_or(&event.msg);
+    on_message(server, context, view, outbound, msg).await
+}
+
+/// Delivers one message this session may be due.
+async fn on_message(
+    server: &Server,
+    context: &AuthedContext,
+    view: &mut View,
+    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    msg: &server_envelope::Msg,
+) -> Result<(), Error> {
     if direct_channel(msg).is_some() {
         return apply_direct(server, context, view, outbound, msg).await;
     }
@@ -1664,6 +1735,10 @@ async fn replies(
     if let Some(refused) = bot_budget(server, context, request_id) {
         return refused;
     }
+    let cause = Cause {
+        conn: context.conn_id,
+        request_id,
+    };
     let caller = auth::sessions_caller(
         context.user_id,
         context.session_id,
@@ -1673,14 +1748,10 @@ async fn replies(
     if let Some(result) = server.sessions.dispatch(caller, request_id, msg).await {
         return session_answer(request_id, result);
     }
-    if let Some(result) = server
-        .voice
-        .dispatch(context.conn_id, context.user_id, msg)
-        .await
-    {
+    if let Some(result) = server.voice.dispatch(cause, context.user_id, msg).await {
         return voice_answer(request_id, result);
     }
-    let Some(result) = handle(server, context, msg).await else {
+    let Some(result) = handle(server, context, cause, msg).await else {
         return Answer {
             frames: vec![unsupported(request_id)],
             events: Vec::new(),
@@ -1688,16 +1759,15 @@ async fn replies(
     };
     match result {
         Ok(reply) => {
-            let mut events = reply.events;
+            let events = reply.events;
             // Only a role, grant, override or guild channel change can cost
             // a seat or the speak bit; a chat message must not recheck every
             // seat under the media lock.
             if events.iter().any(refreshes_guild) {
-                events.extend(server.voice.refresh_seats());
+                server.voice.refresh_seats(Some(cause));
             }
-            let removed = deleted_channels(&events);
-            for channel in removed {
-                events.extend(server.voice.evacuate(channel));
+            for channel in deleted_channels(&events) {
+                server.voice.evacuate(cause, channel);
             }
             let mut frames = vec![v1::ServerEnvelope::ack(request_id, reply.ack)];
             for event in &events {
@@ -1727,6 +1797,7 @@ async fn replies(
 async fn handle(
     server: &Server,
     context: &AuthedContext,
+    cause: Cause,
     msg: &Msg,
 ) -> Option<Result<crate::handlers::CommandReply, crate::handlers::Error>> {
     let user = context.user_id;
@@ -1737,10 +1808,10 @@ async fn handle(
             events: Vec::new(),
         }));
     }
-    if let Some(result) = server.presence.dispatch(user, msg) {
+    if let Some(result) = server.presence.dispatch(user, cause, msg) {
         return Some(result);
     }
-    if let Some(result) = server.moderation.dispatch(user, msg).await {
+    if let Some(result) = server.moderation.dispatch(user, cause, msg).await {
         return Some(result);
     }
     if let Some(result) = server.roles.dispatch(user, msg).await {
@@ -1786,21 +1857,16 @@ fn bot_budget(server: &Server, context: &AuthedContext, request_id: u32) -> Opti
     })
 }
 
-fn voice_answer(request_id: u32, result: Result<voice::Outcome, crate::handlers::Error>) -> Answer {
+/// The rooms have announced the change already ([`crate::voice`]).
+fn voice_answer(
+    request_id: u32,
+    result: Result<v1::ack::Result, crate::handlers::Error>,
+) -> Answer {
     match result {
-        Ok(outcome) => {
-            let mut frames = vec![v1::ServerEnvelope::ack(request_id, outcome.ack)];
-            for event in outcome.direct.iter().chain(&outcome.broadcast) {
-                frames.push(v1::ServerEnvelope {
-                    request_id: 0,
-                    msg: Some(event.clone()),
-                });
-            }
-            Answer {
-                frames,
-                events: outcome.broadcast,
-            }
-        }
+        Ok(ack) => Answer {
+            frames: vec![v1::ServerEnvelope::ack(request_id, ack)],
+            events: Vec::new(),
+        },
         Err(error) => {
             tracing::debug!(%error, "voice command rejected");
             Answer {
@@ -1947,7 +2013,6 @@ async fn reject<T>(
 
 struct VoiceGuard {
     voice: Arc<Voice>,
-    bus: EventBus,
     conn_id: Id,
     user_id: Id,
     resume_token: String,
@@ -1957,18 +2022,13 @@ struct VoiceGuard {
 impl Drop for VoiceGuard {
     fn drop(&mut self) {
         if self.reconnect
-            && self.voice.lease(
-                self.resume_token.clone(),
-                self.conn_id,
-                self.user_id,
-                self.bus.clone(),
-            )
+            && self
+                .voice
+                .lease(self.resume_token.clone(), self.conn_id, self.user_id)
         {
             return;
         }
-        for event in self.voice.detach(self.conn_id) {
-            self.bus.publish(None, event);
-        }
+        self.voice.detach(self.conn_id);
     }
 }
 
@@ -1991,15 +2051,12 @@ async fn close_reason(connection: &quinn::Connection) -> Option<quinn::Connectio
 
 struct Unregister {
     registry: Arc<ConnectionRegistry>,
-    bus: EventBus,
     conn_id: Id,
 }
 
 impl Drop for Unregister {
     fn drop(&mut self) {
-        if let Some(event) = self.registry.unregister(self.conn_id) {
-            self.bus.publish(None, event);
-        }
+        self.registry.unregister(self.conn_id);
     }
 }
 

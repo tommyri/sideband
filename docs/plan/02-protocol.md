@@ -430,6 +430,15 @@ counts. The server subscribes
 the session to its event bus at the snapshot's read point, while no message
 is between its commit and its publish.
 
+`VoiceStateUpdated`, `TrackAdded`, `TrackRemoved` and `PresenceUpdated` reach
+every session in the order the changes happened, the session that caused one
+included. That session gets the reply to its command first. A `Welcome` shows
+the voice rooms as of one change, and only later changes follow it.
+`MoveUser` and `ServerMuteUser` write their audit entry first and are refused
+with `INTERNAL`, changing nothing, when it cannot be written. If only the final
+commit of that entry fails, the change stands and is announced, the moderator
+gets `INTERNAL`, and the server log records the action.
+
 ### Limits
 
 Quotas and input limits are listed in [`docs/security.md`](../security.md)

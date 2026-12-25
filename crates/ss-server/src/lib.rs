@@ -8,6 +8,10 @@
 //! fans domain events out to other sessions. [`voice`] and [`media`] also
 //! serve the authenticated membership and its datagram router.
 
+// The unit tests of `connection` share the integration tests' sign-in helper.
+#[cfg(test)]
+extern crate self as ss_server;
+
 pub mod auth;
 pub mod backup;
 mod cards;
