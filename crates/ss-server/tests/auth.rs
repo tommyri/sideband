@@ -479,7 +479,6 @@ async fn cli_prints_an_owner_invite_and_deletes_accounts() {
         db::messages::insert(
             &mut conn,
             db::NewMessage {
-                id: Id::generate(),
                 channel_id: channel,
                 author_id: Some(bea.user.id),
                 webhook_id: None,

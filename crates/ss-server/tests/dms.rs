@@ -292,13 +292,11 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
 
     let dm = ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await);
     let _ = next_channel(&mut bea, true).await;
-    // Ids generated within one millisecond need not be in order.
     let mut sent = Vec::new();
     for (request, text) in (3..).zip(["one", "two", "three", "four"]) {
         sent.push(ack_message(
             &command(&mut ada, request, send(&dm.id, text)).await,
         ));
-        tokio::time::sleep(Duration::from_millis(2)).await;
     }
     let _ = command(&mut bea, 2, send(&dm.id, "mine")).await;
     let deleted = sent.pop().expect("four sent");
@@ -349,7 +347,6 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
 
     // Guild channels keep reporting no count.
     let first = ack_message(&command(&mut ada, 8, send(&general, "hi")).await);
-    tokio::time::sleep(Duration::from_millis(2)).await;
     let _ = command(&mut ada, 9, send(&general, "again")).await;
     let (acting, _) = mark_on(&mut bea, &mut bea_desk, 5, &general, &first).await;
     assert_eq!(acting.unread_count, 0);
@@ -389,8 +386,6 @@ async fn an_older_read_position_never_replaces_a_newer_one() {
             sent.push(ack_message(
                 &command(&mut ada, request, send(&channel, &ping)).await,
             ));
-            // Ids generated within one millisecond need not be in order.
-            tokio::time::sleep(Duration::from_millis(2)).await;
         }
         // (from the desk, message marked, position stored, messages after it)
         for (request, (from_desk, marked, stored, left)) in (2..).zip([

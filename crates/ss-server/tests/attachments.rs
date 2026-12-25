@@ -777,7 +777,6 @@ async fn keep_avatar_and_message(rig: &Rig, avatar: Id, linked: Id) {
     let message = messages::insert(
         &mut conn,
         NewMessage {
-            id: Id::generate(),
             channel_id: rig.channel,
             author_id: Some(rig.owner),
             webhook_id: None,
