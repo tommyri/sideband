@@ -56,9 +56,11 @@ const expired = (item: Upload) =>
   item.status === 'ready' && Date.now() - item.uploadedAt! >= UNSENT_MS
 const batches = () => Object.entries(useBatches.getState())
 const itemsOf = (key: string) => useBatches.getState()[key]?.items ?? noUploads
+const statusOf = (server: string) =>
+  useAppStore.getState().servers.find(({ id }) => id === server)?.status.kind
 // The shell takes a new upload only while it is connected.
 function connected(server: string) {
-  const status = useAppStore.getState().servers.find(({ id }) => id === server)?.status.kind
+  const status = statusOf(server)
   return !refusing.has(server) && (!status || status === 'connected')
 }
 
@@ -180,21 +182,25 @@ export function showUploads(key: string) {
   }
 }
 
-/** Waits until every file of the conversation is uploaded. */
+/**
+ * Waits until every file of the conversation is uploaded. A disconnect ends the
+ * wait: the files stay, but nothing is sent by itself after connecting again.
+ */
 async function allReady(key: string) {
   const { length } = itemsOf(key)
+  const server = useBatches.getState()[key]?.server
   await new Promise<void>((resolve) => {
     const check = () => {
-      if (itemsOf(key).some(pending)) return
-      end()
+      if (itemsOf(key).some(pending) && !(server && statusOf(server) === 'disconnected')) return
+      ends.forEach((end) => end())
       resolve()
     }
-    const end = useBatches.subscribe(check)
+    const ends = [useBatches.subscribe(check), useAppStore.subscribe(check)]
     check()
   })
   const items = itemsOf(key)
   const failed = items.find((item) => item.status === 'error')
-  if (failed || items.length !== length || items.some(expired))
+  if (failed || items.length !== length || items.some((item) => pending(item) || expired(item)))
     throw new Error(failed?.error ?? INTERRUPTED)
 }
 
@@ -238,7 +244,7 @@ export async function sendUploads(key: string, post: (ids: string[]) => Promise<
   }
 }
 
-/** Ends uploads whose session or access to the conversation has ended. */
+/** Follows the connection, and drops the files of a conversation that is out of reach. */
 function checkAccess() {
   const { servers } = useAppStore.getState()
   const { views } = useVoiceStore.getState()
@@ -246,19 +252,23 @@ function checkAccess() {
     const summary = servers.find(({ id }) => id === server)
     const view = views[server]
     const accounts = [summary?.stamp?.accountId, view?.ownUserId]
-    // `disconnected` is a session that ended: the member left it or was removed.
-    if (
-      !summary ||
-      summary.status.kind === 'disconnected' ||
-      (account && accounts.some((id) => id && id !== account))
-    )
-      clearUploads(key)
+    if (!summary || (account && accounts.some((id) => id && id !== account))) clearUploads(key)
+    // The session ended. Like the text, the files stay for the next one.
+    else if (summary.status.kind === 'disconnected') hold(key)
     else if (summary.status.kind === 'connected') {
       // Older direct messages are listed only once their page was loaded.
       if (view && !visible(view, channel) && !(direct && view.moreDirectMessages)) clearUploads(key)
-    } else if (!['reconnecting', 'restoring'].includes(summary.status.kind) && items.some(pending))
+    } else if (
+      !['connecting', 'reconnecting', 'restoring'].includes(summary.status.kind) &&
+      items.some(pending)
+    )
       interrupt(key)
   }
+}
+/** Stops the running upload, which waits for its turn again. */
+function hold(key: string) {
+  if (itemsOf(key).some((item) => running.has(item.key)))
+    patchItems(key, (item) => (running.has(item.key) ? again(item) : item))
 }
 function interrupt(key: string) {
   const items = itemsOf(key)

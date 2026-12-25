@@ -206,10 +206,6 @@ it('does not show an upload that finishes after its file was removed elsewhere',
 const account = (accountId: string) => ({ ...summary().stamp!, accountId, generation: 2 })
 it.each<[string, () => void]>([
   ['the server is removed', () => setServers()],
-  [
-    'the session ends',
-    () => setServers(summary({ status: { kind: 'disconnected' }, stamp: undefined })),
-  ],
   ['another profile connects', () => setServers(summary({ stamp: account('second') }))],
   ['another profile’s view arrives', () => setView(view({ ownUserId: 'second' }))],
   ['access is revoked', () => act(() => conversationChanged(server, 'general', true))],
@@ -222,6 +218,59 @@ it.each<[string, () => void]>([
   await act(async () => transfer('running.txt').resolve('late'))
   expect(started()).toEqual(['running.txt'])
   expect(open('general').result.current.items).toEqual([])
+})
+
+const disconnect = () => {
+  online = false
+  setServers(summary({ status: { kind: 'disconnected' }, stamp: undefined }))
+}
+const reconnect = (patch: Partial<ServerSummary> = {}) => {
+  setServers(summary({ status: { kind: 'connecting' }, stamp: undefined }))
+  online = true
+  setServers(summary(patch))
+}
+
+it('keeps files through a disconnect and uploads the rest after connecting again', async () => {
+  await leaveUploading('general', file('one.txt'), file('two.txt'), file('three.txt'))
+  await act(async () => transfer('one.txt').resolve('id-one'))
+  await waitFor(() => expect(started()).toEqual(['one.txt', 'two.txt']))
+  disconnect()
+  expect(cancelled()).toEqual(['two.txt'])
+  // What the old upload still says no longer counts.
+  await act(async () => transfer('two.txt').reject(new Error('Transfer cancelled.')))
+  expect(started()).toEqual(['one.txt', 'two.txt'])
+
+  reconnect()
+  await waitFor(() => expect(started()).toEqual(['one.txt', 'two.txt', 'two.txt']))
+  await act(async () => transfer('two.txt').resolve('id-two'))
+  await waitFor(() => expect(started()).toHaveLength(4))
+  await act(async () => transfer('three.txt').resolve('id-three'))
+  const { items } = open('general').result.current
+  expect(items.map((item) => [item.file.name, item.id])).toEqual([
+    ['one.txt', 'id-one'],
+    ['two.txt', 'id-two'],
+    ['three.txt', 'id-three'],
+  ])
+})
+
+it.each<[string, () => void]>([
+  ['another profile connects', () => reconnect({ stamp: account('second') })],
+  ['the server is removed', () => setServers()],
+  [
+    'the channel is gone',
+    () => {
+      reconnect()
+      setView(view({ channels: [] }))
+    },
+  ],
+])('forgets files kept through a disconnect when %s', async (_name, change) => {
+  await leaveUploading('general', file())
+  await act(async () => transfer('notes.txt').resolve('id'))
+  disconnect()
+  expect(hasUploadDraft(key('general'))).toBe(true)
+  change()
+  expect(hasUploadDraft(key('general'))).toBe(false)
+  expect(started()).toEqual(['notes.txt'])
 })
 
 it('stops only the uploads of the channel that was lost, also while it is shown', async () => {
@@ -388,6 +437,23 @@ it('sends nothing and offers Retry when an expired file cannot be uploaded again
   expect(screen.getByRole('alert')).toHaveTextContent('Too many transfers.')
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   expect(sendMessage).not.toHaveBeenCalled()
+})
+
+it('does not send by itself after a disconnect that came while a file was uploaded again', async () => {
+  const shown = await attachReady()
+  later(60)
+  send()
+  await waitFor(() => expect(started()).toHaveLength(2))
+  disconnect()
+  shown.unmount()
+  reconnect()
+  await waitFor(() => expect(started()).toHaveLength(3))
+  await act(async () => transfer('notes.txt').resolve('second'))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(sendMessage).not.toHaveBeenCalled()
+  render(composer('general'))
+  send()
+  await waitFor(() => expect(sentWith().map(([ids]) => ids)).toEqual([['second']]))
 })
 
 it('uploads a file again when the server says that it is gone', async () => {
