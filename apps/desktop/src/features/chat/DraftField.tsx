@@ -19,6 +19,8 @@ type Snapshot = { value: string; refs: BridgeEmojiRef[]; range: Endpoints }
 export type DraftInput = {
   focus: () => void
   selection: () => { start: number; end: number }
+  /** An input method is composing text that `value` does not have yet. */
+  composing: () => boolean
   replace: (value: string, start: number, end?: number, choice?: Choice) => void
 }
 
@@ -147,6 +149,7 @@ export function DraftField({
   useImperativeHandle(ref, () => ({
     focus,
     selection,
+    composing: () => composing.current,
     replace(text, start, end = start, choice) {
       remember()
       if (text.length <= limit) {
