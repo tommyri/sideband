@@ -164,14 +164,22 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 ### Leaving a group conversation
 
 Only leaving removes a `channel_members` row. Banning, disabling or deleting
-an account keeps its rows, so such a member still counts. When the last
-member leaves a group DM, the same transaction soft-deletes the channel and
-its messages and clears their reactions and emoji references
-(`channels::delete_empty_group`). The upload cleanup then deletes the files
-as it does for any deleted message. The check is part of the `UPDATE`
-itself: kind 4 and no `channel_members` row. DMs, a conversation with
-yourself and a group with one member left are never deleted. Migration 0030
-does the same once for the groups that were already empty.
+an account keeps its rows. A banned or disabled member still counts, since
+they can come back. A deleted account does not.
+
+A group DM is deleted when nobody is left in it: no member row, or only rows
+of deleted accounts (`users.deleted_at`). Two things can cause that, and each
+does it in its own transaction (`channels::delete_empty_group`):
+
+- the last remaining member leaves;
+- `ss-server user delete` deletes the last remaining member's account.
+
+This soft-deletes the channel and its messages and clears their reactions and
+emoji references. The upload cleanup then deletes the files as it does for
+any deleted message. The check is part of the `UPDATE` itself. DMs, a
+conversation with yourself and a group with one remaining member are never
+deleted. Migrations 0030 (no member rows) and 0031 (only deleted accounts)
+do the same once for the groups that were already abandoned.
 
 ### Text moderation
 

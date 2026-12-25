@@ -565,6 +565,8 @@ pub struct DeletedAccount {
     pub sessions: u64,
     /// Open invites the account had created, now revoked.
     pub invites: usize,
+    /// Group conversations deleted because no other member was left.
+    pub groups: usize,
 }
 
 /// Removes the human account `username` so the person can join again with a
@@ -574,7 +576,8 @@ pub struct DeletedAccount {
 /// webhooks, attachments, bans and audit entries reference it. It gets the
 /// name `deleted-<id>`, which no registration can take, the display name
 /// "Deleted member", no avatar, and is disabled. The account's messages,
-/// attachments and direct-message history are not touched.
+/// attachments and direct-message history are not touched, except that a
+/// group conversation with no other member left is deleted.
 ///
 /// Removed: every session, the profile membership with its devices and
 /// synced copy, every role, room administration and room invitations, read
@@ -622,6 +625,8 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
         .await?
         .len();
     users::tombstone(&mut tx, user.id, now).await?;
+    // After the tombstone, which is what stops this account from counting.
+    let groups = channels::delete_empty_groups_of(&mut tx, user.id, now).await?;
     system_audit(
         &mut tx,
         "user.delete",
@@ -634,6 +639,7 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
         id: user.id,
         sessions,
         invites,
+        groups,
     })
 }
 
