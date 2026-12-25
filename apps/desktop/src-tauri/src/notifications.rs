@@ -102,7 +102,7 @@ pub async fn save_notification_preferences(
     state: State<'_, AppState>,
     preferences: Preferences,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
+    let operation = state.operations.lock().await;
     if !preferences.within_limits() {
         return Err(ApiError::new(
             "invalid",
@@ -122,19 +122,21 @@ pub async fn save_notification_preferences(
         let _ = app.notification().remove_all_active();
         runtime(&app).targets.clear();
     }
-    {
-        let clients: Vec<_> = state
-            .clients()
-            .iter()
-            .map(|(_, client)| std::sync::Arc::clone(client))
-            .collect();
-        for client in clients {
-            if client.state().read().connection == ConnectionState::Connected {
-                client
-                    .set_presence(presence(&client.state(), preferences.dnd))
-                    .await
-                    .map_err(api_error)?;
-            }
+    let clients: Vec<_> = state
+        .clients()
+        .iter()
+        .map(|(_, client)| std::sync::Arc::clone(client))
+        .collect();
+    // Servers can take their time to answer.
+    drop(operation);
+    for client in clients {
+        if client.state().read().connection == ConnectionState::Connected {
+            // A later save can be ahead of this one by now.
+            let dnd = state.storage.notifications().dnd;
+            client
+                .set_presence(presence(&client.state(), dnd))
+                .await
+                .map_err(api_error)?;
         }
     }
     Ok(())
@@ -398,6 +400,7 @@ async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<
     let _reset = Reset(playing);
     let state = app.state::<AppState>();
     // Serialize output-only cues with device tests and voice setup.
+    let _turn = state.joins.turn().await;
     let _operation = state.operations.lock().await;
     if state.voice.lock().await.is_some() || state.audio_test.in_progress().await {
         return Err(playback_error());

@@ -513,7 +513,7 @@ pub async fn remove_server(
         // The credential store can ask the person something below. Never hold
         // the live session for that.
         let _operation = state.operations.lock().await;
-        crate::voice::stop(&state, Some(&server_id)).await?;
+        crate::voice::stop(&state, Some(&server_id)).await;
     }
     let _write = state.profile_writes.lock().await;
     let saved = crate::profile::catalog::server_list(
@@ -529,7 +529,7 @@ pub async fn remove_server(
     crate::profile::server_password::clear(&state, id.clone(), None).await?;
     let removed = {
         let _operation = state.operations.lock().await;
-        crate::voice::stop(&state, Some(&server_id)).await?;
+        crate::voice::stop(&state, Some(&server_id)).await;
         state.clients().remove(&id)
     };
     let tokens = state.storage.saved_sessions(&id);

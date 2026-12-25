@@ -190,27 +190,41 @@ pub struct LeaveCall {
     channel_id: String,
 }
 
+/// The longest a restart waits for the voice server.
+const LEAVE_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 // Called under operations. An idle install must never end a call that started
 // during the download. A move to another room requires fresh consent too.
 async fn prepare_restart(state: &AppState, leave: Option<&LeaveCall>) -> Result<(), ApiError> {
     if state.audio_test.in_progress().await {
         return Err(error("Stop the audio test before restarting."));
     }
-    {
+    let client = {
         let voice = state.voice.lock().await;
         match (voice.as_ref(), leave) {
             (None, None) => return Ok(()),
             (Some(active), Some(call))
                 if active.server.as_str() == call.server_id
-                    && active.session.channel().to_string() == call.channel_id => {}
+                    && active.session.channel().to_string() == call.channel_id =>
+            {
+                state.client(&active.server)
+            }
             _ => {
                 return Err(error(
                     "Your voice room changed. Review the update and try again.",
                 ));
             }
         }
+    };
+    crate::voice::stop(state, None).await;
+    // The process can end without closing its connections, so give the server
+    // a moment to hear about it. Its answer to a second leave, which changes
+    // nothing, comes after the first.
+    if let Some(client) = client {
+        let told = client.leave_voice(ss_client_core::v1::LeaveVoice {});
+        let _ = tokio::time::timeout(LEAVE_LIMIT, told).await;
     }
-    crate::voice::stop(state, None).await
+    Ok(())
 }
 
 #[tauri::command]
@@ -229,6 +243,7 @@ pub async fn install_update(
         .ok_or_else(|| error("Download the update first."))?;
     // A restart must not interrupt a profile that is being saved.
     let _write = state.profile_writes.lock().await;
+    let _turn = state.joins.turn().await;
     let _operation = state.operations.lock().await;
     prepare_restart(&state, leave.as_ref()).await?;
     // The updater re-verifies the package. Windows can exit inside install().
