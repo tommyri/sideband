@@ -464,9 +464,12 @@ impl Messages {
         if message.channel_id != channel_id {
             return Err(Error::Invalid("message is in another channel"));
         }
-        read_states::upsert(&mut conn, actor, channel_id, message_id).await?;
+        // The stored position, which another session may have moved further.
+        let read = read_states::upsert(&mut conn, actor, channel_id, message_id)
+            .await?
+            .last_read_message_id;
         let (unread_count, mention_count) =
-            messages::unread(&mut conn, channel_id, actor, message_id).await?;
+            messages::unread(&mut conn, channel_id, actor, read).await?;
         // Unread message counts are for DMs and group DMs (`dm-unread-counts`).
         let direct = channels::get(&mut conn, channel_id)
             .await?
@@ -476,7 +479,7 @@ impl Messages {
             events: vec![server_envelope::Msg::ReadStateUpdated(
                 v1::ReadStateUpdated {
                     channel_id: id_to_bytes(channel_id),
-                    last_read_message_id: id_to_bytes(message_id),
+                    last_read_message_id: id_to_bytes(read),
                     mention_count,
                     unread_count: if direct { unread_count } else { 0 },
                 },
