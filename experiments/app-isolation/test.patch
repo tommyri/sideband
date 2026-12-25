@@ -355,7 +355,7 @@ index 9e9c8c9b..3456bffa 100644
  
 diff --git a/apps/desktop/src-tauri/src/spike.rs b/apps/desktop/src-tauri/src/spike.rs
 new file mode 100644
-index 00000000..d6094e7b
+index 00000000..64ba26f4
 --- /dev/null
 +++ b/apps/desktop/src-tauri/src/spike.rs
 @@ -0,0 +1,238 @@
@@ -450,7 +450,7 @@ index 00000000..d6094e7b
 +#[cfg(not(target_os = "macos"))]
 +fn children() -> (f64, u64) {
 +    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-+    static SYSTEM: std::sync::LazyLock<Mutex<System>> = std::sync::LazyLock::new(|| Mutex::new(System::new()));
++    static SYSTEM: std::sync::LazyLock<Mutex<System>> = std::sync::LazyLock::new(|| Mutex::new(System::new().expect("process list")));
 +    let mut system = SYSTEM.lock().unwrap();
 +    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
 +    let own = sysinfo::Pid::from_u32(std::process::id());
