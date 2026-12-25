@@ -340,6 +340,10 @@ mod unix {
     // own files stay far below it and the attachment is above it.
     const SMALL_FILES: &str = "ulimit -f 2048";
 
+    // Copying this many bytes keeps a run busy long enough to be killed. They
+    // are written out: on Linux the archive takes no time or space for holes.
+    const LARGE: usize = 256 << 20;
+
     #[tokio::test]
     async fn only_the_owner_can_read_the_backup_whatever_the_umask() {
         let site = Site::open().await;
@@ -367,12 +371,7 @@ mod unix {
     async fn a_killed_run_keeps_the_previous_backup_and_the_next_one_cleans_up() {
         let site = Site::open().await;
         let stored = site.upload("large.bin", b"large").await;
-        // A sparse gigabyte keeps the run busy long enough to be killed.
-        let blob = std::fs::File::options()
-            .write(true)
-            .open(site.blob(&stored))
-            .unwrap();
-        blob.set_len(1 << 30).unwrap();
+        std::fs::write(site.blob(&stored), vec![1; LARGE]).unwrap();
         let mut attempts = 0..10;
         loop {
             assert!(attempts.next().is_some(), "every run ended before the kill");
@@ -390,10 +389,10 @@ mod unix {
             }
             // On a busy computer the run can finish first. Then the new
             // backup is in place, and it has to be the whole one.
-            assert!(length > 1 << 30, "{length}");
+            assert!(length > LARGE as u64, "{length}");
         }
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
-        blob.set_len(5).unwrap();
+        std::fs::write(site.blob(&stored), b"large").unwrap();
         let files = site.files();
         assert_eq!(files.len(), 2, "{files:?}");
         let partial = files.iter().find(|name| *name != "socialspeak.tar");
