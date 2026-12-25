@@ -13,6 +13,8 @@ struct Choice {
     /// only while this is the number it started with.
     number: u64,
     room: Option<(ServerId, Id)>,
+    /// Someone asked for it just now; see [`Joins::begin_if_idle`].
+    asked: bool,
     /// Joins that have not ended.
     joins: usize,
 }
@@ -37,6 +39,7 @@ impl Joins {
                 choice.number += 1;
                 choice.room = room;
             }
+            choice.asked = true;
             choice.joins += 1;
             number = choice.number;
         });
@@ -58,6 +61,7 @@ impl Joins {
             }
             choice.number += 1;
             choice.room = Some((server.clone(), channel));
+            choice.asked = false;
             choice.joins = 1;
             number = Some(choice.number);
             true
@@ -71,11 +75,21 @@ impl Joins {
 
     /// End every join, or those on one server.
     pub fn cancel(&self, only_server: Option<&str>) {
+        self.cancel_if(only_server, |_| true);
+    }
+
+    /// Like [`Self::cancel`], for a join that nobody asked for. A leave that
+    /// had to wait ends one that began meanwhile, but never a later choice.
+    pub fn cancel_unasked(&self, only_server: Option<&str>) {
+        self.cancel_if(only_server, |choice| !choice.asked);
+    }
+
+    fn cancel_if(&self, only_server: Option<&str>, ends: impl Fn(&Choice) -> bool) {
         self.choice.send_if_modified(|choice| {
-            let named = choice
-                .room
-                .as_ref()
-                .is_some_and(|(server, _)| only_server.is_none_or(|only| only == server.as_str()));
+            let named = ends(choice)
+                && choice.room.as_ref().is_some_and(|(server, _)| {
+                    only_server.is_none_or(|only| only == server.as_str())
+                });
             if named {
                 choice.number += 1;
                 choice.room = None;
@@ -85,11 +99,14 @@ impl Joins {
     }
 
     /// One join at a time has the audio devices, and none while they are
-    /// tested or their settings change. It can wait here for as long as a
-    /// server takes to answer, so nothing that ends a join may take this.
+    /// tested or their settings change. This also waits for a session that was
+    /// given up to close them, which leaving does not. It can take as long as
+    /// a server needs to answer, so nothing that ends a join may wait here.
     /// Take it before `operations`, never after.
     pub async fn turn(&self) -> MutexGuard<'_, ()> {
-        self.turn.lock().await
+        let turn = self.turn.lock().await;
+        ss_client_core::voice::released().await;
+        turn
     }
 
     pub fn try_turn(&self) -> Option<MutexGuard<'_, ()>> {
@@ -177,6 +194,25 @@ mod tests {
         assert!(first.check().is_err() && again.check().is_err());
         let later = joins.begin(&home, room);
         assert!(first.check().is_err() && later.check().is_ok());
+    }
+
+    #[test]
+    fn a_leave_that_waited_ends_a_follow_but_no_later_choice() {
+        let joins = Joins::default();
+        let (home, room) = (server("home.example"), Id::generate());
+        let follow = joins.begin_if_idle(&home, room).unwrap();
+        joins.cancel_unasked(Some(server("away.example").as_str()));
+        assert!(follow.check().is_ok());
+        joins.cancel_unasked(None);
+        assert!(follow.check().is_err());
+        drop(follow);
+        // Someone chooses the room that voice was following to.
+        let follow = joins.begin_if_idle(&home, room).unwrap();
+        let chosen = joins.begin(&home, room);
+        joins.cancel_unasked(None);
+        assert!(follow.check().is_ok() && chosen.check().is_ok());
+        joins.cancel(None);
+        assert!(follow.check().is_err() && chosen.check().is_err());
     }
 
     #[test]

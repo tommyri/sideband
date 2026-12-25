@@ -32,6 +32,15 @@ async fn join(app: &App, world: &World, room: Id) -> Result<(), ApiError> {
     join_with_config(&app.state::<AppState>(), server, room, config, None).await
 }
 
+/// Run `work` until it waits.
+async fn begun<T>(mut work: std::pin::Pin<&mut impl Future<Output = T>>) {
+    tokio::select! {
+        biased;
+        _ = &mut work => panic!("this did not wait"),
+        () = std::future::ready(()) => {}
+    }
+}
+
 async fn leave(app: &App) {
     at_once("leaving voice", leave_voice(app.state()))
         .await
@@ -60,10 +69,13 @@ async fn second_room(app: &App, world: &World) -> Id {
     room
 }
 
-/// Everything the client asked for before this has been answered.
+/// Everything the client asked for before this has been answered. An idle
+/// client can send the first request before a leave, but not the second.
 async fn caught_up(app: &App, world: &World) {
     let client = app.state::<AppState>().client(&world.key).unwrap();
-    at_once("the client", client.list_sessions()).await.unwrap();
+    for _ in 0..2 {
+        at_once("the client", client.list_sessions()).await.unwrap();
+    }
 }
 
 /// The desktop is in `room` and the server agrees, or neither is in voice.
@@ -199,11 +211,8 @@ async fn joining_leaving_and_joining_ends_in_the_second_room() {
             leave(&app).await;
             let last = join(&app, &world, second);
             let mut last = std::pin::pin!(last);
-            tokio::select! {
-                biased;
-                result = &mut last => panic!("nothing was answered: {result:?}"),
-                () = std::future::ready(()) => world.answer(),
-            }
+            begun(last.as_mut()).await;
+            world.answer();
             last.await
         })
     }))
@@ -391,35 +400,71 @@ async fn a_session_that_is_ready_too_late_is_stopped() {
     ends_in(&app, &world, None).await;
 }
 
+/// A member whom a moderator just moved to `second`. Voice has yet to follow.
+struct Moved {
+    app: App,
+    world: World,
+    second: Id,
+    _owner: App,
+    _dirs: [tempfile::TempDir; 2],
+}
+
+async fn moved() -> Moved {
+    let ((dir, app), (owner_dir, owner_app)) = (desktop(), desktop());
+    let owner_state = owner_app.state::<AppState>();
+    let world = World::join(&owner_state).await;
+    let owner = owner_state.client(&world.key).unwrap();
+    let second = second_room(&owner_app, &world).await;
+    let state = app.state::<AppState>();
+    world.join_as_guest(&owner, &state).await;
+    join(&app, &world, world.voice).await.unwrap();
+    owner
+        .move_user(v1::MoveUser {
+            user_id: own_user(&app, &world).as_bytes().to_vec().into(),
+            channel_id: second.as_bytes().to_vec().into(),
+        })
+        .await
+        .unwrap();
+    let session = Arc::clone(&state.voice.lock().await.as_ref().unwrap().session);
+    at_once("the move", async {
+        while session.reconcile() != (Membership::Follow { channel: second }) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    drop((session, state, owner_state));
+    Moved {
+        app,
+        world,
+        second,
+        _owner: owner_app,
+        _dirs: [dir, owner_dir],
+    }
+}
+
+impl Moved {
+    /// Like [`ends_in`], for the member instead of the owner.
+    async fn ends_in(&self, room: Option<Id>) {
+        caught_up(&self.app, &self.world).await;
+        let state = self.app.state::<AppState>();
+        let voice = state.voice.lock().await;
+        assert_eq!(voice.as_ref().map(|v| v.session.channel()), room);
+        let members = self.world.server.voice_members();
+        assert_eq!(members, usize::from(room.is_some()), "voice members");
+        if let Some(active) = voice.as_ref() {
+            assert_eq!(active.session.reconcile(), Membership::Seated);
+        }
+    }
+}
+
 /// A moderator moves the member, and the server does not answer while voice
 /// follows. Leaving, or choosing a room, counts for more than the move.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_choice_made_while_following_a_move_stays() {
     for rejoin in [false, true] {
-        let ((_dir, app), (_owner_dir, owner_app)) = (desktop(), desktop());
-        let owner_state = owner_app.state::<AppState>();
-        let world = World::join(&owner_state).await;
-        let owner = owner_state.client(&world.key).unwrap();
-        let second = second_room(&owner_app, &world).await;
+        let moved = moved().await;
+        let (app, world) = (&moved.app, &moved.world);
         let state = app.state::<AppState>();
-        world.join_as_guest(&owner, &state).await;
-        join(&app, &world, world.voice).await.unwrap();
-        owner
-            .move_user(v1::MoveUser {
-                user_id: own_user(&app, &world).as_bytes().to_vec().into(),
-                channel_id: second.as_bytes().to_vec().into(),
-            })
-            .await
-            .unwrap();
-        let session = Arc::clone(&state.voice.lock().await.as_ref().unwrap().session);
-        at_once("the move", async {
-            while session.reconcile() != (Membership::Follow { channel: second }) {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await;
-        drop(session);
-
         world.withhold_answers();
         let operation = state.operations.try_lock().unwrap();
         tokio::join!(observe(app.handle(), &state, operation), async {
@@ -427,28 +472,70 @@ async fn a_choice_made_while_following_a_move_stays() {
             assert!(state.joins.try_turn().is_none(), "voice did not follow");
             assert!(state.operations.try_lock().is_ok());
             if rejoin {
-                let mut last = std::pin::pin!(join(&app, &world, world.voice));
-                tokio::select! {
-                    biased;
-                    result = &mut last => panic!("nothing was answered: {result:?}"),
-                    () = std::future::ready(()) => world.answer(),
-                }
+                let mut last = std::pin::pin!(join(app, world, world.voice));
+                begun(last.as_mut()).await;
+                world.answer();
                 last.await.unwrap();
             } else {
-                leave(&app).await;
+                leave(app).await;
                 world.answer();
             }
         });
-        let client = state.client(&world.key).unwrap();
-        at_once("the client", client.list_sessions()).await.unwrap();
-        let voice = state.voice.lock().await;
-        let room = voice.as_ref().map(|v| v.session.channel());
-        assert_eq!(room, rejoin.then_some(world.voice));
-        assert_eq!(world.server.voice_members(), usize::from(rejoin));
-        if let Some(active) = voice.as_ref() {
-            assert_eq!(active.session.reconcile(), Membership::Seated);
-        }
+        moved.ends_in(rejoin.then_some(world.voice)).await;
     }
+}
+
+/// Voice starts to follow a move just as the person leaves.
+#[tokio::test]
+async fn a_leave_ends_a_follow_that_begins_beside_it() {
+    let moved = moved().await;
+    let state = moved.app.state::<AppState>();
+    let voice = state.voice.lock().await;
+    // Both wait for the voice lock, which goes to them in this order.
+    let operation = state.operations.try_lock().unwrap();
+    let mut following = std::pin::pin!(observe(moved.app.handle(), &state, operation));
+    begun(following.as_mut()).await;
+    let mut leaving = std::pin::pin!(stop(&state, None));
+    begun(leaving.as_mut()).await;
+    drop(voice);
+    tokio::join!(following, leaving);
+    moved.ends_in(None).await;
+}
+
+/// The leave comes before the follow has taken its first step.
+#[tokio::test]
+async fn a_follow_that_never_starts_gives_the_seat_back() {
+    let moved = moved().await;
+    let state = moved.app.state::<AppState>();
+    let join = state.joins.begin_if_idle(&moved.world.key, moved.second);
+    let previous = state.voice.lock().await.take().unwrap();
+    stop(&state, None).await;
+    follow(&state, &join.unwrap(), previous, moved.second)
+        .await
+        .unwrap();
+    moved.ends_in(None).await;
+}
+
+/// The unmute waits behind another request, so the server gets it after the
+/// leave and refuses it. Nobody is in voice any more to be told.
+#[tokio::test]
+async fn an_unmute_that_a_leave_overtakes_is_not_an_error() {
+    let (_dir, app) = desktop();
+    let state = app.state::<AppState>();
+    let world = World::join(&state).await;
+    join(&app, &world, world.voice).await.unwrap();
+    set_self_state(&state, false, Some(true)).await.unwrap();
+    let client = state.client(&world.key).unwrap();
+    world.withhold_answers();
+    let mut other = std::pin::pin!(client.list_sessions());
+    begun(other.as_mut()).await;
+    let mut unmuting = std::pin::pin!(set_self_state(&state, false, Some(false)));
+    begun(unmuting.as_mut()).await;
+    leave(&app).await;
+    world.answer();
+    other.await.unwrap();
+    unmuting.await.unwrap();
+    ends_in(&app, &world, None).await;
 }
 
 /// A join that finds voice empty must come after the leave that emptied it.
@@ -488,7 +575,7 @@ async fn racing_joins_and_leaves_never_part_the_desktop_from_the_server() {
     state.storage.save_notifications(quiet).unwrap();
     let second = second_room(&app, &world).await;
     // The server allows a burst of 100 commands.
-    for round in 0..6 {
+    for round in 0..5 {
         let mut racing = tokio::task::JoinSet::new();
         for step in 0..6 {
             let app = app.handle().clone();
