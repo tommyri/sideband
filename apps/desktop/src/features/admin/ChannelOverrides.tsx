@@ -40,13 +40,14 @@ export function ChannelOverrides({
   select: (id: string) => void
   avatars: Map<string, string | undefined>
 }) {
-  const { data, snapshot, busy, dirty, updateDirty, save } = editor
+  const { data, snapshot, busy, online, dirty, updateDirty, save } = editor
   const [read, setRead] = useState<Read>()
   const [draft, setDraft] = useState<Draft>()
   const [checking, setChecking] = useState<boolean>()
   const role = data.roles.find((r) => r.id === roleId)
   const name = channelName(channel)
   useEffect(() => {
+    if (!online) return
     let active = true
     roleOverrides(server, channel.id)
       .then((rows) => {
@@ -58,7 +59,7 @@ export function ChannelOverrides({
     return () => {
       active = false
     }
-  }, [server, channel.id, snapshot])
+  }, [server, channel.id, snapshot, online])
   const current =
     read?.rows && (read.rows.find((r) => r.roleId === roleId) ?? { roleId, allow: '0', deny: '0' })
   const stale =
@@ -96,6 +97,7 @@ export function ChannelOverrides({
         server={server}
         proposed={draft.value}
         avatars={avatars}
+        online={online}
         back={() => setChecking(false)}
       />
     )
@@ -216,6 +218,7 @@ export function ChannelOverrides({
         disabled={disabled}
         stale={stale ? 'Another admin changed ' + name + '. Reload before saving.' : ''}
         exceptions
+        reading={loading}
         returnFocus={checking === false}
         check={
           dirty && current && !disabled && channel.kind !== 1 ? () => setChecking(true) : undefined
@@ -233,6 +236,7 @@ function CheckMember({
   proposed,
   channel,
   avatars,
+  online,
   back,
 }: {
   data: RoleSnapshot
@@ -241,6 +245,7 @@ function CheckMember({
   proposed: Proposal
   channel: ChannelView
   avatars: Map<string, string | undefined>
+  online: boolean
   back: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -248,7 +253,7 @@ function CheckMember({
   const role = data.roles.find((r) => r.id === proposed.roleId)!
   const affected = (member: RoleMember) => role.isDefault || member.roleIds.includes(role.id)
   const member = data.members.find((m) => m.id === id && affected(m))
-  const preview = useRoleAccess(server, snapshot, member, member?.roleIds, proposed)
+  const preview = useRoleAccess(server, snapshot, member, member?.roleIds, proposed, online)
   const selected = (m: RoleMember) =>
     data.roles.filter((r) => r.isDefault || m.roleIds.includes(r.id))
   if (member)

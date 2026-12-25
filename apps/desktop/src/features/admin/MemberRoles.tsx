@@ -67,6 +67,8 @@ export function MemberRoles({
     editor.snapshot,
     (checking || dirty) && !stale && !editor.conflict ? member : undefined,
     roles,
+    undefined,
+    editor.online,
   )
   if (checking && !stale && !editor.conflict)
     return (
@@ -178,7 +180,9 @@ export function MemberRoles({
         </fieldset>
       </div>
       {protectedMember ? (
-        <Back onClick={editor.close}>Back to members</Back>
+        <Back disabled={editor.paused} onClick={editor.close}>
+          Back to members
+        </Back>
       ) : (
         <RoleFooter
           editor={editor}

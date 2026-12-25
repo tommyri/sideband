@@ -297,6 +297,10 @@ data: {"welcome":{"user":{"id":"AZq…","username":"dice","kind":"USER_KIND_BOT"
 data: {"messageCreated":{"message":{"id":"AZq…","channelId":"AZp…","content":"!roll 2d6",…}}}
 ```
 
+A reverse proxy that buffers responses holds events back. The stream sends
+`X-Accel-Buffering: no`, which turns buffering off in NGINX; in a proxy that
+ignores this header, turn off response buffering for `/api/v1/events`.
+
 `?prefix=!` passes only the `messageCreated` events whose content starts
 with `!` (1 to 32 characters); every other kind of event still arrives.
 

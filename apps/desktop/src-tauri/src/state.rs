@@ -34,6 +34,7 @@ pub struct AppState {
     pub(crate) attempts: crate::connecting::Attempts,
     pub voice: Mutex<Option<crate::voice::ActiveVoice>>,
     pub(crate) audio_test: crate::audio::LocalAudioTest,
+    pub(crate) audio_settings: Arc<crate::audio::settings::Settings>,
     pub close_to_tray: AtomicBool,
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,
@@ -46,6 +47,9 @@ impl AppState {
     }
 
     pub fn open(path: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let diagnostics = crate::diagnostics::Diagnostics::new();
+        let audio_settings =
+            crate::audio::settings::Settings::open(path, |message| diagnostics.record(message));
         Ok(Self {
             directory: tokio::sync::watch::channel(0).0,
             transfers: Mutex::new(std::collections::HashMap::new()),
@@ -63,7 +67,8 @@ impl AppState {
             audio_test: crate::audio::LocalAudioTest::default(),
             close_to_tray: AtomicBool::new(true),
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
-            diagnostics: crate::diagnostics::Diagnostics::new(),
+            audio_settings: Arc::new(audio_settings),
+            diagnostics,
         })
     }
 

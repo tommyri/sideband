@@ -2,16 +2,19 @@ import { useTime } from '../display/time'
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsChangeView } from '../../lib/generated/SettingsChangeView'
 import { reactionLimitFields, type ReactionLimitKey } from './reactions/model'
+import type { LimitKey } from './emoji/model'
 import type { Change, Choices, Comparison, SettingsKey } from './settingsMerge'
 import './settings-conflict.css'
 
-type Key = SettingsKey | ReactionLimitKey
+type Key = SettingsKey | ReactionLimitKey | LimitKey
 type Review<K extends string, T> = {
-  resource: 'server settings' | 'reaction limits' | 'Welcome page'
+  resource: 'server settings' | 'reaction limits' | 'emoji limits' | 'Welcome page'
   fieldLabel?: (key: K) => string
   renderValue?: (key: K, item: Change<K>['mine']) => ReactNode
   compare: (choices?: Choices<K>) => Comparison<K, T>
   apply: (draft: T) => void
+  /** Offline: nothing can be combined until the server has been read again. */
+  paused?: boolean
 }
 
 const labels: Record<string, string> = {
@@ -67,7 +70,7 @@ export function SettingsConflict<K extends string, T>({
     ? 'the Welcome page'
     : review.resource === 'server settings'
       ? 'these settings'
-      : 'reaction limits'
+      : review.resource
   return (
     <>
       <div className="settings-conflict">
@@ -75,13 +78,18 @@ export function SettingsConflict<K extends string, T>({
           <strong>
             {change?.actorName
               ? `${change.actorName} changed ${subject} ${when(change.changedAtMs)}.`
-              : `${welcome ? 'Welcome page' : review.resource === 'server settings' ? 'Server settings' : 'Reaction limits'} changed. Editor unknown.`}
+              : `${review.resource.charAt(0).toUpperCase() + review.resource.slice(1)} changed. Editor unknown.`}
           </strong>
           <span>
             Your edits are still here. Compare them before {welcome ? 'publishing' : 'saving'}.
           </span>
         </div>
-        <button type="button" className="button secondary" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="button secondary"
+          disabled={review.paused}
+          onClick={() => setOpen(true)}
+        >
           Review changes
         </button>
       </div>
@@ -96,6 +104,7 @@ function ReviewDialog<K extends string, T>({
   resource,
   compare,
   apply,
+  paused,
   cancel,
 }: Review<K, T> & { cancel: () => void }) {
   const when = useWhen()
@@ -171,7 +180,7 @@ function ReviewDialog<K extends string, T>({
         <button
           type="button"
           className="button primary"
-          disabled={!merged}
+          disabled={!merged || paused}
           onClick={() => {
             if (!merged) return
             dialog.current?.close()

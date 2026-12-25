@@ -373,18 +373,27 @@ mod unix {
             .open(site.blob(&stored))
             .unwrap();
         blob.set_len(1 << 30).unwrap();
-        std::fs::write(site.target(), PREVIOUS).unwrap();
-        let mut run = backup(site.data.path(), &site.target()).spawn().unwrap();
-        while site.files().len() == 1
-            && std::fs::metadata(site.target()).unwrap().len() == PREVIOUS.len() as u64
-        {
-            assert!(run.try_wait().unwrap().is_none(), "ended without a file");
-            std::thread::sleep(std::time::Duration::from_millis(1));
+        let mut attempts = 0..10;
+        loop {
+            assert!(attempts.next().is_some(), "every run ended before the kill");
+            std::fs::write(site.target(), PREVIOUS).unwrap();
+            let mut run = backup(site.data.path(), &site.target()).spawn().unwrap();
+            while site.files().len() == 1 && run.try_wait().unwrap().is_none() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            run.kill().unwrap();
+            let ended = run.wait().unwrap();
+            let length = std::fs::metadata(site.target()).unwrap().len();
+            if length == PREVIOUS.len() as u64 {
+                assert_eq!(ended.signal(), Some(9), "{ended}");
+                break;
+            }
+            // On a busy computer the run can finish first. Then the new
+            // backup is in place, and it has to be the whole one.
+            assert!(length > 1 << 30, "{length}");
         }
-        run.kill().unwrap();
-        assert_eq!(run.wait().unwrap().signal(), Some(9));
-        blob.set_len(5).unwrap();
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
+        blob.set_len(5).unwrap();
         let files = site.files();
         assert_eq!(files.len(), 2, "{files:?}");
         let partial = files.iter().find(|name| *name != "socialspeak.tar");

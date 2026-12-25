@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { errorText } from '../../lib/errors'
 import { accessDenied } from './useAdminChanges'
+import { useWaiting } from './useWrite'
 
 const pageSize = 50
 /** Rows are ULID-keyed and arrive newest first, `pageSize` at a time. */
@@ -34,7 +35,8 @@ async function readNewest<T extends { id: string }>(
 }
 
 /** A paged administration list. `read` identifies the list: a new function
- * starts it over, and null removes its rows at once. A refresh replaces the
+ * starts it over, and null removes its rows at once. Rows stay while it isn't
+ * `enabled`, and `waiting` lasts until they have been read again. A refresh replaces the
  * loaded rows only when it succeeds, and `denied` runs if access was lost.
  * Requests run one at a time, so a refresh and an older page can't undo each
  * other, and a burst of changes needs one more read at most. */
@@ -54,6 +56,7 @@ export function usePages<T extends { id: string }>({
   const [error, setError] = useState('')
   const held = useRef(list)
   const active = useRef<Work>(undefined)
+  const { waiting, checked, recheck } = useWaiting(enabled)
 
   const run = async (source: Read<T>, work: Work) => {
     const show = (rows: Rows<T>) => setList((held.current = { ...rows, read: source }))
@@ -72,6 +75,8 @@ export function usePages<T extends { id: string }>({
         if (work.stopped) return
         show(next)
         setError('')
+        // A refresh asked for meanwhile may be about a later change.
+        if (kind === 'refresh' && !work.refresh) checked()
       } catch (e) {
         if (work.stopped) return
         setError(errorText(e))
@@ -114,8 +119,16 @@ export function usePages<T extends { id: string }>({
   return {
     rows: current?.rows ?? [],
     hasMore: !!current?.hasMore,
+    /** The list was read at least once, however old it is. */
+    known: !!current,
     loading: enabled && !!read && (busy || (!current && !error)),
-    error,
+    error: enabled ? error : '',
+    waiting,
+    /** Read again before relying on the rows, after a change without an answer. */
+    recheck: () => {
+      recheck()
+      void request('refresh', true)
+    },
     /** Keeps the page as it is while reading. */
     refreshInBackground: () => void request('refresh', true),
     refresh: () => request('refresh'),

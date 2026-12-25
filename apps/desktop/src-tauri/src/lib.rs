@@ -24,6 +24,7 @@ mod profile;
 mod quit;
 mod reactions;
 mod role_admin;
+mod safe_write;
 mod search;
 mod server_settings;
 mod state;
@@ -102,7 +103,6 @@ pub fn run() {
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
                 .build(),
         )
-        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(ipc_handler())
         .setup(setup)
         .on_window_event(window_event)
@@ -285,6 +285,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         voice::voice_control,
         voice::member_action,
         audio::audio_environment,
+        audio::settings_reset,
         audio::acknowledge_voice_activation,
         audio::save_audio,
         audio::audio_level,

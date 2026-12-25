@@ -1,5 +1,5 @@
 import { ActionMenu } from '../../components/ActionMenu'
-import { AdminWindow } from '../settings/AdminWindow'
+import { openAdmin } from '../settings/useAdmin'
 import { Ellipsis, MicOff, Signal } from 'lucide-react'
 import { SettingsButton } from '../settings/SettingsButton'
 import { QuickProfile } from '../profile/QuickProfile'
@@ -71,7 +71,6 @@ function KeySetup({ needed, setup }: { needed: boolean; setup: () => void }) {
 
 export function VoiceDock() {
   const audio = useRef<HTMLButtonElement>(null)
-  const [inviting, setInviting] = useState<string | null>(null)
   const [showName, setShowName] = useState(false)
   useEffect(() => {
     if (isTauri()) void environment().catch(() => {})
@@ -189,15 +188,6 @@ export function VoiceDock() {
         <p className="call-route" role="status">
           {route}
         </p>
-      )}
-      {inviting && inviting === server?.id && view?.canCreateInvites && (
-        <AdminWindow
-          key={inviting}
-          initial="invites"
-          summary={server}
-          view={view}
-          close={() => setInviting(null)}
-        />
       )}
       <div className="voice-dock-container">
         <section className="voice-dock" aria-label="Account controls">
@@ -329,7 +319,14 @@ export function VoiceDock() {
                       {
                         label: 'Invite friends',
                         hidden: !view?.canCreateInvites || !!channel?.inviteOnly,
-                        onSelect: () => setInviting(active.serverId),
+                        onSelect: () =>
+                          view &&
+                          openAdmin({
+                            server: active.serverId,
+                            selected: useAppStore.getState().selectedServerId,
+                            view,
+                            initial: 'invites',
+                          }),
                       },
                     ]}
                   >

@@ -27,7 +27,7 @@ export function AuditLog({
   const [since, setSince] = useState('')
   const [until, setUntil] = useState('')
   const [filters, setFilters] = useState<AuditFilters>(emptyFilters)
-  const permitted = connected && view.canViewAuditLog
+  const permitted = view.canViewAuditLog
   const read = useMemo(
     () =>
       permitted
@@ -35,7 +35,7 @@ export function AuditLog({
         : null,
     [server, permitted, filters],
   )
-  const log = usePages<AuditEntryView>({ read, appendOnly: true })
+  const log = usePages<AuditEntryView>({ read, enabled: connected, appendOnly: true })
   const { rows, loading, hasMore } = log
   useAdminChanges(server, log.refreshInBackground)
   const error = invalid || log.error
@@ -58,7 +58,6 @@ export function AuditLog({
   return (
     <AdminSurface title="Audit log" className="admin-dialog audit-dialog" close={close}>
       <p>Review server activity. Filters match exactly; dates use your local time.</p>
-      {!connected && <p role="status">Reconnect to view the audit log.</p>}
       {!view.canViewAuditLog && (
         <p role="alert">You no longer have permission to view the audit log.</p>
       )}
@@ -74,6 +73,7 @@ export function AuditLog({
           <input
             list="audit-actors"
             value={actor}
+            readOnly={!connected}
             onChange={(e) => setActor(e.target.value)}
             placeholder="All actors"
           />
@@ -89,6 +89,7 @@ export function AuditLog({
           Action
           <input
             value={action}
+            readOnly={!connected}
             onChange={(e) => setAction(e.target.value)}
             placeholder="e.g. invite.create"
             maxLength={128}
@@ -96,23 +97,38 @@ export function AuditLog({
         </label>
         <label>
           From (inclusive)
-          <input type="datetime-local" value={since} onChange={(e) => setSince(e.target.value)} />
+          <input
+            type="datetime-local"
+            value={since}
+            readOnly={!connected}
+            onChange={(e) => setSince(e.target.value)}
+          />
         </label>
         <label>
           Before (exclusive)
-          <input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+          <input
+            type="datetime-local"
+            value={until}
+            readOnly={!connected}
+            onChange={(e) => setUntil(e.target.value)}
+          />
         </label>
         <div className="audit-tools">
-          <button className="button primary" disabled={!permitted}>
+          <button className="button primary" disabled={!permitted || !connected}>
             Apply filters
           </button>
-          <button type="button" className="button secondary" disabled={!permitted} onClick={reset}>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={!permitted || !connected}
+            onClick={reset}
+          >
             Reset filters
           </button>
           <button
             type="button"
             className="button secondary"
-            disabled={!permitted || loading}
+            disabled={!permitted || !connected || loading}
             onClick={() => {
               setInvalid('')
               void log.refresh()
@@ -173,13 +189,13 @@ export function AuditLog({
           </div>
           {loading ? (
             <p role="status">Loading audit log…</p>
-          ) : rows.length === 0 && !error ? (
+          ) : rows.length === 0 && !error && connected ? (
             <p role="status">No events match these filters.</p>
           ) : null}
           {hasMore && (
             <button
               className="button secondary"
-              disabled={loading}
+              disabled={loading || !connected}
               onClick={() => void log.older()}
             >
               Load older events

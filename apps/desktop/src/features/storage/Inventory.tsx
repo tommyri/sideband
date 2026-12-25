@@ -19,7 +19,7 @@ const fileCount = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}
 const selectionLimit = 1000
 
 export function Inventory(props: Props) {
-  const { serverId, channelKinds, overview, selectTab, tab } = props
+  const { connected, waiting, serverId, channelKinds, overview, selectTab, tab } = props
   const { usage, policy } = overview
   const [group, setGroup] = useState<Group>('channel')
   const [sort, setSort] = useState<Sort>('largest')
@@ -74,6 +74,7 @@ export function Inventory(props: Props) {
               <button
                 className="storage-choice"
                 aria-pressed={group === 'channel'}
+                disabled={!connected}
                 onClick={() => setGroup('channel')}
               >
                 Channels
@@ -81,6 +82,7 @@ export function Inventory(props: Props) {
               <button
                 className="storage-choice"
                 aria-pressed={group === 'member'}
+                disabled={!connected}
                 onClick={() => setGroup('member')}
               >
                 Members
@@ -93,6 +95,7 @@ export function Inventory(props: Props) {
                 key={`${version}:${group}`}
                 serverId={serverId}
                 group={group}
+                connected={connected}
                 channelName={channelName}
                 bytes={usage.bytes - usage.privateBytes}
               />
@@ -116,14 +119,14 @@ export function Inventory(props: Props) {
           <span className="inventory-start">Retention · {formatPeriod(policy.period)}</span>
           <button
             className="storage-button inventory-view"
-            disabled={!visibleFiles}
+            disabled={!connected || !visibleFiles}
             onClick={() => openFiles(false)}
           >
             View files
           </button>
           <button
             className="storage-button inventory-clean"
-            disabled={!usage.files}
+            disabled={!connected || !usage.files}
             onClick={() => openFiles(true)}
           >
             Clean up by rule
@@ -152,6 +155,7 @@ export function Inventory(props: Props) {
           <button
             className="storage-choice"
             aria-pressed={sort === 'largest'}
+            disabled={!connected}
             onClick={() => setSort('largest')}
           >
             Largest
@@ -159,6 +163,7 @@ export function Inventory(props: Props) {
           <button
             className="storage-choice"
             aria-pressed={sort === 'oldest'}
+            disabled={!connected}
             onClick={() => setSort('oldest')}
           >
             Oldest
@@ -174,6 +179,8 @@ export function Inventory(props: Props) {
         total={visibleFiles}
         selection={selection}
         toggle={toggle}
+        connected={connected}
+        paused={!connected || waiting}
       />
     </Cleanup>
   )
@@ -183,14 +190,22 @@ function Breakdown({
   serverId,
   group,
   bytes,
+  connected,
   channelName,
 }: {
   serverId: string
   group: Group
   bytes: number
+  connected: boolean
   channelName: ChannelName
 }) {
-  const { rows, error, onScroll } = useUploadPages(uploadBreakdown, serverId, group)
+  const { rows, error, onScroll } = useUploadPages(
+    uploadBreakdown,
+    serverId,
+    group,
+    false,
+    connected,
+  )
   return (
     <div
       className="inventory-breakdown"
@@ -229,19 +244,22 @@ type RowProps = {
   channelName: ChannelName
   selection: Map<string, UploadFile>
   toggle: (file: UploadFile) => void
+  paused: boolean
 }
 
 function Files({
   serverId,
   sort,
   total,
+  connected,
   ...props
 }: RowProps & {
   serverId: string
   sort: Sort
   total: number
+  connected: boolean
 }) {
-  const { rows, error, onScroll } = useUploadPages(uploadFiles, serverId, sort)
+  const { rows, error, onScroll } = useUploadPages(uploadFiles, serverId, sort, false, connected)
   const container = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(0)
   const [top, setTop] = useState(0)
@@ -285,6 +303,7 @@ const FileRows = memo(function FileRows({
   channelName,
   selection,
   toggle,
+  paused,
 }: RowProps & { rows: UploadFile[] }) {
   return rows.map((file) => {
     const checked = selection.has(file.id)
@@ -295,7 +314,7 @@ const FileRows = memo(function FileRows({
           className="inventory-check"
           type="checkbox"
           checked={checked}
-          disabled={!checked && selection.size >= selectionLimit}
+          disabled={paused || (!checked && selection.size >= selectionLimit)}
           onChange={() => toggle(file)}
         />
         <span className="inventory-meta">

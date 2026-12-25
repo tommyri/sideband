@@ -98,6 +98,7 @@ it('validates names and creates with a text channel, revealing/copying the URL o
 it('offers manual copy and discards a revealed URL on disconnection', async () => {
   copy.mockRejectedValue(new Error('denied'))
   const result = render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByRole('table')
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Builds' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Copy URL' }))
@@ -105,8 +106,17 @@ it('offers manual copy and discards a revealed URL on disconnection', async () =
   expect(screen.getByDisplayValue(secret)).toBeInTheDocument()
   result.rerender(<WebhookManager server="server" view={view} connected={false} close={() => {}} />)
   expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled()
-  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'The URL for Builds is no longer shown.' +
+      'Sideband hides it when the connection drops. If you didn’t save it, revoke Builds and create a new webhook.',
+  )
+  expect(screen.queryByRole('button', { name: 'Create webhook' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+  result.rerender(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  expect(await screen.findByRole('table')).toBeInTheDocument()
+  expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/is no longer shown/)).toBeNull()
 })
 it('requires confirmation and retains a webhook on revoke denial', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
@@ -180,12 +190,40 @@ it('does not reveal a late mutation response after connection loss', async () =>
       : [row],
   )
   const result = render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByRole('table')
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Builds' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled())
   result.rerender(<WebhookManager server="server" view={view} connected={false} close={() => {}} />)
   await act(async () => resolve({ id: 'hook', url: secret }))
   expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument()
+  // It was not made, so the name stays and nothing is created by itself.
+  result.rerender(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByText('Couldn’t save. Your changes are still here.')
+  expect(screen.getByLabelText('Name')).toHaveValue('Builds')
+  expect(creates()).toHaveLength(1)
+})
+const creates = () =>
+  vi.mocked(invokeBridge).mock.calls.filter(([name]) => name === 'create_server_webhook')
+it('says that the URL is gone when an interrupted webhook was made', async () => {
+  let rows = [row]
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'create_server_webhook' ? new Promise(() => {}) : rows,
+  )
+  const show = (connected: boolean) => (
+    <WebhookManager server="server" view={view} connected={connected} close={() => {}} />
+  )
+  const result = render(show(true))
+  await screen.findByText('Builds')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Deploys' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
+  result.rerender(show(false))
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  rows = [{ ...row, id: row.id + 'Z', name: 'Deploys', createdBy: view.ownUserId }, row]
+  result.rerender(show(true))
+  await screen.findByText('The URL for Deploys is no longer shown.')
+  expect(screen.getByLabelText('Name')).toHaveValue('')
+  expect(creates()).toHaveLength(1)
 })
 
 async function createdWebhook() {
@@ -273,4 +311,13 @@ it('reads every loaded page again after a role change', async () => {
   await accessChanged()
   await waitFor(() => expect(screen.getAllByText('Revoked')).toHaveLength(10))
   expect(screen.getAllByRole('row')).toHaveLength(61)
+})
+it('creates nothing until the list was read, so an older webhook is not taken for it', async () => {
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByText('Timed out')
+  expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await screen.findByText('Builds')
+  expect(screen.getByRole('button', { name: 'Create webhook' })).toBeEnabled()
 })

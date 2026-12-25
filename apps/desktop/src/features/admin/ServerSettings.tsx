@@ -8,6 +8,7 @@ import { ReactionLimits } from './reactions/ReactionLimits'
 import { SettingsConflict } from './SettingsConflict'
 import { compareSettings, type SettingsKey, type StagedIcon } from './settingsMerge'
 import { settingsConflict, useSettingsUpdates } from './useSettingsUpdates'
+import { interrupted, interruption, sameValue, stillFailed, useWrite } from './useWrite'
 import { AdminSurface } from '../settings/AdminSurface'
 import { Registration, AccessConfirmation } from './Registration'
 import './admin.css'
@@ -19,8 +20,9 @@ type Props = {
   /** The server has reactions (#79): show their limits. */
   reactions?: boolean
 }
+type Change = { fields: ServerSettingsFields; password: boolean }
 export function ServerSettings(props: Props) {
-  return <SettingsPanel key={`${props.server}:${props.connected}:${props.permitted}`} {...props} />
+  return <SettingsPanel key={`${props.server}:${props.permitted}`} {...props} />
 }
 function SettingsPanel({ server, connected, permitted, close, reactions = false }: Props) {
   // Keep the write-only password out of snapshots and per-field comparisons.
@@ -31,12 +33,16 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
   const [snapshot, setSnapshot] = useState<ServerSettingsView | null>(null)
   const [fields, setFields] = useState<ServerSettingsFields | null>(null)
   const [icon, setIcon] = useState<StagedIcon | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const reading = useWrite<null>(connected)
+  const { send, saving, lost, settle } = useWrite<Change>(connected)
+  const busy = choosing || reading.saving || saving
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
   const [savingLimits, setSavingLimits] = useState(false)
   const [reactionsDirty, setReactionsDirty] = useState(false)
+  const [limits, setLimits] = useState({ waiting: false, told: false })
   // Reloading settings reads the reaction limits again too.
   const [reads, setReads] = useState(0)
   const allowed = connected && permitted
@@ -45,7 +51,8 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     !!icon ||
     JSON.stringify(fields) !== JSON.stringify(snapshot?.fields ?? null)
   const dirty = settingsDirty || reactionsDirty
-  const { newer, apply, refresh } = useSettingsUpdates({
+  if (!connected && confirm) setConfirm(false)
+  const { newer, apply, refresh, waiting, recheck } = useSettingsUpdates({
     server,
     kind: 'serverSettingsChanged',
     read: serverSettings,
@@ -64,7 +71,22 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
       setNotice('')
     },
     failed: (error) => setError(errorText(error)),
+    returned: (next) => {
+      setError(stillFailed)
+      if (!lost || !snapshot) return false
+      settle()
+      // The server never shows a password, so a save with one can't be confirmed.
+      const revision = lost.fields.revision
+      if (!lost.password && sameValue(lost.fields, { ...next.fields, revision })) {
+        apply(next)
+        setNotice('Server settings saved.')
+        return true
+      }
+      if (next.fields.revision === revision) setError(interrupted.failed)
+      return false
+    },
   })
+  const paused = !connected || waiting || !!lost
   useEffect(() => {
     alive.current = true
     return () => {
@@ -73,20 +95,17 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
   }, [])
   const reload = async () => {
     if (!allowed || busy) return
-    setBusy(true)
     setError('')
     setNotice('')
     try {
-      const next = await serverSettings(server)
-      if (alive.current) {
-        apply(next)
+      const next = await reading.send(null, () => serverSettings(server))
+      if (next && alive.current) {
+        apply(next.answer)
         setReads((n) => n + 1)
         setDiscard(null)
       }
     } catch (e) {
       if (alive.current) setError(errorText(e))
-    } finally {
-      if (alive.current) setBusy(false)
     }
   }
   const requestClose = () => {
@@ -95,7 +114,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     else close()
   }
   const chooseIcon = async (file: File | undefined) => {
-    if (!file || busy || !allowed) return
+    if (!file || busy || !permitted || paused) return
     setError('')
     setNotice('')
     if (
@@ -106,7 +125,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
       setError('Choose a PNG, JPEG or WebP image up to 2 MiB.')
       return
     }
-    setBusy(true)
+    setChoosing(true)
     try {
       const preview = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
@@ -118,7 +137,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     } catch (e) {
       if (alive.current) setError(errorText(e))
     } finally {
-      if (alive.current) setBusy(false)
+      if (alive.current) setChoosing(false)
     }
   }
   const warning = fields && snapshot && accessConfirmation(snapshot.fields, fields)
@@ -128,7 +147,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
   const passwordValid =
     !needsPassword || (!!password?.trim() && new TextEncoder().encode(password).length <= 256)
   const save = async (confirmed = false) => {
-    if (!allowed || busy || !fields || newer || !settingsDirty || !passwordValid) return
+    if (!permitted || paused || busy || !fields || newer || !settingsDirty || !passwordValid) return
     if (warning && !confirmed) {
       setConfirm(true)
       return
@@ -139,35 +158,41 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
       setError(problem)
       return
     }
-    setBusy(true)
     setError('')
     setNotice('')
     try {
-      let next = { ...fields, name: fields.name.trim() }
-      if (icon) {
-        const iconId = icon.uploadedId ?? (await uploadServerIcon(server, icon.data))
-        if (!alive.current) return
-        next = { ...next, iconId }
-        setIcon({ ...icon, uploadedId: iconId })
+      const change: Change = {
+        fields: { ...fields, name: fields.name.trim() },
+        password: !!needsPassword,
       }
-      const result = await saveServerSettings(
-        server,
-        next,
-        needsPassword ? (password ?? undefined) : undefined,
+      const upload = async () => {
+        const iconId = icon!.uploadedId ?? (await uploadServerIcon(server, icon!.data))
+        return { ...change, fields: { ...change.fields, iconId } }
+      }
+      const reply = await send(
+        change,
+        ({ fields }) => {
+          if (icon) setIcon({ ...icon, uploadedId: fields.iconId! })
+          return saveServerSettings(
+            server,
+            fields,
+            needsPassword ? (password ?? undefined) : undefined,
+          )
+        },
+        icon ? upload : undefined,
       )
-      if (alive.current) {
-        apply(result)
+      if (!alive.current) return
+      if (reply) {
+        apply(reply.answer)
         setNotice('Server settings saved.')
         setDiscard(null)
-      }
+      } else recheck()
     } catch (e) {
       if (!alive.current) return
       if (settingsConflict(e)) {
         setError('Server settings were not saved. Review changes before trying again.')
         refresh()
       } else setError(errorText(e))
-    } finally {
-      if (alive.current) setBusy(false)
     }
   }
   const preview =
@@ -179,6 +204,8 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
       close={requestClose}
       busy={busy || savingLimits}
       dirty={dirty}
+      waiting={paused || (reactionsDirty && limits.waiting)}
+      told={!!newer || !!error || !!notice || limits.told}
     >
       {confirm && warning && !newer && (
         <AccessConfirmation
@@ -187,8 +214,8 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
           accept={() => void save(true)}
         />
       )}
-      {!allowed && <p role="alert">Connect with Manage server permission to edit settings.</p>}
-      {error && <p role="alert">{error}</p>}
+      {!permitted && <p role="alert">Connect with Manage server permission to edit settings.</p>}
+      {(lost || error) && <p role="alert">{lost ? interruption(connected) : error}</p>}
       {notice && <p role="status">{notice}</p>}
       {discard && (
         <section
@@ -202,7 +229,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
           </p>
           <button
             className="button primary danger"
-            disabled={busy}
+            disabled={busy || paused}
             onClick={() => {
               if (discard === 'close') close()
               else void reload()
@@ -221,7 +248,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
           Reload settings
         </button>
       )}
-      {allowed && fields && (
+      {permitted && fields && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -234,6 +261,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
               <input
                 required
                 value={fields.name}
+                readOnly={paused}
                 onChange={(e) => setFields({ ...fields, name: e.target.value })}
               />
             </label>
@@ -242,6 +270,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
               <textarea
                 rows={4}
                 value={fields.description}
+                readOnly={paused}
                 onChange={(e) => setFields({ ...fields, description: e.target.value })}
               />
               <small>{[...fields.description].length} / 2048 characters</small>
@@ -260,6 +289,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                   Choose icon
                   <input
                     type="file"
+                    disabled={paused}
                     aria-describedby="server-icon-help"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={(e) => {
@@ -271,7 +301,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={!icon && !fields.iconId}
+                  disabled={paused || (!icon && !fields.iconId)}
                   onClick={() => {
                     setIcon(null)
                     setFields({ ...fields, iconId: null })
@@ -287,6 +317,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                 <input
                   type="checkbox"
                   checked={fields.publicIcon}
+                  disabled={paused}
                   onChange={(e) => setFields({ ...fields, publicIcon: e.target.checked })}
                 />
                 Show logo before people join
@@ -297,6 +328,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
               <input
                 type="checkbox"
                 checked={fields.profileSync}
+                disabled={paused}
                 onChange={(e) => setFields({ ...fields, profileSync: e.target.checked })}
               />
               Offer profile sync to members
@@ -312,6 +344,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                 inputRef={registration}
                 password={password}
                 setPassword={setPassword}
+                paused={paused}
               />
             )}
             {newer && password !== null && (
@@ -324,6 +357,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
               >
                 resource="server settings"
                 change={newer.change}
+                paused={paused}
                 compare={(choices) => compareSettings(snapshot, fields, icon, newer, choices)}
                 apply={(draft) => {
                   apply(newer)
@@ -337,14 +371,14 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
               <button
                 type="button"
                 className="button secondary"
-                disabled={savingLimits}
+                disabled={savingLimits || paused}
                 onClick={() => (dirty ? setDiscard('reload') : void reload())}
               >
                 Reload settings
               </button>
               <button
                 className="button primary"
-                disabled={!settingsDirty || !!newer || !passwordValid}
+                disabled={paused || !settingsDirty || !!newer || !passwordValid}
               >
                 {busy ? 'Saving…' : 'Save settings'}
               </button>
@@ -352,13 +386,15 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
           </fieldset>
         </form>
       )}
-      {allowed && fields && reactions && (
+      {permitted && fields && reactions && (
         <ReactionLimits
           key={reads}
           server={server}
+          connected={connected}
           disabled={busy || !!discard}
           onDirty={setReactionsDirty}
           onSaving={setSavingLimits}
+          onReturn={setLimits}
         />
       )}
       {snapshot && (

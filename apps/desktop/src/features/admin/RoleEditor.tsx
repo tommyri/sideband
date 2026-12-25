@@ -47,7 +47,7 @@ export function RoleEditor({
   editor: Editor
   remove: () => void
 }) {
-  const { data, busy, dirty, updateDirty, save, close } = editor
+  const { data, busy, paused, dirty, updateDirty, save, close } = editor
   const [original, setOriginal] = useState<AdminRole>()
   const [starting, setStarting] = useState<StartingPoint>('Custom')
   const [drafts, setDrafts] = useState<Partial<Record<StartingPoint, Draft>>>({})
@@ -110,7 +110,9 @@ export function RoleEditor({
             You can only edit roles below your highest role. Ask a higher-ranked admin for help.
           </RoleNote>
         </div>
-        <Back onClick={close}>Back to roles</Back>
+        <Back disabled={paused} onClick={close}>
+          Back to roles
+        </Back>
       </div>
     )
   const identity = (
@@ -121,6 +123,7 @@ export function RoleEditor({
           required
           maxLength={100}
           value={name}
+          readOnly={paused}
           onChange={(e) => update({ name: e.target.value })}
         />
       </label>
@@ -129,6 +132,7 @@ export function RoleEditor({
         <input
           type="color"
           value={color || '#94a3b8'}
+          disabled={paused}
           onChange={(e) => update({ color: e.target.value })}
         />
       </label>
@@ -136,7 +140,7 @@ export function RoleEditor({
         <input
           type="checkbox"
           checked={!color}
-          disabled={!data.supportsV2 && !!base}
+          disabled={paused || (!data.supportsV2 && !!base)}
           onChange={(e) => update({ color: e.target.checked ? '' : '#94a3b8' })}
         />
         Use default color
@@ -171,7 +175,7 @@ export function RoleEditor({
               : 'Choose the permissions this role adds.'
           }
         />
-        <fieldset className="role-fields" disabled={disabled}>
+        <fieldset className="role-fields" disabled={disabled && !paused}>
           {!base && (
             <>
               <fieldset>
@@ -184,9 +188,10 @@ export function RoleEditor({
                         name="role-start"
                         checked={choice === starting}
                         disabled={
-                          choice === 'Moderator' &&
-                          !data.administrator &&
-                          !has(held.toString(), kickBit)
+                          paused ||
+                          (choice === 'Moderator' &&
+                            !data.administrator &&
+                            !has(held.toString(), kickBit))
                         }
                         onChange={() => {
                           setStarting(choice)
@@ -220,7 +225,7 @@ export function RoleEditor({
                     <input
                       type="checkbox"
                       checked={has(mask, bit)}
-                      disabled={locked}
+                      disabled={paused || locked}
                       onChange={(e) => update({ mask: toggle(mask, bit, e.target.checked) })}
                     />
                     <span>
@@ -241,7 +246,7 @@ export function RoleEditor({
                   type="button"
                   className="button secondary"
                   aria-label={'Move ' + base.name + ' up'}
-                  disabled={dirty || !data.supportsV2 || !data.roles[index - 1]?.editable}
+                  disabled={paused || dirty || !data.supportsV2 || !data.roles[index - 1]?.editable}
                   onClick={() =>
                     void save({ kind: 'move', role: base.id, before: data.roles[index - 1]!.id })
                   }
@@ -253,6 +258,7 @@ export function RoleEditor({
                   className="button secondary"
                   aria-label={'Move ' + base.name + ' down'}
                   disabled={
+                    paused ||
                     dirty ||
                     !data.supportsV2 ||
                     !data.roles[index + 1]?.editable ||
@@ -272,7 +278,7 @@ export function RoleEditor({
                   type="button"
                   className="button secondary"
                   aria-label={'Delete ' + base.name}
-                  disabled={dirty || base.isDefault}
+                  disabled={paused || dirty || base.isDefault}
                   onClick={remove}
                 >
                   Delete role

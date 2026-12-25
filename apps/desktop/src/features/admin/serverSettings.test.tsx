@@ -315,12 +315,46 @@ it('rejects unsupported icon files and allows removing an existing icon', async 
   await screen.findByText('Server settings saved.')
   expect(current.fields.iconId).toBeNull()
 })
-it('discards editor state on disconnect and hides forms without permission', async () => {
+it('keeps edits read-only while offline and hides forms without permission', async () => {
   const ui = mount()
-  await screen.findByDisplayValue('Friends')
+  fireEvent.change(await screen.findByDisplayValue('Friends'), { target: { value: 'Mine' } })
   ui.rerender(<ServerSettings server="server" connected={false} permitted close={() => {}} />)
+  expect(screen.getByLabelText('Server name')).toHaveValue('Mine')
+  expect(screen.getByLabelText('Server name')).toHaveAttribute('readonly')
+  expect(screen.getByRole('combobox', { name: /Registration/ })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  ui.rerender(<ServerSettings server="server" connected permitted close={() => {}} />)
+  expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+  expect(screen.getByLabelText('Server name')).toHaveValue('Mine')
+  expect(current.fields.name).toBe('Friends')
+  ui.rerender(<ServerSettings server="server" connected permitted={false} close={() => {}} />)
   expect(screen.queryByLabelText('Server name')).not.toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('Connect with Manage server')
+})
+
+it.each([true, false])('checks an interrupted save after reconnecting (made: %s)', async (made) => {
+  const ui = mount()
+  fireEvent.change(await screen.findByDisplayValue('Friends'), { target: { value: ' Mine ' } })
+  const answer = vi.mocked(invokeBridge).getMockImplementation()!
+  const saves = vi.fn()
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (command !== 'save_server_settings') return answer(command, args)
+    saves()
+    if (made) await answer(command, args)
+    return new Promise(() => {})
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  await waitFor(() => expect(saves).toHaveBeenCalled())
+  ui.rerender(<ServerSettings server="server" connected={false} permitted close={() => {}} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  expect(screen.queryByText('Server settings saved.')).toBeNull()
+  ui.rerender(<ServerSettings server="server" connected permitted close={() => {}} />)
+  await screen.findByText(
+    made ? 'Server settings saved.' : 'Couldn’t save. Your changes are still here.',
+  )
+  expect(screen.getByLabelText('Server name')).toHaveValue(made ? 'Mine' : ' Mine ')
+  expect(saves).toHaveBeenCalledTimes(1)
 })
 
 it('opens without a password by default and confirms the audience before saving', async () => {
@@ -362,3 +396,38 @@ it('adds a write-only password, then confirms before removing it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove password' }))
   await waitFor(() => expect(current.fields.serverPasswordRequired).toBe(false))
 })
+
+it.each(['the connection drops', 'the upload gets no answer'])(
+  'keeps a new icon that was never saved because %s',
+  async (how) => {
+    const ui = mount()
+    await screen.findByDisplayValue('Friends')
+    fireEvent.change(screen.getByLabelText(/^Choose icon/), {
+      target: { files: [new File(['mine'], 'icon.png', { type: 'image/png' })] },
+    })
+    const icon = async () => (await screen.findByAltText('Server icon preview')).getAttribute('src')
+    const chosen = await icon()
+    const answer = vi.mocked(invokeBridge).getMockImplementation()!
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'upload_server_icon') return answer(command, args)
+      if (how === 'the connection drops') return new Promise(() => {})
+      throw { code: 'timeout', message: 'Timed out' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    if (how === 'the connection drops') {
+      ui.rerender(<ServerSettings server="server" connected={false} permitted close={() => {}} />)
+      expect(screen.queryByText(/may have been saved/)).toBeNull()
+      ui.rerender(<ServerSettings server="server" connected permitted close={() => {}} />)
+    }
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Couldn’t save. Your changes are still here.',
+    )
+    expect(screen.queryByText('Server settings saved.')).toBeNull()
+    expect(await icon()).toBe(chosen)
+    vi.mocked(invokeBridge).mockImplementation(answer)
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await screen.findByText('Server settings saved.')
+    expect(current.fields.iconId).toBe('uploaded-icon')
+  },
+)

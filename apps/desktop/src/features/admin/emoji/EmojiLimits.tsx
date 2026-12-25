@@ -4,11 +4,15 @@ import { ChevronLeft } from 'lucide-react'
 import { errorText } from '../../../lib/errors'
 import { setEmojiLimits, type EmojiLimitsView } from '../../emoji/api'
 import type { SetEmojiLimitsInput } from '../../../lib/generated/SetEmojiLimitsInput'
+import { SettingsConflict } from '../SettingsConflict'
+import { compareEmojiLimits } from '../settingsMerge'
+import { interrupted, interruption, useOutcome, useWrite } from '../useWrite'
 import { requestSettingsLeave } from '../../settings/navigation'
 import { SettingsLeaveGuard } from '../../settings/SettingsLeaveGuard'
 import { fieldError, fieldRange, fieldValue, limitFields, parseLimit, type LimitKey } from './model'
 
 type Drafts = Partial<Record<LimitKey, string>>
+type Sent = { drafts: Drafts; input: SetEmojiLimitsInput }
 
 /**
  * Emoji limits, below the Emoji page. A field shows the limit in force until
@@ -21,6 +25,9 @@ export function EmojiLimits({
   limits,
   ceilings,
   revision,
+  connected = true,
+  waiting = false,
+  recheck,
   back,
 }: {
   serverId: string
@@ -30,13 +37,19 @@ export function EmojiLimits({
   ceilings: EmojiLimitsView
   /** Changes with every read of the set and every event applied to it. */
   revision: number
+  connected?: boolean
+  waiting?: boolean
+  recheck?: () => void
   back: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const inputs = useRef<Partial<Record<LimitKey, HTMLInputElement | null>>>({})
   const [drafts, setDrafts] = useState<Drafts>({})
+  // What each limit was when its edit began. A limit that someone else changed
+  // since must not be overwritten without a review.
+  const [opening, setOpening] = useState(limits)
   const [checked, setChecked] = useState<Partial<Record<LimitKey, boolean>>>({})
-  const [busy, setBusy] = useState(false)
+  const { send, saving: busy, lost, settle: forget } = useWrite<Sent>(connected)
   const [outcome, setOutcome] = useState<{ saved: true } | { error: string } | null>(null)
   // The reply to a save, shown until the set's own update arrives: the next
   // read of the set or event applied to it changes `revision`.
@@ -51,10 +64,14 @@ export function EmojiLimits({
   const edited = limitFields.filter(
     (field) => drafts[field.key] !== undefined && drafts[field.key] !== fieldValue(field, shown),
   )
-  useAdminEdits(edited.length > 0, busy)
+  const paused = !connected || waiting || !!lost
+  // Our own save can be in the set before its answer arrives.
+  const conflict = !busy && !lost && edited.some(({ key }) => shown[key] !== opening[key])
+  useAdminEdits({ dirty: edited.length > 0, busy, waiting: paused, told: conflict || !!outcome })
   /** Forget the edits that were sent (or matched), so those fields follow the server. */
-  const settle = (sent: Drafts) => {
+  const settle = (sent: Drafts, saved: EmojiLimitsView) => {
     const keys = Object.keys(sent) as LimitKey[]
+    setOpening((old) => ({ ...old, ...Object.fromEntries(keys.map((key) => [key, saved[key]])) }))
     setDrafts((old) => {
       const next = { ...old }
       for (const key of keys) if (next[key] === sent[key]) delete next[key]
@@ -66,8 +83,15 @@ export function EmojiLimits({
       return next
     })
   }
+  useOutcome(lost, connected && !waiting, ({ drafts, input }) => {
+    forget()
+    if (limitFields.every(({ key }) => input[key] === undefined || input[key] === limits[key])) {
+      settle(drafts, limits)
+      setOutcome({ saved: true })
+    } else setOutcome({ error: interrupted.failed })
+  })
   async function save() {
-    if (busy) return
+    if (busy || paused || conflict) return
     const invalid = limitFields.filter(({ key }) => errorFor(key))
     if (invalid.length) {
       setChecked(Object.fromEntries(limitFields.map(({ key }) => [key, true])))
@@ -85,19 +109,20 @@ export function EmojiLimits({
     setOutcome(null)
     if (Object.keys(input).length === 1) {
       // Nothing differs from the limits in force: nothing to save or report.
-      settle(sent)
+      settle(sent, shown)
       return
     }
-    setBusy(true)
     try {
-      const saved = await setEmojiLimits(input)
-      setApplied({ after: revision, saved })
-      settle(sent)
+      const reply = await send({ drafts: sent, input }, () => setEmojiLimits(input))
+      if (!reply) {
+        recheck?.()
+        return
+      }
+      setApplied({ after: revision, saved: reply.answer })
+      settle(sent, reply.answer)
       setOutcome({ saved: true })
     } catch (error) {
       setOutcome({ error: errorText(error) })
-    } finally {
-      setBusy(false)
     }
   }
   return (
@@ -142,11 +167,14 @@ export function EmojiLimits({
                     }}
                     inputMode="numeric"
                     autoComplete="off"
+                    readOnly={paused}
                     value={drafts[field.key] ?? fieldValue(field, shown)}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={`${id}-unit ${id}-help`}
                     onChange={(event) => {
                       const value = event.target.value
+                      if (!edited.includes(field))
+                        setOpening((old) => ({ ...old, [field.key]: shown[field.key] }))
                       setDrafts((old) => ({ ...old, [field.key]: value }))
                       setOutcome(null)
                     }}
@@ -164,11 +192,33 @@ export function EmojiLimits({
             )
           })}
         </div>
+        {conflict && (
+          <SettingsConflict<LimitKey, Drafts>
+            resource="emoji limits"
+            fieldLabel={(key) => {
+              const { label } = fieldOf(key)
+              return typeof label === 'string' ? label : label(server)
+            }}
+            paused={paused}
+            compare={(choices) => compareEmojiLimits(opening, drafts, shown, choices)}
+            apply={(chosen) => {
+              setOpening(shown)
+              setDrafts(chosen)
+              setChecked({})
+              setOutcome(null)
+              inputs.current[limitFields[0].key]?.focus({ preventScroll: true })
+            }}
+          />
+        )}
         <div className="emoji-limits-actions">
-          <button className="button primary" aria-disabled={busy}>
+          <button className="button primary" aria-disabled={busy} disabled={paused || conflict}>
             Save limits
           </button>
-          {outcome && 'error' in outcome ? (
+          {lost ? (
+            <p role="alert" className="emoji-limit-error">
+              {interruption(connected)}
+            </p>
+          ) : outcome && 'error' in outcome ? (
             <p role="alert" className="emoji-limit-error">
               {outcome.error}
             </p>

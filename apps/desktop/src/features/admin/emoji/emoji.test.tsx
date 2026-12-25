@@ -5,6 +5,8 @@ import { listen } from '@tauri-apps/api/event'
 import { invokeBridge } from '../../../lib/tauri'
 import { useAppStore } from '../../../store/app-store'
 import { useVoiceStore } from '../../voice/store'
+import { AdminHost } from '../../settings/AdminHost'
+import { closeAdmin } from '../../settings/useAdmin'
 import { SettingsWindow } from '../../settings/SettingsWindow'
 import { closeSettings, openSettings } from '../../settings/navigation'
 import { adminTools } from '../../settings/adminPermissions'
@@ -112,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   closeSettings()
+  closeAdmin()
   vi.unstubAllGlobals()
 })
 
@@ -127,7 +130,12 @@ function openAdministration(grants = view) {
   useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
   useVoiceStore.setState({ views: { a: grants } })
   openSettings('display')
-  render(<SettingsWindow />)
+  render(
+    <>
+      <SettingsWindow />
+      <AdminHost />
+    </>,
+  )
   const trigger = screen.getByRole('button', { name: 'Server administration' })
   trigger.focus()
   fireEvent.click(trigger)
@@ -202,7 +210,7 @@ describe('Losing Manage emoji', () => {
     expect(screen.queryByRole('navigation', { name: 'Administration sections' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Server administration' })).toBeNull()
   })
-  it('clears disconnected data and revalidates the selected section on return', async () => {
+  it('keeps the section read-only while offline and reads it again on return', async () => {
     openAdministration({ ...view, canManageRoles: false })
     await loaded()
     act(() =>
@@ -210,10 +218,12 @@ describe('Losing Manage emoji', () => {
         servers: [{ ...summary, status: { kind: 'reconnecting', attempt: 1, delayMs: 2000 } }],
       }),
     )
-    expect(screen.getByText('Reconnect to manage this server.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Remove :tapeloop:' })).toBeNull()
+    expect(screen.getByText('Connection lost · Reconnecting to Night Shift.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove :tapeloop:' })).toBeDisabled()
     act(() => useAppStore.setState({ servers: [summary] }))
-    await loaded()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove :tapeloop:' })).toBeEnabled(),
+    )
   })
 
   it('returns to the list, moves focus to its heading and does not reopen the page', async () => {
@@ -553,12 +563,17 @@ describe('Emoji limits', () => {
     vi.mocked(invokeBridge).mockImplementation(async (command) => {
       if (command === 'get_emoji') return structuredClone(set)
       if (command === 'set_emoji_limits')
-        throw { code: 'disconnected', message: 'Not connected.', field: null, retryAfterMs: null }
+        throw {
+          code: 'server_7',
+          message: 'The limit is too high.',
+          field: null,
+          retryAfterMs: null,
+        }
     })
     await openLimits()
     fireEvent.change(screen.getByLabelText('Adds per member'), { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not connected.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The limit is too high.')
     // The edit is still unsaved, so leaving asks first.
     fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
     const guard = screen.getByRole('dialog', { name: 'Discard the emoji limit changes?' })
@@ -569,6 +584,114 @@ describe('Emoji limits', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     expect(screen.getByRole('button', { name: 'Limits' })).toHaveFocus()
+  })
+
+  it.each([true, false])(
+    'checks an interrupted save after reconnecting (made: %s)',
+    async (made) => {
+      const read = vi.mocked(invokeBridge).getMockImplementation()!
+      const saves = vi.fn()
+      vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+        if (command !== 'set_emoji_limits') return read(command, args)
+        saves()
+        if (made) set.limits = { ...set.limits!, addsPer10Minutes: 10 }
+        return new Promise(() => {})
+      })
+      const page = (connected: boolean) => (
+        <EmojiAdmin server={summary} view={view} connected={connected} />
+      )
+      const ui = render(page(true))
+      await loaded()
+      fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+      const field = () => screen.getByLabelText('Adds per member')
+      fireEvent.change(field(), { target: { value: '10' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+      ui.rerender(page(false))
+      expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+      expect(field()).toHaveValue('10')
+      expect(field()).toHaveAttribute('readonly')
+      ui.rerender(page(true))
+      await screen.findByText(
+        made ? 'Emoji limits saved.' : 'Couldn’t save. Your changes are still here.',
+      )
+      expect(field()).toHaveValue('10')
+      expect(saves).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('asks for a review when someone else changed the same limit while offline', async () => {
+    const saves: unknown[] = []
+    const read = vi.mocked(invokeBridge).getMockImplementation()!
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'set_emoji_limits') return read(command, args)
+      const { input } = args as { input: { frames: number } }
+      saves.push(input)
+      return { ...set.limits!, frames: input.frames }
+    })
+    const page = (connected: boolean) => (
+      <EmojiAdmin server={summary} view={view} connected={connected} />
+    )
+    const ui = render(page(true))
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    ui.rerender(page(false))
+    set.limits = { ...limits, frames: 20 }
+    ui.rerender(page(true))
+    await screen.findByText('Emoji limits changed. Editor unknown.')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled(),
+    )
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled()
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    const review = within(screen.getByRole('dialog', { name: 'Review emoji limits' }))
+    expect(review.getByText('Both changed · Was 50')).toBeInTheDocument()
+    expect(review.getByRole('radio', { name: 'Server · 20' })).toBeInTheDocument()
+    fireEvent.click(review.getByRole('radio', { name: 'Mine · 40' }))
+    fireEvent.click(review.getByRole('button', { name: 'Apply choices' }))
+    expect(saves).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    await screen.findByText('Emoji limits saved.')
+    expect(saves).toEqual([{ serverId: 'a', frames: 40 }])
+    expect(screen.queryByText('Review changes')).toBeNull()
+  })
+
+  it('keeps the edits when the first read after reconnecting fails, and reads again', async () => {
+    const page = (connected: boolean) => (
+      <EmojiAdmin server={summary} view={view} connected={connected} />
+    )
+    const ui = render(page(true))
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    ui.rerender(page(false))
+    const read = vi.mocked(invokeBridge).getMockImplementation()!
+    let failures = 0
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'get_emoji' || failures) return read(command, args)
+      failures++
+      throw { code: 'client', message: 'Could not be read' }
+    })
+    ui.rerender(page(true))
+    await waitFor(() => expect(failures).toBe(1))
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save limits' })).toBeEnabled(), {
+      timeout: 3000,
+    })
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+  })
+
+  it('compares only with limits that changed after they were edited', async () => {
+    await openLimits()
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    set.limits = { ...limits, imageBytes: 65536 }
+    emit({ serverId: 'a', change: { kind: 'limits', limits: set.limits, ceilings } })
+    await waitFor(() => expect(screen.getByLabelText('Image size')).toHaveValue('64'))
+    // This edit starts from the value that is shown now.
+    fireEvent.change(screen.getByLabelText('Image size'), { target: { value: '32' } })
+    expect(screen.queryByText('Review changes')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeEnabled()
   })
 
   it('leaves without asking when nothing is unsaved', async () => {
