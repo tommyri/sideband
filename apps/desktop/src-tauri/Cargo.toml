@@ -19,6 +19,7 @@ serde_json.workspace = true
 image.workspace = true
 infer.workspace = true
 bytes.workspace = true
+chrono = { workspace = true, features = ["clock"] }
 getrandom.workspace = true
 data-encoding = "2"
 bip39 = { version = "2.2.2", default-features = false, features = ["zeroize"] }

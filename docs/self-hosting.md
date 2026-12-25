@@ -477,8 +477,9 @@ The public server document at `/api/v1/server` advertises `profileSync`
 while hosting is enabled. **Show logo before people join** is independent.
 
 Each member can store one encrypted copy up to 512 KiB in the server database.
-The server can see which local member used the service and the size of their
-copy. Only a client with the matching profile key can read its contents.
+Their encrypted stats take up to 8 MiB more.
+The server can see which local member used the service, the size of their
+copy, and how many parts their stats have and when those change. Only a client with the matching profile key can read its contents.
 Turning hosting off stops reads and writes immediately. Existing copies stay
 in the database and become accessible again if hosting is enabled.
 

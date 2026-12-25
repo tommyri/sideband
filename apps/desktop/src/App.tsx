@@ -24,6 +24,7 @@ import { useVoiceStore } from './features/voice/store'
 import { AdminHost } from './features/settings/AdminHost'
 import { useSettings } from './features/settings/navigation'
 import { ResetBar } from './features/settings/ResetNotice'
+import { StatsNotice } from './features/stats/StatsNotice'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
 
@@ -91,6 +92,7 @@ export default function App() {
           <UpdateReturn target={voiceReturn} dismiss={() => setVoiceReturn(null)} />
         )}
         {isTauri() && <ResetBar />}
+        {isTauri() && <StatsNotice />}
       </div>
       <div className="app-workspace">
         <ServerRail />

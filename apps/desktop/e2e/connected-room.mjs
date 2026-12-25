@@ -47,6 +47,8 @@ export function connectRoom(options) {
     refuseMove = null,
     // What a damaged settings file reset, as { audio, shortcuts }.
     settingsReset = {},
+    // Whether profiles still have to hear that stats are recorded.
+    statsNotice = false,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -82,6 +84,10 @@ export function connectRoom(options) {
       events: [],
       limitations: [],
     })
+  const stats = {}
+  const statsOf = (id) =>
+    (stats[id] ??= { recording: true, notice: statsNotice, empty: !statsNotice, synced: false })
+  window.statsNotices = []
   let capture
   window.finishCapture = (choice) => {
     capture?.(choice)
@@ -126,6 +132,7 @@ export function connectRoom(options) {
             ],
           }
         : undefined,
+    connectedProfileId: statsNotice ? connectedIdentity.profileId : undefined,
     status: { kind: savedProfile ? 'disconnected' : 'connected' },
     unread: 0,
   }
@@ -776,6 +783,19 @@ export function connectRoom(options) {
           return snapshot()
         case 'acknowledge_voice_activation':
           openMicrophoneRemoved = false
+          return
+        case 'stats_settings':
+          return { ...statsOf(args.profileId) }
+        case 'stats_notice':
+          window.statsNotices.push([args.profileId, args.answered])
+          if (args.answered) statsOf(args.profileId).notice = false
+          return
+        case 'set_stats_recording':
+          Object.assign(statsOf(args.profileId), { recording: args.recording, notice: false })
+          return
+        case 'delete_stats':
+          if (window.failStatsDeletion) throw { code: 'stats', message: 'Disk full' }
+          statsOf(args.profileId).empty = true
           return
         case 'settings_reset':
           return { audio: false, shortcuts: false, ...settingsReset }

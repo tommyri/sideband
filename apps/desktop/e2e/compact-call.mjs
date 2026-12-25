@@ -11,6 +11,7 @@ import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
 import { checkSettingsReset } from './settings-reset.mjs'
+import { checkStats, checkStatsProfiles } from './stats.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
@@ -125,6 +126,18 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(4500)
     await checkSettingsReset(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`stats are announced once and can be turned off and deleted at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStats(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`stats are kept for each profile at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsProfiles(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`administration edits survive a lost connection at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -2447,8 +2460,10 @@ for (const { name, ...size } of pageSizes)
     const at = `at ${name} with ${topBar}`
     test(`voice messages keep every page and control free ${at}`, async (t) =>
       checkVoicePages(...(await open(t)), openGeneral, topBar))
-    test(`voice messages keep the startup page free ${at}`, async (t) =>
-      checkVoiceAtStartup(...(await open(t)), topBar))
+    // Stats are mentioned only once a server is connected.
+    if (topBar !== 'Your stats')
+      test(`voice messages keep the startup page free ${at}`, async (t) =>
+        checkVoiceAtStartup(...(await open(t)), topBar))
     // Rejoin is offered outside voice, and this one starts in voice.
     if (topBar !== 'Rejoin')
       test(`a full message box fits above the longest voice message ${at}`, async (t) =>

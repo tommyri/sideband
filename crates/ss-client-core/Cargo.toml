@@ -22,6 +22,7 @@ ss-video = { workspace = true, optional = true }
 
 ss-proto = { workspace = true, features = ["json"] }
 bytes.workspace = true
+flate2.workspace = true
 parking_lot.workspace = true
 rtrb.workspace = true
 thiserror.workspace = true

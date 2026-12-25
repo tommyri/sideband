@@ -69,6 +69,7 @@ clap = { version = "4", features = ["derive"] }
 # TOML config plus environment overrides. Unknown file keys stay errors.
 figment = { version = "0.10", features = ["toml", "env"] }
 # ACME's state machine is a `Stream`.
+flate2 = "1.1.11"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = "0.29.0"
 getrandom = "0.4.3"

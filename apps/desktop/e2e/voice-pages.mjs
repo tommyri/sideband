@@ -6,7 +6,7 @@ export const pageSizes = [
   { name: '900px', viewport: { width: 900, height: 700 } },
   ...voiceSizes.slice(1),
 ]
-export const topBars = ['no bar', 'Rejoin', 'Settings were reset']
+export const topBars = ['no bar', 'Rejoin', 'Settings were reset', 'Your stats']
 
 const late = { code: 'timeout', message: 'request timed out' }
 export const longReason =
@@ -136,6 +136,7 @@ const setup = (page, connectRoom, topBar, options = {}) =>
       talkingMode: 'vad',
       buildVersion: '0.0.1',
       settingsReset: topBar === 'Settings were reset' ? { audio: true } : {},
+      statsNotice: topBar === 'Your stats',
       ...options,
     }),
     topBar === 'Rejoin' &&
