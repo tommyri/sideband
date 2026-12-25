@@ -87,7 +87,7 @@ impl crate::http::attachments::UploadSink for Recorded {
     fn write(
         &mut self,
         chunk: &[u8],
-    ) -> impl Future<Output = Result<(), crate::http::attachments::HttpError>> {
+    ) -> impl Future<Output = Result<(), crate::http::member::HttpError>> {
         self.bytes.extend_from_slice(chunk);
         std::future::ready(Ok(()))
     }
@@ -118,7 +118,7 @@ pub async fn upload_form(
             })
         })
         .await
-        .map_err(crate::http::attachments::HttpError::message)?;
+        .map_err(crate::http::member::HttpError::message)?;
     Ok(UploadForm {
         channel_id: recorded.channel_id,
         filename,

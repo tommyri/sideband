@@ -750,11 +750,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/profile-sync/status",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
         ),
     ),
@@ -763,11 +759,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/profile-sync/copy",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
         ),
     ),
@@ -777,7 +769,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "/api/v1/profile-sync/copy",
         scoped(
             &[
-                "authenticate_bearer(",
+                "caller(",
                 "authorize(",
                 "settings::offers_profile_sync(",
                 "header::IF_MATCH",
@@ -790,11 +782,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "put",
         "/api/v1/profile-sync/copy",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
         ),
     ),
@@ -893,7 +881,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "post",
         "/api/v1/gifs/search",
         scoped(
-            &["authorize(", "authenticate_bearer("],
+            &["authorize(", "caller("],
             "registered human members can search the enabled GIF catalog",
         ),
     ),
@@ -902,7 +890,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/gifs/{variant}/{id}",
         scoped(
-            &["authorize(", "authenticate_bearer(", "valid_id("],
+            &["authorize(", "caller(", "valid_id("],
             "registered human members can fetch catalog items by provider ID",
         ),
     ),
@@ -1182,6 +1170,12 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &["MemberTimeoutChanged", "can_time_out("],
     ),
     ("http/audit.rs", "entry_json", &["can_time_out("]),
+    // Every member route's `caller(` is this one check.
+    (
+        "http/member.rs",
+        "caller",
+        &["bearer(", "authenticate_bearer("],
+    ),
     // The preview must only list channels visible to the requesting manager.
     (
         "perms.rs",
@@ -1460,6 +1454,36 @@ fn visibility_follows_every_outbound_path() {
         failures.is_empty(),
         "authorization audit failed:\n  {}",
         failures.join("\n  ")
+    );
+}
+
+/// The route policies look for `caller(`, so no route file may have a sign-in
+/// check of its own behind that name. The bot API's `caller` takes bot tokens
+/// only. The emoji routes take both; theirs hands member sessions to the
+/// shared one.
+#[test]
+fn member_routes_share_one_sign_in_check() {
+    let sources = Sources::load();
+    let http = || {
+        sources
+            .stripped
+            .iter()
+            .filter(|(file, _)| file.starts_with("http/"))
+    };
+    let checking: Vec<_> = http()
+        .filter(|(_, source)| source.text.contains("authenticate_bearer("))
+        .map(|(file, _)| file.as_str())
+        .collect();
+    assert_eq!(checking, ["http/member.rs"]);
+    let named: Vec<_> = http()
+        .filter(|(_, source)| source.text.contains("fn caller("))
+        .map(|(file, _)| file.as_str())
+        .collect();
+    assert_eq!(named, ["http/bots.rs", "http/emoji.rs", "http/member.rs"]);
+    assert!(
+        sources
+            .reachable("http/emoji.rs", "caller")
+            .contains("member::caller(")
     );
 }
 

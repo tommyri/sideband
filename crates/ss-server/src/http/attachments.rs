@@ -25,7 +25,7 @@ use axum::{
     body::Body,
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::{get, post},
 };
 use base64::Engine;
@@ -35,6 +35,7 @@ use serde_json::{Map, Value, json};
 use ss_core::{Id, Permissions};
 use tokio::{io::AsyncReadExt, sync::mpsc};
 
+use super::member::{HttpError, caller};
 use crate::{
     auth::Auth,
     db::{self, attachments, channels, custom_emoji, messages, settings, users},
@@ -45,8 +46,6 @@ use crate::{
 
 /// Bytes read from disk per download body chunk.
 const CHUNK: usize = 64 * 1024;
-/// `Retry-After` when an account has too many transfers open.
-const BUSY_RETRY: Duration = Duration::from_secs(1);
 
 /// Auth, permissions, and the file store for the upload routes.
 #[derive(Clone)]
@@ -129,7 +128,7 @@ async fn photo_revision(
     State(state): State<FilesState>,
     headers: HeaderMap,
 ) -> Result<Json<i64>, HttpError> {
-    let user = caller(&state.auth, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let mut conn = state
         .perms
         .pool()
@@ -149,7 +148,7 @@ async fn upload_photo(
     headers: HeaderMap,
     body: Body,
 ) -> Result<Json<Value>, HttpError> {
-    let user = caller(&state.auth, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     state.uploads.check(&user).map_err(HttpError::RateLimited)?;
     let _transfer = state.transfers.enter(user)?;
     let bytes = axum::body::to_bytes(body, 48 * 1024)
@@ -195,7 +194,7 @@ async fn upload(
     headers: HeaderMap,
     mut multipart: Multipart,
 ) -> Result<Json<Value>, HttpError> {
-    let user = caller(&state.auth, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     state.uploads.check(&user).map_err(HttpError::RateLimited)?;
     let _transfer = state.transfers.enter(user)?;
     let (filename, incoming) = read_upload(
@@ -239,7 +238,7 @@ async fn download(
         }
         return serve(&state, &state.signed, &file, &headers, signer).await;
     }
-    let user = caller(&state.auth, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let file = load_file(&state, id).await?;
     if file.filename != filename {
         return Err(HttpError::NotFound);
@@ -297,7 +296,7 @@ async fn permit_upload(state: &FilesState, user: Id, channel_id: Id) -> Result<(
     {
         Ok(()) => {}
         Err(AccessError::Forbidden) => {
-            return Err(HttpError::Forbidden("missing attach files"));
+            return Err(HttpError::Denied("missing attach files"));
         }
         Err(AccessError::NotFound) => return Err(HttpError::NotFound),
     }
@@ -644,27 +643,6 @@ pub(crate) async fn read_limited(
     Ok(buf)
 }
 
-async fn caller(auth: &Auth, headers: &HeaderMap) -> Result<Id, HttpError> {
-    let Some(token) = bearer(headers) else {
-        return Err(HttpError::Unauthorized);
-    };
-    match auth.authenticate_bearer(token).await {
-        Ok(authed) => Ok(authed.user.id),
-        Err(
-            crate::auth::Error::Unauthenticated
-            | crate::auth::Error::Disabled
-            | crate::auth::Error::Banned { .. },
-        ) => Err(HttpError::Unauthorized),
-        Err(_) => Err(HttpError::Internal),
-    }
-}
-
-pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let token = value.strip_prefix("Bearer ")?;
-    if token.is_empty() { None } else { Some(token) }
-}
-
 fn parse_id(text: &str) -> Result<Id, HttpError> {
     text.parse()
         .map_err(|_| HttpError::BadRequest("id must be a ULID"))
@@ -746,58 +724,4 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 
 fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-pub(crate) enum HttpError {
-    Unauthorized,
-    NotFound,
-    Forbidden(&'static str),
-    BadRequest(&'static str),
-    Payload(&'static str),
-    Unsupported(&'static str),
-    Quota(&'static str),
-    RateLimited(std::time::Duration),
-    Busy,
-    Internal,
-}
-
-impl HttpError {
-    pub(crate) fn parts(self) -> (StatusCode, &'static str) {
-        match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
-            Self::Forbidden(message) => (StatusCode::FORBIDDEN, message),
-            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            Self::Payload(message) => (StatusCode::PAYLOAD_TOO_LARGE, message),
-            Self::Unsupported(message) => (StatusCode::UNSUPPORTED_MEDIA_TYPE, message),
-            Self::Quota(message) => (StatusCode::TOO_MANY_REQUESTS, message),
-            Self::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "rate limited"),
-            Self::Busy => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "too many concurrent transfers",
-            ),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
-        }
-    }
-
-    /// Body text sent with the status.
-    pub(crate) fn message(self) -> &'static str {
-        self.parts().1
-    }
-}
-
-impl IntoResponse for HttpError {
-    fn into_response(self) -> Response {
-        let retry_after = match self {
-            Self::RateLimited(wait) => Some((wait, "rate limited")),
-            Self::Busy => Some((BUSY_RETRY, "too many concurrent transfers")),
-            Self::Quota(message) => Some((std::time::Duration::from_hours(24), message)),
-            _ => None,
-        };
-        if let Some((wait, message)) = retry_after {
-            return super::hardening::too_many_requests_with_message(wait, message);
-        }
-        let (status, message) = self.parts();
-        (status, Json(json!({ "error": message }))).into_response()
-    }
 }

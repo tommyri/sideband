@@ -81,7 +81,7 @@ server of the membership. Servers advertise the `profileDevices` feature in
   client can retry after a lost reply.
 
 Only a profile session whose device is enrolled and not revoked may call
-these routes. Bot tokens get `401`. Every enrolled device of a
+these routes. Bot tokens and disabled or banned accounts get `401`. Every enrolled device of a
 membership is equally trusted, so any of them can remove any other.
 
 An operator can list the account's enrolled devices with
