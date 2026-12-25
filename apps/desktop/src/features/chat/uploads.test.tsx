@@ -464,6 +464,10 @@ it('does not send by itself after a disconnect that came while a file was upload
   send()
   await waitFor(() => expect(started()).toHaveLength(2))
   disconnect()
+  // The file waits by itself, so there is nothing to retry.
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'You were disconnected. Your message is still here; retry when ready.',
+  )
   shown.unmount()
   reconnect()
   await waitFor(() => expect(started()).toHaveLength(3))

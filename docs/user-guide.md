@@ -840,8 +840,9 @@ inline. The player also offers fullscreen.
 
 Files you attach stay with your unsent message until you send or remove them
 or close Sideband. If you disconnect from the server, an upload stops and
-starts again when you connect with the same profile. Removing the server or
-losing access to the conversation removes the files.
+starts again when you connect with the same profile. Connecting with another
+profile, removing the server or losing access to the conversation removes the
+files.
 
 Larger attachments wait for **Load image** or **Load video**. See
 [Display settings](#display-settings) to switch off automatic loading.

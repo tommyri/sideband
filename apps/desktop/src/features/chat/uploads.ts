@@ -50,6 +50,7 @@ const HIDDEN_RUNNING = 3
 // A server deletes files that were not sent within an hour.
 const UNSENT_MS = 55 * 60 * 1000
 const INTERRUPTED = 'Upload interrupted. Retry to continue.'
+const DISCONNECTED = 'You were disconnected.'
 
 const pending = (item: Upload) => item.status === 'reading' || item.status === 'uploading'
 const expired = (item: Upload) =>
@@ -201,8 +202,10 @@ async function allReady(key: string) {
     check()
   })
   const items = itemsOf(key)
+  // These wait for the next connection, without a Retry.
+  if (items.some(pending)) throw new Error(DISCONNECTED)
   const failed = items.find((item) => item.status === 'error')
-  if (failed || items.length !== length || items.some((item) => pending(item) || expired(item)))
+  if (failed || items.length !== length || items.some(expired))
     throw new Error(failed?.error ?? INTERRUPTED)
 }
 
