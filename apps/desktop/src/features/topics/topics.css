@@ -37,7 +37,8 @@
   gap: 6px;
   min-width: 80px;
   min-height: 32px;
-  padding: 0 10px;
+  /* Leaves room for wider text on Linux, so the minimum width decides. */
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-raised);
