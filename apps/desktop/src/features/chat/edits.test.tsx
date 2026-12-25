@@ -410,6 +410,22 @@ describe('while a slow server saves an edit', () => {
     expect(actions('edit')[1]).toMatchObject({ content: 'first and more', revision: 0 })
   })
 
+  it('still saves the newer text after you delete another message', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await saved()
+    await refresh([message('01', { content: 'first', editedAt: 7 }), message('02')])
+    save = async () => {}
+    await menu('message 02', 'Delete')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete message' })).toBeNull())
+    expect(box()).toHaveValue('first and more')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+    expect(actions('edit')[1]).toMatchObject({ content: 'first and more', revision: 7 })
+  })
+
   it('does not overwrite a change made elsewhere after the save', async () => {
     await start()
     await saveSlowly('first')

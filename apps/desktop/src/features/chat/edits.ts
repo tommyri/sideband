@@ -47,9 +47,10 @@ export const openEdit = (key: string, message: BridgeMessage) =>
 export const setEditAside = (key: string) => change(key, (edits) => ({ ...edits, open: null }))
 /** Forgets an edit that was saved, cancelled or whose message is gone. */
 export const discardEdit = (key: string, id: string) =>
-  change(key, ({ open, texts }) => ({
-    open: open?.id === id ? null : open,
-    texts: without(texts, id),
+  change(key, (edits) => ({
+    ...edits,
+    ...(edits.open?.id === id && { open: null, saved: false }),
+    texts: without(edits.texts, id),
   }))
 export const updateEdit = (key: string, message: BridgeMessage, edit: EditText) =>
   change(key, (edits) => ({
