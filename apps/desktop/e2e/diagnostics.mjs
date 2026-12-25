@@ -121,7 +121,7 @@ export async function checkDiagnostics(page, url, capture = async () => {}) {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await setup(page)
-  await page.goto(url + '/#diagnostics')
+  await page.goto(url + '/diagnostics.html')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.getByText('24 ms').waitFor()
   assert.equal(await page.locator('.app-shell').count(), 0)
@@ -225,7 +225,7 @@ export async function checkProblemReport(page, url) {
         path: process.env.PROFILE_ACCESS_SHOT + '/report-' + name + '-' + size + '.png',
       })
   }
-  await page.goto(url + '/#diagnostics')
+  await page.goto(url + '/diagnostics.html')
   await page.getByText('24 ms').waitFor()
   await button('Report a problem').click()
   await note.waitFor()
@@ -333,9 +333,9 @@ export async function checkProblemReport(page, url) {
   await capture('offline')
   await button('Discard').click()
   await page.waitForFunction(() => window.finished)
-  await page.goto(url + '/?help#diagnostics/report')
+  await page.goto(url + '/diagnostics.html?help#report')
   await note.waitFor()
   assert.equal(await note.inputValue(), '')
-  await page.waitForFunction(() => location.hash === '#diagnostics')
+  await page.waitForFunction(() => location.hash === '')
   assert.deepEqual(errors, [])
 }

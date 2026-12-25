@@ -1,5 +1,5 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { isTauri, invokeBridge } from '../../lib/tauri'
+import { invokeBridge } from '../../lib/tauri'
 export type Preset = '720p30' | '1080p30' | '1080p60' | '1440p30' | '1440p60'
 export type Playback = 'auto' | 'dataSaver' | 'preferFull'
 export interface Level {
@@ -144,8 +144,4 @@ export function message(error: unknown) {
     : String(error)
 }
 
-export function popupLabel() {
-  if (!isTauri() || location.hash !== '#viewer') return null
-  const label = getCurrentWindow().label
-  return label.startsWith('viewer-') ? label : null
-}
+export const popupLabel = () => getCurrentWindow().label

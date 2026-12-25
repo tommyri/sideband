@@ -1,0 +1,33 @@
+[data-color='sage'] {
+  --tile-start: #23413f;
+  --tile-end: #152a2e;
+  --avatar-base: var(--avatar-sage);
+}
+[data-color='lilac'] {
+  --tile-start: #37314f;
+  --tile-end: #211f36;
+  --avatar-base: var(--avatar-lilac);
+}
+[data-color='clay'] {
+  --tile-start: #4a3036;
+  --tile-end: #2f222d;
+  --avatar-base: #ffb098;
+}
+[data-color='sand'] {
+  --tile-start: #49382d;
+  --tile-end: #282128;
+  --avatar-base: #ffc378;
+}
+.participant-avatar {
+  display: grid;
+  place-items: center;
+  width: var(--avatar-size, 100%);
+  height: var(--avatar-size, 100%);
+  flex: none;
+  border-radius: 50%;
+  font-weight: 650;
+  color: #182127;
+  background: var(--avatar-base);
+  line-height: 1;
+  overflow: hidden;
+}
