@@ -3,7 +3,8 @@
 //! A user is online while at least one connection is registered. The first
 //! connection emits `PresenceUpdated`; the last disconnect emits offline.
 //! Explicit idle and do-not-disturb survive a reconnect until the process
-//! restarts.
+//! restarts. Presence is announced on the bus under the lock it changes
+//! under, so the last `PresenceUpdated` a session gets is the current one.
 //!
 //! Every connection has two control queues. Its own session loop fills the
 //! first, of [`OUTBOUND_CAPACITY`] frames, with replies and bus events and
@@ -34,6 +35,8 @@ use parking_lot::Mutex;
 use ss_core::Id;
 use ss_proto::{v1, validate::id_to_bytes};
 use tokio::sync::mpsc;
+
+use crate::events::{Cause, EventBus};
 
 /// QUIC close code for [`ConnectionRegistry::shutdown`]. Clients reconnect
 /// with backoff.
@@ -194,6 +197,7 @@ struct Inner {
 /// `conn_id →` handle and `user_id →` live connections.
 pub struct ConnectionRegistry {
     inner: Mutex<Inner>,
+    bus: EventBus,
 }
 
 impl ConnectionRegistry {
@@ -222,8 +226,9 @@ impl ConnectionRegistry {
         rows
     }
 
-    pub(crate) fn new(slow_after: Duration) -> Self {
+    pub(crate) fn new(slow_after: Duration, bus: EventBus) -> Self {
         Self {
+            bus,
             inner: Mutex::new(Inner {
                 book: PresenceBook::default(),
                 peers: HashMap::new(),
@@ -232,10 +237,9 @@ impl ConnectionRegistry {
         }
     }
 
-    /// Inserts the connection. The returned event is the user's first
-    /// `PresenceUpdated` of this process, including a remembered idle or
-    /// do-not-disturb status.
-    pub(crate) fn register(&self, registration: Registration) -> Option<v1::server_envelope::Msg> {
+    /// Inserts the connection. A user's first one announces them online, or
+    /// with a remembered idle or do-not-disturb status.
+    pub(crate) fn register(&self, registration: Registration) {
         let mut inner = self.inner.lock();
         let event = inner
             .book
@@ -252,7 +256,9 @@ impl ConnectionRegistry {
                 voice_seen: HashSet::new(),
             },
         );
-        event
+        if let Some(event) = event {
+            self.bus.publish_caused(None, event);
+        }
     }
 
     /// Records the voice connections a `Welcome` snapshot showed `conn`.
@@ -277,22 +283,29 @@ impl ConnectionRegistry {
             .is_some_and(|peer| admit(&mut peer.voice_seen, frame))
     }
 
-    /// Drops the connection. The returned event is offline when it was the
-    /// user's last one.
-    pub(crate) fn unregister(&self, conn: Id) -> Option<v1::server_envelope::Msg> {
+    /// Drops the connection. A user's last one announces them offline.
+    pub(crate) fn unregister(&self, conn: Id) {
         let mut inner = self.inner.lock();
         inner.peers.remove(&conn);
-        inner.book.disconnect(conn)
+        if let Some(event) = inner.book.disconnect(conn) {
+            self.bus.publish_caused(None, event);
+        }
     }
 
-    /// Updates the user's chosen status. Offline is not stored here.
+    /// Updates and announces the user's chosen status, for the command
+    /// `cause`. Offline is not stored here.
     pub(crate) fn set_status(
         &self,
+        cause: Cause,
         user: Id,
         status: i32,
         activity: String,
-    ) -> Result<Option<v1::server_envelope::Msg>, &'static str> {
-        self.inner.lock().book.set(user, status, activity)
+    ) -> Result<(), &'static str> {
+        let mut inner = self.inner.lock();
+        if let Some(event) = inner.book.set(user, status, activity)? {
+            self.bus.publish_caused(Some(cause), event);
+        }
+        Ok(())
     }
 
     /// Live presence, or offline when the user has no connection.

@@ -14,15 +14,15 @@ use std::{
 };
 
 use bytes::Bytes;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
 use ss_core::{Id, VoiceProfile};
 use ss_net::media::{self, DatagramHeader};
 
-use crate::{media::Stats, voice::rooms::Rooms};
+use crate::{media::Stats, voice::rooms::Shared};
 
 /// Forwards datagrams for [`crate::voice::Voice`].
 pub struct Forwarder {
-    rooms: Arc<RwLock<Rooms>>,
+    rooms: Arc<Shared>,
     received: AtomicU64,
     forwarded: AtomicU64,
     rejected: AtomicU64,
@@ -82,7 +82,7 @@ pub enum ForwardOutcome {
 }
 
 impl Forwarder {
-    pub(crate) fn new(rooms: Arc<RwLock<Rooms>>) -> Self {
+    pub(crate) fn new(rooms: Arc<Shared>) -> Self {
         Self {
             rooms,
             received: AtomicU64::new(0),
@@ -241,11 +241,10 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use parking_lot::RwLock;
     use ss_core::{Id, VoiceProfile};
 
     use super::{BURST, Forwarder, LimitOutcome, OVER_BUDGET_LIMIT, PRUNE_ABOVE};
-    use crate::{registry::ConnectionRegistry, voice::rooms::Rooms};
+    use crate::{events::EventBus, registry::ConnectionRegistry, voice::rooms::Shared};
 
     const PROFILES: [VoiceProfile; 3] = [
         VoiceProfile::Voice,
@@ -256,8 +255,9 @@ mod tests {
     const MAX_HEADER: usize = 1 + 3 + 2 + 4;
 
     fn forwarder() -> Forwarder {
-        let registry = Arc::new(ConnectionRegistry::new(Duration::from_secs(1)));
-        Forwarder::new(Arc::new(RwLock::new(Rooms::new(registry))))
+        let bus = EventBus::new();
+        let registry = Arc::new(ConnectionRegistry::new(Duration::from_secs(1), bus.clone()));
+        Forwarder::new(Arc::new(Shared::new(registry, bus)))
     }
 
     /// One microphone sender on a simulated clock.

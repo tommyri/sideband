@@ -178,7 +178,9 @@ impl Server {
                 tracing::debug!(%error, "bot snapshot failed");
                 Error::Protocol
             })?;
-        self.voice.fill(&mut snapshot, user);
+        #[cfg(test)]
+        self.snapshot_gate.pass().await;
+        let voice_change = self.voice.fill(&mut snapshot, user);
         let mut seen: HashSet<Id> = snapshot
             .voice_states
             .iter()
@@ -192,7 +194,7 @@ impl Server {
         // The stream does not hand the token back.
         bot.resume_token.clear();
         let welcome = welcome_envelope(0, &bot, context.conn_id, &identity, None, snapshot);
-        let mut view = View::from_welcome(&welcome);
+        let mut view = View::from_welcome(&welcome, voice_change);
         send(&outbound, welcome).await?;
         let ends = Instant::now() + STREAM_LIFETIME;
         let mut recheck = tokio::time::interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY);
@@ -269,6 +271,9 @@ impl Server {
         outbound: &mpsc::Sender<v1::ServerEnvelope>,
         event: &ServerEvent,
     ) -> Result<(), Error> {
+        if view.covers(event) {
+            return Ok(());
+        }
         let msg = &*event.msg;
         if direct_channel(msg).is_some() {
             return apply_direct(self, context, view, outbound, msg).await;
