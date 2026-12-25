@@ -238,7 +238,7 @@ export function Voice({ current: s, info }: { current: Snapshot; info: SystemInf
                       : d.transmitting
                         ? 'Transmitting'
                         : 'Silent',
-                  input?.running ? 'Global input listening' : '',
+                  input?.running && !input.suspended ? 'Global input listening' : '',
                 ]
                   .filter(Boolean)
                   .join(' · '),
@@ -316,7 +316,7 @@ export function Voice({ current: s, info }: { current: Snapshot; info: SystemInf
             'Global input',
             input
               ? [
-                  input.running ? 'Listening' : input.suspended ? 'Suspended' : 'Not listening',
+                  input.suspended ? 'Suspended' : input.running ? 'Listening' : 'Not listening',
                   input.backend,
                   input.permission,
                 ]

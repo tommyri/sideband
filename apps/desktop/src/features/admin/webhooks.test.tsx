@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within, act } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebhookManager } from './WebhookManager'
 import { webhookName } from './webhooks'
 import { invokeBridge } from '../../lib/tauri'
@@ -15,6 +15,7 @@ const row: WebhookView = {
   createdBy: 'own',
   createdAt: 1000,
   revokedAt: null,
+  waiting: [],
 }
 const view: ServerView = {
   ownUserId: 'own',
@@ -320,4 +321,78 @@ it('creates nothing until the list was read, so an older webhook is not taken fo
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   await screen.findByText('Builds')
   expect(screen.getByRole('button', { name: 'Create webhook' })).toBeEnabled()
+})
+
+describe('a group that is waiting', () => {
+  const group = {
+    id: 'ferry',
+    name: 'The Last Ferry',
+    posts: 7,
+    postsAt: new Date(2026, 11, 25, 19, 15).getTime(),
+  }
+  let waiting: (typeof group)[]
+  let post: () => Promise<unknown>
+  const show = (connected = true) => (
+    <WebhookManager server="server" view={view} connected={connected} close={() => {}} />
+  )
+  const button = () => screen.findByRole('button', { name: 'Post The Last Ferry now' })
+  beforeEach(() => {
+    waiting = [group]
+    post = async () => void (waiting = [])
+    vi.mocked(invokeBridge).mockImplementation(async (command) =>
+      command === 'webhook_page'
+        ? [{ ...row, waiting }]
+        : command === 'post_waiting_group'
+          ? post()
+          : undefined,
+    )
+  })
+  it('says when it goes out and posts it early', async () => {
+    render(show())
+    const now = await button()
+    expect(screen.getByText(/^7 posts so far\. They go out as one card at /)).toBeInTheDocument()
+    fireEvent.click(now)
+    await screen.findByText('The Last Ferry was posted in #general.')
+    expect(invokeBridge).toHaveBeenCalledWith('post_waiting_group', {
+      serverId: 'server',
+      webhookId: 'hook',
+      groupId: 'ferry',
+    })
+    await waitFor(() => expect(screen.queryByText(/posts so far/)).toBeNull())
+  })
+  it('keeps the group when it could not be posted', async () => {
+    waiting = [{ ...group, posts: 1 }]
+    post = async () => {
+      throw { code: 'invalid_post', message: 'Try again in a moment.' }
+    }
+    render(show())
+    fireEvent.click(await button())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in a moment.')
+    expect(screen.getByText(/^1 post so far\. It goes out at /)).toBeInTheDocument()
+  })
+  it.each([
+    [[], 'The Last Ferry was posted in #general.'],
+    [[group], 'The Last Ferry wasn’t posted. It’s still waiting.'],
+  ])('finds out what happened when the answer was lost', async (left, words) => {
+    post = () => new Promise(() => {})
+    const { rerender } = render(show())
+    fireEvent.click(await button())
+    rerender(show(false))
+    waiting = left
+    rerender(show())
+    await screen.findByText(words)
+  })
+  it('looks again when a group is due', async () => {
+    waiting = [{ ...group, postsAt: Date.now() - 1000 }]
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      render(show())
+      await button()
+      waiting = []
+      await act(() => vi.advanceTimersByTimeAsync(6000))
+      await waitFor(() => expect(screen.queryByText(/posts so far/)).toBeNull())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

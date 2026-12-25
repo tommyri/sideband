@@ -8,6 +8,8 @@ import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { AppCard } from './AppCard'
+import { TopicStrip } from '../topics/TopicStrip'
+import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
 import { RichMessage } from './RichMessage'
 import { canonicalId, messageLink } from './rich-model'
@@ -89,6 +91,8 @@ export function Chat({
   const messages = view?.messages ?? empty
   const serverView = useVoiceStore((s) => s.views[server])
   const own = view?.ownUserId ?? serverView?.ownUserId ?? null
+  const topics = useMemo(() => messages.some((message) => message.topic), [messages])
+  const follows = useFollowed(server, own, connected && topics)
   const members = useMemo(
     () => new Map((serverView?.members ?? []).map((m) => [canonicalId(m.id) ?? m.id, m])),
     [serverView?.members],
@@ -514,6 +518,16 @@ export function Chat({
             const message = messages[row.index]!
             const previous = messages[row.index - 1]
             const group = grouped(previous, message)
+            const next = messages[row.index + 1]
+            const topic = message.deleted ? undefined : message.topic
+            // Posts under one name share the row of the last one.
+            const shared = topic && next?.topic?.id === topic.id && grouped(message, next)
+            const strip = topic && own && (
+              <TopicStrip
+                key={topic.id}
+                {...{ server, own, channel, place, connected, follows, topic }}
+              />
+            )
             const sender = message.authorId
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
@@ -607,7 +621,10 @@ export function Chat({
                         message={message.id}
                         author={author}
                         parts={message.card}
-                      />
+                        group={message.group}
+                      >
+                        {strip}
+                      </AppCard>
                       {message.editedAt !== null && (
                         <small className="chat-card-edited">(edited)</small>
                       )}
@@ -643,6 +660,7 @@ export function Chat({
                       content={message.card ? '' : message.content}
                     />
                   )}
+                  {!message.card && !shared && strip}
                   {reactions.row(message)}
                   {!message.deleted && (
                     <div className="chat-actions">

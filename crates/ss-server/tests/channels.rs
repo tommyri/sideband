@@ -91,10 +91,10 @@ async fn commands_validate_order_and_keep_messages() {
         1
     );
     let message_id = Id::generate();
-    messages::insert(
+    messages::insert_with_id(
         &mut conn,
+        message_id,
         NewMessage {
-            id: message_id,
             channel_id: text,
             author_id: Some(world.admin),
             webhook_id: None,

@@ -187,7 +187,6 @@ impl World {
         let stored = messages::insert(
             &mut conn,
             NewMessage {
-                id: Id::generate(),
                 channel_id: self.channel,
                 author_id: Some(self.author),
                 webhook_id: None,

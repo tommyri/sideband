@@ -145,9 +145,7 @@ impl Messages {
         // From the commit to the publish, so a session signing in either
         // counts this message in its snapshot or receives it, not both.
         let hold = self.bus.hold().await;
-        let id = Id::generate();
         let message = NewMessage {
-            id,
             channel_id,
             author_id: Some(actor),
             webhook_id: None,
@@ -164,15 +162,17 @@ impl Messages {
         let mut stored = messages::insert_rows(
             &mut tx,
             message,
-            nonce
-                .as_deref()
-                .map(|value| (actor, value, Timestamp::now())),
-            selected.as_deref(),
-            command.gif_id.as_deref(),
-            &card,
+            self.perms.pool().now(),
+            messages::Extras {
+                nonce: nonce.as_deref().map(|value| (actor, value)),
+                selected: selected.as_deref(),
+                gif_id: command.gif_id.as_deref(),
+                card: &card,
+            },
         )
         .await
         .map_err(binding_error)?;
+        let id = stored.id;
         link_files(&mut tx, &files, id).await?;
         // Every message in a DM alerts already.
         let followers = match topic {

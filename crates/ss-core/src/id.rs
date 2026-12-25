@@ -5,13 +5,14 @@ use core::{fmt, str::FromStr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::CoreError;
+use crate::{Timestamp, error::CoreError};
 
 /// A Sideband identifier.
 ///
 /// Text form is 26-character Crockford base32. [`Id::as_bytes`] is the
-/// 16-byte big-endian form stored in SQLite. Ordering is ULID byte order,
-/// which is also creation order, so message ids can page history.
+/// 16-byte big-endian form stored in SQLite. Ordering is ULID byte order:
+/// by time, and random within one millisecond. Message ids page history, so
+/// the server makes them with [`Id::generate_after`], in the order it saves.
 ///
 /// Serde uses the Crockford string. With the `sqlx` feature, `Id` implements
 /// `sqlx::Type`, `sqlx::Encode`, and `sqlx::Decode` as a 16-byte `BLOB`.
@@ -23,10 +24,33 @@ pub struct Id(ulid::Ulid);
 impl Id {
     /// Generates an id from the current time and a random source.
     ///
-    /// Successive calls are not guaranteed to be monotonic. Use a
-    /// `ulid::Generator` at the call site when strict ordering matters.
+    /// Successive calls are not guaranteed to be monotonic. Use
+    /// [`Id::generate_after`] when strict ordering matters.
     pub fn generate() -> Self {
         Self(ulid::Ulid::generate())
+    }
+
+    /// Generates an id for `now` that sorts after `previous`.
+    ///
+    /// When the clock has not passed `previous`, the new id is `previous`
+    /// plus a random 64-bit step, so it is as hard to guess as a 64-bit
+    /// secret. When a millisecond has no room left, the ids continue in the
+    /// next one. Only an all-ones `previous` has nothing after it.
+    pub fn generate_after(previous: Option<Self>, now: Timestamp) -> Self {
+        let millis = id_millis(now);
+        let random = ulid::Ulid::generate().random();
+        match previous {
+            Some(previous) if previous.timestamp_ms() >= millis => {
+                let step = (random & u128::from(u64::MAX)) + 1;
+                Self(ulid::Ulid(previous.0.0.saturating_add(step)))
+            }
+            _ => Self(ulid::Ulid::from_parts(millis, random)),
+        }
+    }
+
+    /// The lowest id of the millisecond `at`.
+    pub fn first_at(at: Timestamp) -> Self {
+        Self(ulid::Ulid::from_parts(id_millis(at), 0))
     }
 
     /// The all-zero id.
@@ -52,6 +76,13 @@ impl Id {
     pub const fn timestamp_ms(self) -> u64 {
         self.0.timestamp_ms()
     }
+}
+
+/// `now` as the 48-bit time of an id. A time that does not fit is clamped.
+fn id_millis(now: Timestamp) -> u64 {
+    u64::try_from(now.as_millis())
+        .unwrap_or(0)
+        .min((1 << ulid::Ulid::TIME_BITS) - 1)
 }
 
 impl fmt::Display for Id {
@@ -162,7 +193,7 @@ impl<'r> sqlx::Decode<'r, sqlx::Sqlite> for Id {
 mod tests {
     use core::str::FromStr;
 
-    use crate::{Id, error::CoreError};
+    use crate::{Id, Timestamp, error::CoreError};
 
     const ALL_FF: [u8; 16] = [0xFF; 16];
     const ALL_FF_TEXT: &str = "7ZZZZZZZZZZZZZZZZZZZZZZZZZ";
@@ -227,6 +258,60 @@ mod tests {
         assert!(serde_json::from_str::<Id>("\"not-an-id\"").is_err());
         assert!(serde_json::from_str::<Id>("123").is_err());
         assert!(serde_json::from_str::<Id>("null").is_err());
+    }
+
+    const NOW: u64 = 1_800_000_000_000;
+
+    fn after(previous: Option<Id>, now: u64) -> Id {
+        Id::generate_after(
+            previous,
+            Timestamp::from_millis(i64::try_from(now).unwrap()),
+        )
+    }
+
+    #[test]
+    fn ids_after_another_always_sort_after_it() {
+        let mut previous = after(None, NOW);
+        assert_eq!(previous.timestamp_ms(), NOW);
+        // The same millisecond, then a clock that moved back.
+        for now in [[NOW; 1000], [NOW - 5000; 1000]].concat() {
+            let next = after(Some(previous), now);
+            assert!(next > previous, "{next} after {previous}");
+            previous = next;
+        }
+        assert!(previous.timestamp_ms() <= NOW + 1);
+        let later = after(Some(previous), NOW + 5000);
+        assert_eq!(later.timestamp_ms(), NOW + 5000);
+    }
+
+    /// Ids of messages stay hard to guess from one another.
+    #[test]
+    fn an_id_does_not_tell_the_next_one() {
+        let previous = after(None, NOW);
+        let next: std::collections::HashSet<Id> =
+            (0..100).map(|_| after(Some(previous), NOW)).collect();
+        assert_eq!(next.len(), 100);
+        let near = u128::from_be_bytes(previous.as_bytes()) + 1_000_000;
+        assert!(
+            next.iter()
+                .all(|id| u128::from_be_bytes(id.as_bytes()) > near)
+        );
+    }
+
+    #[test]
+    fn a_full_millisecond_continues_in_the_next() {
+        let mut bytes = after(None, NOW).as_bytes();
+        bytes[6..].fill(0xFF);
+        let next = after(Some(Id::from_bytes(bytes)), NOW);
+        assert!(next > Id::from_bytes(bytes));
+        assert_eq!(next.timestamp_ms(), NOW + 1);
+    }
+
+    #[test]
+    fn times_outside_an_id_are_clamped() {
+        let at = |millis| Id::generate_after(None, Timestamp::from_millis(millis)).timestamp_ms();
+        assert_eq!(at(-1), 0);
+        assert_eq!(at(i64::MAX), (1 << 48) - 1);
     }
 
     #[test]

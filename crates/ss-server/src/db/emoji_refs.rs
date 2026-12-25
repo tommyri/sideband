@@ -77,6 +77,18 @@ pub(crate) async fn clear(conn: &mut SqliteConnection, message: Id) -> Result<()
     Ok(())
 }
 
+/// [`clear`] for every message in `channel`.
+pub(crate) async fn clear_channel(conn: &mut SqliteConnection, channel: Id) -> Result<(), Error> {
+    sqlx::query(
+        "DELETE FROM message_emoji_refs
+         WHERE message_id IN (SELECT id FROM messages WHERE channel_id = ?)",
+    )
+    .bind(channel)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 fn spelling(content: &str, r: Binding) -> Option<&str> {
     content.get(r.start as usize..r.start.checked_add(r.len)? as usize)
 }

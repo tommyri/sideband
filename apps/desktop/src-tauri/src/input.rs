@@ -222,7 +222,7 @@ fn stop(rt: &mut Runtime) {
         let _ = handle.stop();
     }
 }
-fn detect(app: &tauri::AppHandle, rt: &mut Runtime) -> Arc<Backend> {
+fn detect(app: &tauri::AppHandle<impl tauri::Runtime>, rt: &mut Runtime) -> Arc<Backend> {
     #[cfg(target_os = "linux")]
     {
         let tx = app.state::<InputManager>().tx.clone();
@@ -369,7 +369,7 @@ pub fn recheck(app: &tauri::AppHandle) {
         }
     });
 }
-fn snapshot(app: &tauri::AppHandle, rt: &mut Runtime) -> Snapshot {
+fn snapshot(app: &tauri::AppHandle<impl tauri::Runtime>, rt: &mut Runtime) -> Snapshot {
     let backend = rt.backend.clone().unwrap_or_else(|| detect(app, rt));
     let caps = backend.capabilities();
     let saved = rt.previous.as_ref().unwrap_or(&rt.preferences);
@@ -389,7 +389,7 @@ fn snapshot(app: &tauri::AppHandle, rt: &mut Runtime) -> Snapshot {
             .collect(),
         running: rt.handle.is_some() && rt.previous.is_none(),
         capturing: rt.capturing,
-        suspended: rt.password,
+        suspended: rt.password || paused(rt),
         mouse: caps.mouse_buttons,
         capture_supported: !caps.binding_set_by_system && (caps.passthrough || caps.mouse_buttons),
         system_binding: caps.binding_set_by_system,
@@ -400,7 +400,7 @@ fn snapshot(app: &tauri::AppHandle, rt: &mut Runtime) -> Snapshot {
         events: rt.events.iter().cloned().collect(),
     }
 }
-async fn release(app: &tauri::AppHandle) {
+async fn release(app: &tauri::AppHandle<impl tauri::Runtime>) {
     if let Some(v) = app.state::<AppState>().voice.lock().await.as_mut() {
         v.release_ptt();
     }
@@ -463,10 +463,14 @@ pub(crate) async fn apply_ptt(
         PttAction::Set(open) => active.session.set_ptt(open),
     }
 }
-async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, PttEvent)>) {
+async fn drive(
+    app: tauri::AppHandle<impl tauri::Runtime>,
+    mut rx: tokio::sync::mpsc::Receiver<(u64, PttEvent)>,
+) {
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     let mut arming = PttArming::default();
     let mut tray_state = None;
+    let mut was_paused = false;
     loop {
         tokio::select! {
             incoming = rx.recv() => {
@@ -501,7 +505,14 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
                 }
             }
             _ = tick.tick() => {
-                match listener_condition(&app) {
+                let condition = listener_condition(&app);
+                let paused = condition == Condition::Paused;
+                if paused != was_paused {
+                    was_paused = paused;
+                    // The window reads the new state with input_snapshot.
+                    let _ = app.emit("ss://shortcuts", ());
+                }
+                match condition {
                     Condition::Listening => {}
                     // The listener itself asks for a fresh press afterwards.
                     Condition::Paused => release(&app).await,
@@ -530,7 +541,7 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
     }
 }
 /// Whether a queued event still belongs to the running, unsuspended listener.
-fn accept(app: &tauri::AppHandle, generation: u64, event: PttEvent) -> bool {
+fn accept(app: &tauri::AppHandle<impl tauri::Runtime>, generation: u64, event: PttEvent) -> bool {
     let manager = app.state::<InputManager>();
     let mut rt = manager.lock();
     let allowed = !manager.inhibited.load(Ordering::Acquire)
@@ -565,13 +576,14 @@ fn condition(overflow: bool, status: Result<(), ss_input::Error>) -> Condition {
 fn listener_status(rt: &Runtime) -> Result<(), ss_input::Error> {
     rt.handle.as_ref().map_or(Ok(()), Handle::status)
 }
-fn listener_paused(app: &tauri::AppHandle) -> bool {
-    let manager = app.state::<InputManager>();
-    let rt = manager.lock();
-    condition(false, listener_status(&rt)) == Condition::Paused
+fn paused(rt: &Runtime) -> bool {
+    condition(false, listener_status(rt)) == Condition::Paused
+}
+fn listener_paused(app: &tauri::AppHandle<impl tauri::Runtime>) -> bool {
+    paused(&app.state::<InputManager>().lock())
 }
 /// Check the listener, and stop it after a queue overflow or backend error.
-fn listener_condition(app: &tauri::AppHandle) -> Condition {
+fn listener_condition(app: &tauri::AppHandle<impl tauri::Runtime>) -> Condition {
     let manager = app.state::<InputManager>();
     let mut rt = manager.lock();
     let overflow = manager.overflow.swap(false, Ordering::AcqRel);
@@ -597,7 +609,11 @@ pub fn toggle(app: &tauri::AppHandle, deafen: bool) {
 }
 /// Toggle mute or deafen from a global shortcut or the tray. It never waits
 /// for `operations`, so a connect or join in flight cannot drop the toggle.
-fn toggle_guarded(app: &tauri::AppHandle, deafen: bool, generation: Option<u64>) {
+fn toggle_guarded(
+    app: &tauri::AppHandle<impl tauri::Runtime>,
+    deafen: bool,
+    generation: Option<u64>,
+) {
     let target = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Some(generation) = generation {
@@ -918,6 +934,8 @@ pub async fn configure_system_shortcuts(app: tauri::AppHandle) -> Result<(), Api
     .map_err(error)?
 }
 
+#[cfg(test)]
+mod paused_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

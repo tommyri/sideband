@@ -62,10 +62,10 @@ impl Site {
         )
         .await
         .unwrap();
-        db::messages::insert(
+        db::messages::insert_with_id(
             &mut writer,
+            message,
             db::NewMessage {
-                id: message,
                 channel_id: channel,
                 author_id: Some(self.member),
                 webhook_id: None,

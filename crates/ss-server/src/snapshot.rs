@@ -679,10 +679,10 @@ mod tests {
     /// Stores message `n` mentioning `owner`. The caller publishes it.
     async fn mention(pool: &db::Pool, n: u8, channel: Id, author: Id, owner: Id) -> Id {
         let mut conn = pool.write().await;
-        messages::insert(
+        messages::insert_with_id(
             &mut conn,
+            testing::id(n),
             NewMessage {
-                id: testing::id(n),
                 channel_id: channel,
                 author_id: Some(author),
                 webhook_id: None,
