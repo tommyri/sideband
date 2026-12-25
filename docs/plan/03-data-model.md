@@ -1,10 +1,10 @@
 # Data model
 
 SQLite, WAL mode, `sqlx` with embedded migrations in
-`crates/ss-server/migrations/` (0001 to 0008; the listing below is the schema
-after all of them). All ids are ULIDs stored as 16-byte BLOBs
+`crates/ss-server/migrations/` (the listing below is the schema after
+0008, with later changes marked by their number). All ids are ULIDs stored as 16-byte BLOBs
 (`ss_core::Id`). Timestamps are `INTEGER` Unix milliseconds. Soft deletes only
-where history matters (messages).
+where history matters (messages, channels).
 
 ## Tables
 
@@ -37,7 +37,14 @@ messages         (id PK, channel_id FK, author_id FK users NULL, webhook_id FK N
                   mentions_everyone INTEGER DEFAULT 0 /*0002: @everyone in content*/,
                   webhook_name NULL /*0003: name shown for a webhook post*/,
                   card TEXT NULL /*0026: json list of the checked card's parts*/,
-                  is_test INTEGER DEFAULT 0 /*0027: sent by a manager to try a webhook*/)
+                  is_test INTEGER DEFAULT 0 /*0027: sent by a manager to try a webhook*/,
+                  topic_id FK topics NULL /*0028*/,
+                  post_group TEXT NULL /*0028: json count, label and lines*/)
+topics           (id PK, channel_id FK, sender_id /*webhook or bot*/, key TEXT, name,
+                  UNIQUE(channel_id, sender_id, key))  -- 0028
+topic_followers  (user_id FK, topic_id FK, PRIMARY KEY(user_id, topic_id))  -- 0028, private
+message_followers(message_id FK, user_id FK, PRIMARY KEY(message_id, user_id))
+                  -- 0028: who followed the topic when it was posted; counts as a mention
 message_mentions (message_id FK, user_id FK, PRIMARY KEY(message_id,user_id))
 message_nonces   (user_id FK, nonce TEXT, message_id FK, created_at,
                   PRIMARY KEY(user_id, nonce))  -- 0005: SendMessage replay dedupe
@@ -58,6 +65,13 @@ audit_log        (id PK, actor_id FK NULL, action TEXT, target_kind TEXT,
                   target_id BLOB NULL, details TEXT /*json*/, created_at)
 webhooks         (id PK, channel_id FK, name, token_hash UNIQUE, created_by FK,
                   created_at, revoked_at NULL)
+webhook_post_ids (webhook_id FK, post_id TEXT, created_at,
+                  message_id FK NULL /*0029; NULL: joined a group*/,
+                  PRIMARY KEY(webhook_id, post_id))  -- 0028: kept 30 days
+waiting_groups   (id PK, webhook_id FK, key TEXT, name, post TEXT /*json: the newest post*/,
+                  posts INTEGER, first_at, post_at, closed INTEGER)  -- 0028
+waiting_lines    (group_id FK, place INTEGER, line TEXT,
+                  PRIMARY KEY(group_id, place))  -- 0028
 bot_tokens       (id PK, bot_id FK users, token_hash UNIQUE /*SHA-256 hex*/,
                   scopes INTEGER /*u64 bitflags*/, created_by FK users NULL
                   /*NULL: operator CLI*/, created_at, revoked_at NULL)
@@ -146,6 +160,26 @@ roles, the automatic baseline and seeded roles included (`limits::MAX_ROLES`, T-
 topic across them (`limits::MAX_CHANNELS`, `limits::CHANNEL_TOPIC_BYTES`,
 T-112). DMs and soft-deleted channels do not count. A database already past
 a cap keeps its rows; only additions are refused (`docs/security.md` §7).
+
+### Leaving a group conversation
+
+Only leaving removes a `channel_members` row. Banning, disabling or deleting
+an account keeps its rows. A banned or disabled member still counts, since
+they can come back. A deleted account does not.
+
+A group DM is deleted when nobody is left in it: no member row, or only rows
+of deleted accounts (`users.deleted_at`). Two things can cause that, and each
+does it in its own transaction (`channels::delete_empty_group`):
+
+- the last remaining member leaves;
+- `ss-server user delete` deletes the last remaining member's account.
+
+This soft-deletes the channel and its messages and clears their reactions and
+emoji references. The upload cleanup then deletes the files as it does for
+any deleted message. The check is part of the `UPDATE` itself. DMs, a
+conversation with yourself and a group with one remaining member are never
+deleted. Migrations 0030 (no member rows) and 0031 (only deleted accounts)
+do the same once for the groups that were already abandoned.
 
 ### Text moderation
 
@@ -271,3 +305,20 @@ its permission check (see `docs/security.md` section 5).
 
 ULIDs give time-ordered ids, so `messages.id` doubles as a cursor for
 pagination (`before=<id>`), and clients can sort without timestamps.
+
+Plain ULIDs from one millisecond sort randomly. Message ids do not: the server
+makes each one while it holds the write connection, after the newest message
+id in the database, so messages sort in the order they were saved, whoever
+sent them. When the clock has not passed that newest id (the same millisecond,
+or a clock that moved back), the new id is the newest one plus a random step.
+Unread counts, read positions and catching up after a reconnect compare message
+ids and follow the same order. Other ids stay plain ULIDs.
+
+The order survives a restart and a clock that moves back by up to a day. Until
+the clock catches up, message ids carry the newest time seen, while `created_at`
+shows the server's clock. If the clock was more than a day ahead and is
+corrected, new messages use the corrected time at once. They keep their own
+order but sort before the messages dated ahead, and members who read one of
+those see no unread messages in that channel until the clock is within a day of
+it again. A clock that is far ahead dates new messages with that time, since
+the server has no other clock to compare it with.

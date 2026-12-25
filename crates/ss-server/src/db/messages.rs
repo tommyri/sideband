@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use sqlx::{Connection, SqliteConnection};
 use ss_core::{Id, Timestamp};
-use ss_proto::v1::CardPart;
+use ss_proto::v1::{CardPart, PostGroup};
 
 use super::{
     Error,
@@ -20,11 +20,10 @@ use super::{
     model::Message,
 };
 
-/// Fields stored on insert. The repository sets `created_at` and writes mentions.
+/// Fields stored on insert. The repository sets the id and `created_at` and
+/// writes mentions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewMessage {
-    /// Primary key.
-    pub id: Id,
     /// Channel.
     pub channel_id: Id,
     /// Author. Empty when a webhook posts alone.
@@ -43,66 +42,113 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
-/// Looks up each unread message's own mention: `message_mentions` is indexed by
-/// message first, so finding a user's mentions would read the whole table.
-const UNREAD: &str = "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0 OR EXISTS (
-        SELECT 1 FROM message_mentions WHERE message_id = messages.id AND user_id = ?)), 0)
+/// Looks up each unread message's own mention: `message_mentions` and
+/// `message_followers` are indexed by message first, so finding a user's
+/// mentions would read the whole table. A followed post counts as a mention.
+const UNREAD: &str = "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0
+         OR EXISTS (SELECT 1 FROM message_mentions WHERE message_id = messages.id AND user_id = ?1)
+         OR EXISTS (SELECT 1 FROM message_followers WHERE message_id = messages.id AND user_id = ?1)), 0)
      FROM messages
-     WHERE channel_id = ? AND deleted_at IS NULL AND id > ?
-       AND (author_id IS NULL OR author_id != ?)";
+     WHERE channel_id = ?2 AND deleted_at IS NULL AND id > ?3
+       AND (author_id IS NULL OR author_id != ?1)";
+
+/// What a message can carry besides [`NewMessage`].
+#[derive(Default)]
+pub(crate) struct Extras<'a> {
+    /// The sender and their nonce, for a retry after a reconnect.
+    pub nonce: Option<(Id, &'a str)>,
+    pub selected: Option<&'a [Binding]>,
+    pub gif_id: Option<&'a str>,
+    /// Must have passed [`crate::cards`].
+    pub card: &'a [CardPart],
+}
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
-    insert_inner(conn, message, None).await
-}
-
-/// Inserts the message and its reconnect nonce in one transaction.
-pub async fn insert_with_nonce(
-    conn: &mut SqliteConnection,
-    message: NewMessage,
-    user_id: Id,
-    nonce: &str,
-    now: Timestamp,
-) -> Result<Message, Error> {
-    insert_inner(conn, message, Some((user_id, nonce, now))).await
-}
-
-async fn insert_inner(
-    conn: &mut SqliteConnection,
-    message: NewMessage,
-    nonce: Option<(Id, &str, Timestamp)>,
-) -> Result<Message, Error> {
     let mut tx = db(conn.begin().await)?;
-    let stored = insert_rows(&mut tx, message, nonce, None, None, &[]).await?;
+    let stored = insert_rows(&mut tx, message, Timestamp::now(), Extras::default()).await?;
     db(tx.commit().await)?;
     crate::observe::record_message();
     Ok(stored)
 }
 
-/// Writes the message, its card, emoji references, mentions and nonce. `card`
-/// must have passed [`crate::cards`]. The caller
+/// [`insert`] with a chosen id, for fixtures. The id decides the message's
+/// place in its channel, so the server itself never picks one this way.
+pub async fn insert_with_id(
+    conn: &mut SqliteConnection,
+    id: Id,
+    message: NewMessage,
+) -> Result<Message, Error> {
+    let mut tx = db(conn.begin().await)?;
+    let stored = write_rows(&mut tx, id, message, Timestamp::now(), Extras::default()).await?;
+    db(tx.commit().await)?;
+    crate::observe::record_message();
+    Ok(stored)
+}
+
+/// Writes the message, its card, emoji references, mentions and nonce, with
+/// an id that sorts after every message saved before it. The caller
 /// owns the transaction, links any files in it, and calls
 /// [`crate::observe::record_message`] once it has committed.
+///
+/// `tx` must be on the one write connection, held until the commit: that is
+/// what makes the order of ids the order of saves.
 pub(crate) async fn insert_rows(
     tx: &mut SqliteConnection,
     message: NewMessage,
-    nonce: Option<(Id, &str, Timestamp)>,
-    selected: Option<&[Binding]>,
-    gif_id: Option<&str>,
-    card: &[CardPart],
+    now: Timestamp,
+    extras: Extras<'_>,
 ) -> Result<Message, Error> {
-    let created_at = Timestamp::now().as_millis();
+    let id = next_id(tx, now).await?;
+    write_rows(tx, id, message, now, extras).await
+}
+
+/// How far the clock may have moved back with new messages still sorting
+/// after the saved ones. It covers corrections, and a computer that took
+/// local time for UTC.
+const CLOCK_BACK_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// An id after the newest one saved, in any channel: conversations are listed
+/// by their newest message. Reading it back keeps the order over a restart.
+///
+/// Ids dated more than [`CLOCK_BACK_MS`] ahead come from a clock that was far
+/// wrong. Following them would date every new message like them, so they are
+/// passed over: new messages keep their own order and sort before those.
+async fn next_id(tx: &mut SqliteConnection, now: Timestamp) -> Result<Id, Error> {
+    let ahead = now.as_millis().saturating_add(CLOCK_BACK_MS + 1);
+    let newest = db(sqlx::query_scalar(
+        "SELECT id FROM messages WHERE id < ? ORDER BY id DESC LIMIT 1",
+    )
+    .bind(Id::first_at(Timestamp::from_millis(ahead)))
+    .fetch_optional(&mut *tx)
+    .await)?;
+    Ok(Id::generate_after(newest, now))
+}
+
+async fn write_rows(
+    tx: &mut SqliteConnection,
+    id: Id,
+    message: NewMessage,
+    now: Timestamp,
+    extras: Extras<'_>,
+) -> Result<Message, Error> {
+    let Extras {
+        nonce,
+        selected,
+        gif_id,
+        card,
+    } = extras;
     db(sqlx::query(
         "INSERT INTO messages
          (id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, created_at, mentions_everyone)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(message.id)
+    .bind(id)
     .bind(message.channel_id)
     .bind(message.author_id)
     .bind(message.webhook_id)
@@ -111,17 +157,17 @@ pub(crate) async fn insert_rows(
     .bind(gif_id)
     .bind(card_json(card)?)
     .bind(message.reply_to)
-    .bind(created_at)
+    .bind(now.as_millis())
     .bind(i64::from(message.mentions_everyone))
     .execute(&mut *tx)
     .await)?;
     let refs = emoji_refs::resolve(tx, &message.content, None, selected).await?;
-    emoji_refs::save(tx, message.id, &refs).await?;
-    replace_mentions(tx, message.id, &message.mentions).await?;
-    if let Some((user_id, nonce, now)) = nonce {
-        remember_nonce(tx, user_id, nonce, message.id, now).await?;
+    emoji_refs::save(tx, id, &refs).await?;
+    replace_mentions(tx, id, &message.mentions).await?;
+    if let Some((user_id, nonce)) = nonce {
+        remember_nonce(tx, user_id, nonce, id, now).await?;
     }
-    get(tx, message.id).await?.ok_or(Error::NotFound)
+    get(tx, id).await?.ok_or(Error::NotFound)
 }
 
 /// Marks a webhook post as a manager's test, in the transaction that wrote it.
@@ -134,6 +180,50 @@ pub(crate) async fn mark_test(
         .execute(&mut *tx)
         .await)?;
     message.test = true;
+    Ok(())
+}
+
+/// Stores the posts a message stands for, in the transaction that wrote it.
+pub(crate) async fn set_group(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+    group: PostGroup,
+) -> Result<(), Error> {
+    let json = serde_json::to_string(&group).map_err(|_| Error::Corrupt("post group"))?;
+    db(
+        sqlx::query("UPDATE messages SET post_group = ? WHERE id = ?")
+            .bind(json)
+            .bind(message.id)
+            .execute(&mut *tx)
+            .await,
+    )?;
+    message.group = Some(group);
+    Ok(())
+}
+
+/// Stores a message's topic and the members it alerts, in the transaction
+/// that wrote it.
+pub(crate) async fn set_topic(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+    topic: Id,
+    followers: &[Id],
+) -> Result<(), Error> {
+    db(sqlx::query("UPDATE messages SET topic_id = ? WHERE id = ?")
+        .bind(topic)
+        .bind(message.id)
+        .execute(&mut *tx)
+        .await)?;
+    for user in followers {
+        db(
+            sqlx::query("INSERT INTO message_followers (message_id, user_id) VALUES (?, ?)")
+                .bind(message.id)
+                .bind(*user)
+                .execute(&mut *tx)
+                .await,
+        )?;
+    }
+    message.topic_id = Some(topic);
     Ok(())
 }
 
@@ -283,8 +373,29 @@ pub async fn soft_delete(
     db(tx.commit().await)
 }
 
+/// [`soft_delete`] for every message in `channel`. Messages that are already
+/// deleted keep their time.
+pub(super) async fn soft_delete_all(
+    conn: &mut SqliteConnection,
+    channel: Id,
+    deleted_at: Timestamp,
+) -> Result<(), Error> {
+    let mut tx = db(conn.begin().await)?;
+    db(sqlx::query(
+        "UPDATE messages SET deleted_at = ? WHERE channel_id = ? AND deleted_at IS NULL",
+    )
+    .bind(deleted_at.as_millis())
+    .bind(channel)
+    .execute(&mut *tx)
+    .await)?;
+    emoji_refs::clear_channel(&mut tx, channel).await?;
+    super::reactions::delete_for_channel(&mut tx, channel).await?;
+    db(tx.commit().await)
+}
+
 /// Visible messages after `after` that `user` did not write, and how many of
-/// them ping `user`: `(messages, mentions)`. `Id::nil()` counts from the
+/// them ping `user`, by mention or by a topic they followed when it was
+/// posted: `(messages, mentions)`. `Id::nil()` counts from the
 /// channel's first message.
 pub async fn unread(
     conn: &mut SqliteConnection,
@@ -296,7 +407,6 @@ pub async fn unread(
         .bind(user_id)
         .bind(channel_id)
         .bind(after)
-        .bind(user_id)
         .fetch_one(&mut *conn)
         .await)?;
     let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
@@ -564,6 +674,8 @@ struct MessageRow {
     card: Option<String>,
     reply_to: Option<Id>,
     mentions_everyone: i64,
+    topic_id: Option<Id>,
+    post_group: Option<String>,
     created_at: i64,
     edited_at: Option<i64>,
     deleted_at: Option<i64>,
@@ -585,6 +697,15 @@ impl MessageRow {
                 .map_or_else(Vec::new, |json| card_parts(self.id, &json)),
             reply_to: self.reply_to,
             mentions_everyone: self.mentions_everyone != 0,
+            topic_id: self.topic_id,
+            // Like a card: one bad row must not take a whole page with it.
+            group: self.post_group.and_then(|json| {
+                serde_json::from_str(&json)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, message_id = %self.id, "stored group is not readable");
+                    })
+                    .ok()
+            }),
             created_at: stamp(self.created_at),
             edited_at: stamp_opt(self.edited_at),
             deleted_at: stamp_opt(self.deleted_at),
@@ -594,21 +715,20 @@ impl MessageRow {
 
 #[cfg(test)]
 mod tests {
-    use sqlx::Row;
-    use ss_core::Id;
+    use sqlx::{Connection, Row, SqliteConnection};
+    use ss_core::{Id, Timestamp};
 
     use super::{
-        NewMessage, UNREAD, edit, get, insert, mentions, page_around, page_before, soft_delete,
-        unread,
+        Extras, NewMessage, UNREAD, edit, get, insert_rows, insert_with_id, mentions, page_after,
+        page_around, page_before, soft_delete, unread,
     };
     use crate::db::{
-        Error, testing,
+        Error, Pool, read_states, testing,
         webhooks::{self, NewWebhook},
     };
 
-    fn message(id: Id, channel: Id, author: Id, content: &str) -> NewMessage {
+    fn message(channel: Id, author: Id, content: &str) -> NewMessage {
         NewMessage {
-            id,
             channel_id: channel,
             author_id: Some(author),
             webhook_id: None,
@@ -630,12 +750,12 @@ mod tests {
         let channel = testing::text_channel(&mut conn, 3, author.id).await;
         let ids: Vec<Id> = [10, 20, 30, 40, 50].into_iter().map(testing::id).collect();
         for (index, id) in ids.iter().copied().enumerate() {
-            let mut draft = message(id, channel.id, author.id, &index.to_string());
+            let mut draft = message(channel.id, author.id, &index.to_string());
             if index == 4 {
                 draft.reply_to = Some(ids[0]);
                 draft.mentions = vec![other.id, other.id];
             }
-            insert(&mut conn, draft).await.unwrap();
+            insert_with_id(&mut conn, id, draft).await.unwrap();
         }
         assert_eq!(mentions(&mut conn, ids[4]).await.unwrap(), vec![other.id]);
         let edited_at = ss_core::Timestamp::from_millis(8);
@@ -725,13 +845,14 @@ mod tests {
         let after_delete = page_around(&mut conn, channel.id, ids[2], 3).await.unwrap();
         assert!(!ids_of(&after_delete).contains(&ids[2]));
         assert!(matches!(
-            insert(&mut conn, message(ids[0], channel.id, author.id, "again")).await,
+            insert_with_id(&mut conn, ids[0], message(channel.id, author.id, "again")).await,
             Err(Error::Conflict)
         ));
         assert!(matches!(
-            insert(
+            insert_with_id(
                 &mut conn,
-                message(testing::id(60), testing::id(99), author.id, "missing"),
+                testing::id(60),
+                message(testing::id(99), author.id, "missing"),
             )
             .await,
             Err(Error::ForeignKey)
@@ -803,9 +924,12 @@ mod tests {
                 webhook_id: author_id.is_none().then_some(hook),
                 mentions,
                 mentions_everyone: everyone,
-                ..message(testing::id(n), room, other, case)
+                ..message(room, other, case)
             };
-            let id = insert(&mut conn, new).await.unwrap().id;
+            let id = insert_with_id(&mut conn, testing::id(n), new)
+                .await
+                .unwrap()
+                .id;
             if delete {
                 soft_delete(&mut conn, id, ss_core::Timestamp::from_millis(9))
                     .await
@@ -828,8 +952,8 @@ mod tests {
         }
     }
 
-    /// Issue 271: every lookup in `message_mentions` is by message, never a
-    /// read of the whole table. Only the `message_id=?` constraint is checked,
+    /// Issue 271: every lookup of a mention or follower is by message,
+    /// never a read of the whole table. Only the `message_id=?` constraint is checked,
     /// so index names and the rest of `SQLite`'s wording may change.
     #[tokio::test]
     async fn unread_looks_mentions_up_by_message() {
@@ -839,9 +963,11 @@ mod tests {
         let other = testing::user(&mut conn, 2).await.id;
         let channel = testing::text_channel(&mut conn, 3, other).await.id;
         for n in 10..60 {
-            let mut new = message(testing::id(n), channel, other, "text");
+            let mut new = message(channel, other, "text");
             new.mentions = vec![if n % 5 == 0 { me } else { other }];
-            insert(&mut conn, new).await.unwrap();
+            insert_with_id(&mut conn, testing::id(n), new)
+                .await
+                .unwrap();
         }
         assert_eq!(
             unread(&mut conn, channel, me, Id::nil()).await.unwrap(),
@@ -853,22 +979,148 @@ mod tests {
                 .bind(me)
                 .bind(channel)
                 .bind(Id::nil())
-                .bind(me)
                 .fetch_all(&mut *conn)
                 .await
                 .unwrap()
                 .iter()
                 .map(|row| row.get("detail"))
                 .collect();
-        let lookups: Vec<&String> = plan
-            .iter()
-            .filter(|step| step.contains("message_mentions"))
-            .collect();
-        assert!(!lookups.is_empty(), "no mention lookup in {plan:?}");
+        for table in ["message_mentions", "message_followers"] {
+            let lookups: Vec<&String> = plan.iter().filter(|step| step.contains(table)).collect();
+            assert!(!lookups.is_empty(), "no {table} lookup in {plan:?}");
+            assert!(
+                lookups.iter().all(|step| step.contains("message_id=?")),
+                "reads {table} of other messages: {plan:?}"
+            );
+        }
+    }
+
+    /// Saves one message as the handlers do, with the clock at `now`.
+    async fn save(conn: &mut SqliteConnection, channel: Id, author: Id, now: i64) -> Id {
+        let mut tx = conn.begin().await.unwrap();
+        let new = message(channel, author, "text");
+        let stored = insert_rows(&mut tx, new, Timestamp::from_millis(now), Extras::default())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(stored.created_at.as_millis(), now);
+        stored.id
+    }
+
+    async fn shown(conn: &mut SqliteConnection, channel: Id) -> Vec<Id> {
+        ids_of(&page_before(conn, channel, None, 1000).await.unwrap())
+    }
+
+    const NOON: i64 = 1_800_000_000_000;
+    const MINUTE: i64 = 60_000;
+    const DAY: i64 = 24 * 60 * MINUTE;
+
+    /// Issue 308. Pages, unread counts and read positions all follow.
+    #[tokio::test]
+    async fn messages_saved_in_one_millisecond_keep_their_order() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let me = testing::user(&mut conn, 1).await.id;
+        let other = testing::user(&mut conn, 2).await.id;
+        let channel = testing::text_channel(&mut conn, 3, other).await.id;
+        let mut saved = Vec::new();
+        for _ in 0..200 {
+            saved.push(save(&mut conn, channel, other, NOON).await);
+        }
+        assert_eq!(shown(&mut conn, channel).await, saved);
+        for (index, id) in saved.iter().enumerate().step_by(20) {
+            let older = page_before(&mut conn, channel, Some(*id), 1000).await;
+            assert_eq!(ids_of(&older.unwrap()), saved[..index]);
+            let newer = page_after(&mut conn, channel, *id, 1000).await.unwrap();
+            assert_eq!(ids_of(&newer), saved[index + 1..]);
+            let read = read_states::upsert(&mut conn, me, channel, *id).await;
+            assert_eq!(read.unwrap().last_read_message_id, *id);
+            let left = u32::try_from(saved.len() - index - 1).unwrap();
+            let counts = unread(&mut conn, channel, me, *id).await.unwrap();
+            assert_eq!(counts, (left, 0));
+        }
+    }
+
+    /// Conversations are listed by their newest message, so the order holds
+    /// between channels too, also when the newest message was deleted.
+    #[tokio::test]
+    async fn the_order_holds_between_channels_and_after_a_deletion() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let author = testing::user(&mut conn, 1).await.id;
+        let one = testing::text_channel(&mut conn, 2, author).await.id;
+        let two = testing::text_channel(&mut conn, 3, author).await.id;
+        let mut saved = Vec::new();
+        for n in 0..60 {
+            let channel = if n % 2 == 0 { one } else { two };
+            let id = save(&mut conn, channel, author, NOON).await;
+            if n % 3 == 0 {
+                soft_delete(&mut conn, id, Timestamp::from_millis(NOON))
+                    .await
+                    .unwrap();
+            }
+            saved.push(id);
+        }
+        assert!(saved.is_sorted(), "{saved:?}");
+    }
+
+    #[tokio::test]
+    async fn the_order_holds_when_the_clock_moves_back_and_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let (channel, author, mut saved);
+        {
+            let db = Pool::open(&path).await.unwrap();
+            let mut conn = db.write().await;
+            author = testing::user(&mut conn, 1).await.id;
+            channel = testing::text_channel(&mut conn, 2, author).await.id;
+            saved = vec![save(&mut conn, channel, author, NOON).await];
+            for back in [1, 20, MINUTE, MINUTE, 60 * MINUTE, DAY - MINUTE, 5] {
+                saved.push(save(&mut conn, channel, author, NOON - back).await);
+            }
+        }
+        let db = Pool::open(&path).await.unwrap();
+        let mut conn = db.write().await;
+        for now in [NOON - MINUTE, NOON - 1, NOON, NOON, NOON + 1] {
+            saved.push(save(&mut conn, channel, author, now).await);
+        }
+        assert_eq!(shown(&mut conn, channel).await, saved);
+        // Ids stay with the newest time seen, however long the clock is behind.
         assert!(
-            lookups.iter().all(|step| step.contains("message_id=?")),
-            "reads mentions of other messages: {plan:?}"
+            saved
+                .iter()
+                .all(|id| i64::try_from(id.timestamp_ms()).unwrap() <= NOON + 1)
         );
+    }
+
+    /// After a year in the future, new messages use the corrected clock at
+    /// once. They keep their own order, below the ones dated ahead.
+    #[tokio::test]
+    async fn a_large_clock_change_leaves_no_ids_far_ahead() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let author = testing::user(&mut conn, 1).await.id;
+        let channel = testing::text_channel(&mut conn, 2, author).await.id;
+        let ahead = save(&mut conn, channel, author, NOON + 365 * DAY).await;
+        let mut saved = Vec::new();
+        for now in [NOON, NOON, NOON, NOON - MINUTE, NOON - MINUTE, NOON] {
+            saved.push(save(&mut conn, channel, author, now).await);
+        }
+        for id in &saved {
+            let time = i64::try_from(id.timestamp_ms()).unwrap();
+            assert!((NOON..NOON + 10).contains(&time), "{time}");
+        }
+        saved.push(ahead);
+        assert_eq!(shown(&mut conn, channel).await, saved);
+        // Once the clock is within a day of them, order holds for all again.
+        for now in [NOON + 364 * DAY, NOON + 365 * DAY, NOON + 366 * DAY] {
+            saved.push(save(&mut conn, channel, author, now).await);
+        }
+        assert_eq!(shown(&mut conn, channel).await, saved);
+        // A clock reset to 1970 posts too.
+        let reset = save(&mut conn, channel, author, 0).await;
+        assert!(reset < saved[0]);
+        assert!(save(&mut conn, channel, author, 0).await > reset);
     }
 
     fn ids_of(messages: &[super::Message]) -> Vec<Id> {

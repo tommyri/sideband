@@ -15,7 +15,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 |---|---|---|
 | Profile keys | Client only, in the OS credential store. Server stores the public membership and device keys in `profile_memberships` and `profile_devices` | A device key signs in as the member until that device is revoked |
 | Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | On unprotected servers the token alone permits sign-in and HTTPS. See section 4 for protection, expiry and revocation. |
-| Optional Open server password | Server stores a salted Argon2id verifier in `server_settings.server_password`. A member may opt into device credential storage per server and profile. | Admission to a protected server requires this shared secret as well as the member’s credential. |
+| Optional Open server password | Server stores a salted Argon2id verifier in `server_settings.server_password`. A member may opt into device credential storage per server and profile. Removing the server deletes it, also when a linked device removed the last local membership. A locked store delays that until the next local change or restart. | Admission to a protected server requires this shared secret as well as the member’s credential. |
 | Owner bootstrap code | `server_settings.owner_invite` until the first registration | Grants `Admin` |
 | Invite codes | Client only. Server stores SHA-256 hex in `invites.code_hash` | Registration on an invite-only server |
 | Webhook tokens | Client only. SHA-256 hex in `webhooks.token_hash` | Posting into a channel as a bot |
@@ -268,7 +268,7 @@ T-090 closed the gaps a later review found, each with a test that failed first:
   in a hidden voice channel returned that channel's id; replies now pass the
   same filter. A leave (`VoiceStateUpdated` without a channel) went to every
   session; the registry now sends it only to connections that were told about
-  the arrival. `MoveUser` needs the actor to see both channels. The audit-log
+  the arrival, and forgets that arrival when the member loses the room. `MoveUser` needs the actor to see both channels. The audit-log
   API no longer returns `dm.*` rows.
 - *Invites.* A ban left the member's invites usable, and `CREATE_INVITES` is
   in the default role. A ban, from the command or the CLI, now revokes them.
@@ -361,17 +361,23 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
 | `Hello`, any credential | address | burst 30, then 1 per 2 s | `RATE_LIMITED` + retry, closed |
 | Profile sign-in, registration and recovery | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
-| Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` or HTTP 429 |
+| Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | Invite brute force | — | 128-bit codes behind the two rows above | — |
 | Control commands except `Ping` | account | burst 100, then 20 per s | `RATE_LIMITED` + retry |
 | `SendMessage` | account | burst 5, then 1 per 5 s | `RATE_LIMITED` + retry |
 | `CreateDm` that would open a new conversation | account | burst 10, then 1 per 6 s; reopening an existing 1:1 DM is free | `RATE_LIMITED` + retry |
 | `Typing` | account and channel | 1 per 5 s | `RATE_LIMITED` + retry |
 | `AddReaction` and `RemoveReaction`, together (bot `PUT` and `DELETE` included) | account | burst 20, then 5 per s, on top of the command budget; a repeat or a removal of a missing reaction counts too | `RATE_LIMITED` + retry; `429` + `Retry-After` |
-| Webhook posts, tests from the settings included | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After` |
+| Webhook posts, tests from the settings included | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After`; a group that is ready waits its turn |
+| Webhook posts that join a group | webhook | burst 500, then 5 per s | `429` + `Retry-After` |
+| Groups that wait or are on their way out | webhook | 20 waiting; one more sends the quietest early; never more than 50 stored | `429` + `Retry-After` |
 | Pictures in a webhook preview | account | burst 30, then 1 per 2 s | `429` + `Retry-After` |
 | Bot requests: QUIC commands and HTTPS calls together | bot account | burst 50, then 5 per s, on top of the account's command budget and each command's quota | `RATE_LIMITED` + retry; `429` + `Retry-After` |
-| Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
+| GIF searches | account | burst 6, then 2 per s | `429` + `Retry-After` |
+| GIF downloads | account | burst 24, then 5 per s | `429` + `Retry-After` |
+| GIF requests to the provider | server | 16 open | `429` + `Retry-After` |
+| Device pairing invitations | server | 64 open, one per member, 5 min each | `429` + `Retry-After` until the next one expires |
+| Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429` + `Retry-After`; `serverNotice` and end |
 | Uploads | account | burst 10, then 1 per 6 s | `429` + `Retry-After` |
 | Upload bytes | account | 500 MiB per rolling 24 h | `429` + conservative 24 h `Retry-After` |
 | Custom emoji adds | member or bot | a sliding window, not a GCRA bucket, kept in memory: 30 per rolling 10 min by default, set per server from 1 to the operator ceiling (100 unless `config.toml` lowers it); an add that passes every check made before the image (permission, name, hold, count, this add rate, open transfers) also spends the upload rate above, and a refused one spends none of it; a failed add gives its slot back | `429`, code `emoji_rate_limited` (or `upload_rate_limited`), + `Retry-After` |
@@ -440,13 +446,15 @@ channels) closed every other session. Each has a test in
 | Bot member page | 1–1000 members (`GET /api/v1/members`) |
 | Message body | 1–4000 after trimming; webhook bodies and posts with a card ≤ 2000 |
 | Card in a bot or webhook post | ≤ 50 parts, 2,000 characters, 5 buttons, 4 pictures, 4 parts in a row; label 1–40 with the name rules; addresses `https://` only, ≤ 2048 |
+| `id`, `topic` and `group` in a post | IDs 1–100 characters; names 1–80 on one line; line shortened to 100; `count` ≤ 40; `wait` 1–30 minutes; 1,000 posts in a group; unknown fields refused |
+| Topics a member follows | ≤ 500 |
 | Mentions per message | ≤ 50 distinct `<@ULID>` |
 | Attachments per message | ≤ 10, each listed once, uploaded by the sender, unused |
 | `SendMessage.nonce` | ≤ 128 |
 | Presence activity | ≤ 128 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
-| Group DMs started | ≤ 100 live per account, counted even after the creator leaves |
+| Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves or has their account deleted |
 | Group DMs joined | ≤ 200 live per account; leaving frees a slot. Creating or adding fails with `FORBIDDEN` for anyone at the cap |
 | DMs in `Welcome` | the 100 most recently active, halved further if the frame would pass 1 MiB; `ListDms` pages ≤ 100 load the rest |
 | Voice user limit | 0–99 |
@@ -761,6 +769,12 @@ cards.
 - The app shows a card's text as written, without Markdown or links. A button
   always shows the site it opens, however long, and the full address on hover
   and keyboard focus.
+- What a member follows is private. The server never tells the sender, a
+  manager or another member, in an answer, an event or the audit log. Losing a
+  channel hides its topics and stops their alerts.
+- Anyone with the webhook's address can add to a group that is waiting in it,
+  as they can post there. **Post now** needs `MANAGE_SERVER` and is in the audit
+  log.
 - Posts from bots and webhooks have a square icon and an **APP** tag, so one
   using a member's name still looks different.
 

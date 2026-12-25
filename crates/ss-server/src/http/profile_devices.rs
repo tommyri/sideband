@@ -1,12 +1,13 @@
 //! A member's own profile devices: list them and remove a lost one.
+use super::member::{HttpError, caller};
 use crate::{
-    auth::{self, Auth, Authenticated, Error},
+    auth::{self, Auth, Error},
     db::Pool,
 };
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     routing::{get, post},
 };
 use ss_core::profile_devices::{DeviceRemoved, MemberDevice, MemberDevices, RemoveDevice};
@@ -33,31 +34,24 @@ pub fn router(auth: Arc<Auth>, pool: Arc<Pool>, sessions: Arc<auth::Sessions>) -
         })
 }
 
-async fn caller(auth: &Auth, headers: &HeaderMap) -> Result<Authenticated, StatusCode> {
-    let token = super::audit::bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    auth.authenticate_bearer(token)
-        .await
-        .map_err(|error| status(&error))
-}
-
-fn status(error: &Error) -> StatusCode {
+fn refusal(error: Error) -> HttpError {
     match error {
-        Error::Unauthenticated => StatusCode::UNAUTHORIZED,
-        Error::Disabled | Error::Banned { .. } => StatusCode::FORBIDDEN,
-        Error::InvalidProfile => StatusCode::BAD_REQUEST,
-        Error::NotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
+        Error::Unauthenticated => HttpError::Unauthorized,
+        Error::Disabled | Error::Banned { .. } => HttpError::Forbidden,
+        Error::InvalidProfile => HttpError::BadRequest("this device cannot be removed here"),
+        Error::NotFound => HttpError::NotFound,
+        error => HttpError::internal(error),
     }
 }
 
 async fn list(
     State(devices): State<Devices>,
     headers: HeaderMap,
-) -> Result<Json<MemberDevices>, StatusCode> {
+) -> Result<Json<MemberDevices>, HttpError> {
     let caller = caller(&devices.auth, &headers).await?;
     let listed = auth::member_devices(&devices.pool, &caller)
         .await
-        .map_err(|error| status(&error))?;
+        .map_err(refusal)?;
     Ok(Json(MemberDevices {
         devices: listed
             .into_iter()
@@ -75,11 +69,11 @@ async fn remove(
     State(devices): State<Devices>,
     headers: HeaderMap,
     Json(request): Json<RemoveDevice>,
-) -> Result<Json<DeviceRemoved>, StatusCode> {
+) -> Result<Json<DeviceRemoved>, HttpError> {
     let caller = caller(&devices.auth, &headers).await?;
     let removal = auth::remove_member_device(&devices.pool, &caller, request.key.as_deref())
         .await
-        .map_err(|error| status(&error))?;
+        .map_err(refusal)?;
     for session in removal.ended {
         devices.sessions.end(session);
     }

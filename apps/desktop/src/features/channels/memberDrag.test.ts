@@ -93,15 +93,15 @@ describe('member drag', () => {
     const fail = (message: string, code = 'server_2') =>
       moveFailure({ code, message }, 'Mina', 'Stage')
     expect(fail('cannot move a higher role')).toBe(
-      'Could not move Mina to Stage. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
+      'Couldn’t move Mina to Stage. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
     )
     expect(fail('cannot move an administrator')).toMatch(/Only an administrator/)
     expect(fail('missing move members')).toMatch(/Move members permission/)
-    expect(fail('missing view channel')).toBe('Could not move Mina to Stage. Mina can’t see Stage.')
+    expect(fail('missing view channel')).toBe('Couldn’t move Mina to Stage. Mina can’t see Stage.')
     expect(fail('not in a voice channel', 'server_4')).toMatch(/no longer in a voice room/)
     expect(fail('cannot act on that member')).toMatch(/below yours/)
     expect(fail('track id space exhausted', 'server_4')).toBe(
-      'Could not move Mina to Stage. Track id space exhausted.',
+      'Couldn’t move Mina to Stage. Track id space exhausted.',
     )
     expect(moveFailure({ code: 'disconnected' }, 'Mina', 'Stage')).toMatch(/disconnected/)
   })

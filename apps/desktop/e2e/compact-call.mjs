@@ -11,6 +11,7 @@ import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
 import { checkSettingsReset } from './settings-reset.mjs'
+import { checkStats, checkStatsProfiles } from './stats.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
@@ -38,11 +39,21 @@ import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.
 import { checkRicherChat } from './richer-chat.mjs'
 import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
+import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
-import { checkInlineEmoji } from './inline-emoji.mjs'
+import { checkSlowUpload } from './slow-upload.mjs'
+import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
+import { checkVoiceMessages, voiceSizes } from './voice-messages.mjs'
+import {
+  checkFullComposer,
+  checkVoiceAtStartup,
+  checkVoicePages,
+  pageSizes,
+  topBars,
+} from './voice-pages.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
@@ -81,6 +92,17 @@ for (const viewport of [
       openGeneral,
     )
   })
+  test(`grouped posts and following a topic at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkGroupAndFollow(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
   test(`previewing a card and sending a test at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -104,6 +126,18 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(4500)
     await checkSettingsReset(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`stats are announced once and can be turned off and deleted at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStats(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`stats are kept for each profile at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsProfiles(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`administration edits survive a lost connection at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -360,6 +394,29 @@ test('thumbnail strip suspends only scrolled-out players', async (t) => {
   await checkStrip(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
 })
 
+test('each window loads only its own script and stylesheet', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port
+  for (const [path, own] of [
+    ['/', 'index'],
+    ['/viewer.html', 'viewer'],
+    ['/diagnostics.html', 'diagnostics'],
+  ]) {
+    const loaded = []
+    const record = (request) => {
+      const file = new URL(request.url()).pathname.match(/([^/]+)-[^/]{8}\.(js|css)$/)
+      if (file) loaded.push(file[1] + '.' + file[2])
+    }
+    page.on('request', record)
+    await page.goto(url + path)
+    page.off('request', record)
+    assert.deepEqual(loaded.sort(), [own + '.css', own + '.js'])
+    // The theme is set while the native window is still hidden.
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
+  }
+})
+
 test('pop-out has an independent toolbar and hands the same share back', async (t) => {
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } })
   t.after(() => page.close())
@@ -403,6 +460,12 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkLiveQuality(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`Uploads keep running while another channel is open at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkSlowUpload(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
   })
   test(`Chat attachments preview, browse and download at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -2376,6 +2439,36 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   await page.keyboard.press('Escape')
   assert.ok(await input.evaluate((el) => el === document.activeElement))
 })
+
+for (const { name, ...size } of voiceSizes)
+  test(`voice messages never cover the message box at ${name}`, async (t) => {
+    const page = await browser.newPage(size)
+    t.after(() => page.close())
+    page.setDefaultTimeout(6000)
+    const url = 'http://127.0.0.1:' + server.httpServer.address().port
+    await checkVoiceMessages(page, url, connectRoom, openGeneral)
+  })
+
+for (const { name, ...size } of pageSizes)
+  for (const topBar of topBars) {
+    const open = async (t) => {
+      const page = await browser.newPage(size)
+      t.after(() => page.close())
+      page.setDefaultTimeout(6000)
+      return [page, 'http://127.0.0.1:' + server.httpServer.address().port, connectRoom]
+    }
+    const at = `at ${name} with ${topBar}`
+    test(`voice messages keep every page and control free ${at}`, async (t) =>
+      checkVoicePages(...(await open(t)), openGeneral, topBar))
+    // Stats are mentioned only once a server is connected.
+    if (topBar !== 'Your stats')
+      test(`voice messages keep the startup page free ${at}`, async (t) =>
+        checkVoiceAtStartup(...(await open(t)), topBar))
+    // Rejoin is offered outside voice, and this one starts in voice.
+    if (topBar !== 'Rejoin')
+      test(`a full message box fits above the longest voice message ${at}`, async (t) =>
+        checkFullComposer(...(await open(t)), openGeneral, topBar))
+  }
 
 test('leave the call while keeping the two-line reply ready to send', async (t) => {
   const { page, dock, input, target, send, leave } = await startReply(t)
@@ -4420,7 +4513,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
   await page.mouse.up()
   await page
     .getByText(
-      'Could not move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
+      'Couldn’t move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
     )
     .waitFor()
   assert.equal(await page.locator('#channel-tree .drop-room').count(), 0, 'The drag ended')
@@ -4647,6 +4740,26 @@ for (const viewport of [
     )
   })
 }
+
+// The last size is 760 × 600 at 125%.
+for (const theme of ['dark', 'light'])
+  for (const [width, height, scale] of [
+    [760, 600, 1],
+    [1440, 900, 1],
+    [608, 480, 1.25],
+  ])
+    test(`emoji suggestions show which key picks at ${width}px, ${theme}`, async (t) => {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
+      t.after(() => page.close())
+      page.setDefaultTimeout(4000)
+      await checkEmojiSuggestions(
+        page,
+        `http://127.0.0.1:${server.httpServer.address().port}`,
+        openGeneral,
+        withCustomEmoji,
+        theme,
+      )
+    })
 
 test('copying custom emoji gives :name: with the page’s own line breaks and spacing', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })

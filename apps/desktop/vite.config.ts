@@ -3,7 +3,12 @@ import react from '@vitejs/plugin-react'
 import { searchForWorkspaceRoot } from 'vite'
 import { defineConfig } from 'vitest/config'
 
-export default defineConfig({
+// `pnpm build` runs once per window, so each window loads one script and one
+// stylesheet with only its own code. A single build with several pages would
+// share chunks and load `styles.css` before the feature styles it overrides.
+const pages: Record<string, string> = { viewer: 'viewer.html', diagnostics: 'diagnostics.html' }
+
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: {
@@ -23,6 +28,10 @@ export default defineConfig({
   },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: {
+    rolldownOptions: { input: pages[mode] ?? 'index.html' },
+    // The main window builds first and clears the output of the last build.
+    emptyOutDir: !(mode in pages),
+    copyPublicDir: !(mode in pages),
     // macOS 13 ships Safari 16; permission bitsets require BigInt support.
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari16',
     minify: process.env.TAURI_ENV_DEBUG ? false : 'oxc',
@@ -34,4 +43,4 @@ export default defineConfig({
     // that read their selectors.
     css: { include: [/\.css\?raw$/] },
   },
-})
+}))

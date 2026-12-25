@@ -181,6 +181,19 @@ pub struct SpeakingView {
     pub user_ids: Vec<String>,
 }
 
+/// A moderator moved the member, and voice follows by itself. The window hears
+/// when that starts and when it is over.
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct VoiceMove {
+    pub server_id: String,
+    pub channel_id: String,
+    pub ended: bool,
+    /// Why voice could not follow, once it ended.
+    pub error: Option<ApiError>,
+}
+
 #[derive(Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]

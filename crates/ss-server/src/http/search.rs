@@ -1,5 +1,8 @@
 //! Permission-scoped message search. Hidden guild channels and nonmember DMs never enter ranking.
-use super::audit::{AuditState, HttpError, caller};
+use super::{
+    audit::AuditState,
+    member::{HttpError, caller},
+};
 use crate::{
     auth::Auth,
     db::search::{self, Filter},
@@ -75,7 +78,7 @@ async fn recent_channels(
     State(state): State<AuditState>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let visible: Vec<_> = state.perms.visible_channels(user).into_iter().collect();
     let mut conn = state
         .perms
@@ -104,7 +107,7 @@ async fn search_messages(
     Query(query): Query<SearchQuery>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let filter = query.filter()?;
     let visible: Vec<Id> = state
         .perms

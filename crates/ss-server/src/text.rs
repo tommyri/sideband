@@ -42,6 +42,16 @@ pub fn name(raw: &str, max: usize) -> Result<String, NameError> {
     Ok(normalized)
 }
 
+/// `text` on one line: line breaks and repeated spaces become one space, and
+/// hidden characters are dropped. For text that is shown but not refused.
+pub(crate) fn one_line(text: &str) -> String {
+    let visible: String = text
+        .chars()
+        .filter(|ch| ch.is_whitespace() || !hidden(*ch))
+        .collect();
+    nfc(&visible.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// `text` in Unicode Normalization Form C.
 #[must_use]
 pub fn nfc(text: &str) -> String {

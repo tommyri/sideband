@@ -11,9 +11,8 @@ import {
 } from 'lucide-react'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import { useJoinAudio } from '../voice/joinAudio'
-import { joinVoice } from '../voice/api'
 import { useMicrophoneGuidance } from '../voice/microphone'
-import { runVoice, useVoiceStore } from '../voice/store'
+import { currentVoice, joinRoom, useVoiceStore, waitingJoin } from '../voice/store'
 
 type RoomProps = {
   server: string
@@ -22,7 +21,7 @@ type RoomProps = {
 }
 
 function join(server: string, channel: ChannelView) {
-  void runVoice(() => joinVoice(server, channel.id), { serverId: server, channelId: channel.id })
+  void joinRoom({ serverId: server, channelId: channel.id })
 }
 
 export function ChannelActions({
@@ -126,39 +125,48 @@ export function ChannelActions({
 }
 
 function useJoinState(server: string, channel: ChannelView) {
-  const active = useVoiceStore((s) => s.active)
+  const active = useVoiceStore(currentVoice)
   const previous = useVoiceStore(
     (s) =>
       active && s.views[active.serverId]?.channels.find((c) => c.id === active.channelId)?.name,
   )
-  const joining = useVoiceStore(
-    (s) => s.joining?.serverId === server && s.joining.channelId === channel.id,
-  )
+  const waiting = useVoiceStore(waitingJoin)
+  const joining = waiting?.serverId === server && waiting.channelId === channel.id
   const switching = !!active && (active.serverId !== server || active.channelId !== channel.id)
-  return { joining, switching, previous }
+  return {
+    joining,
+    // What the button said when the join began.
+    switching: joining ? waiting.left : switching,
+    previous,
+    cancels: joining ? undefined : waiting?.name,
+  }
 }
 
 export function JoinButton({ server, channel, connected }: RoomProps) {
   const busy = useVoiceStore((s) => s.busy)
   const { joining, switching } = useJoinState(server, channel)
-  const label = joining ? 'Joining…' : switching ? 'Switch voice to ' + channel.name : 'Join voice'
+  const idle = switching ? 'Switch voice to ' + channel.name : 'Join voice'
+  const label = joining ? 'Joining…' : idle
   return (
     <button
       className="button primary join-voice"
-      disabled={!connected || !channel.canJoin || busy}
+      // It keeps the keyboard focus and its width while this room is joined.
+      disabled={!joining && (!connected || !channel.canJoin || busy)}
+      aria-disabled={joining || undefined}
       aria-describedby="join-guidance"
       title={label}
-      onClick={() => join(server, channel)}
+      onClick={() => !joining && join(server, channel)}
     >
       <Headphones size={18} />
-      <span>{label}</span>
+      {/* The hidden text keeps the width that the button had. */}
+      <span data-idle={joining ? idle : undefined}>{label}</span>
     </button>
   )
 }
 
 export function JoinGuidance({ server, channel, connected }: RoomProps) {
   const mic = useMicrophoneGuidance()
-  const { joining, switching, previous } = useJoinState(server, channel)
+  const { joining, switching, previous, cancels } = useJoinState(server, channel)
   const muted = useJoinAudio((s) => s.muted || s.deafened)
   const notice = !connected
     ? 'Connect to the server to use voice in this channel.'
@@ -173,13 +181,14 @@ export function JoinGuidance({ server, channel, connected }: RoomProps) {
             : mic.needsKey
               ? 'You’ll join with your mic off. Set up a key when you’re ready.'
               : mic.label === 'Voice activation'
-                ? switching
+                ? switching || cancels
                   ? 'Your mic transmits when you speak.'
                   : 'Voice activation · After joining, your mic transmits when you speak.'
                 : mic.guidance
   const Icon = muted || mic.needsKey || !channel.canSpeak || !channel.canJoin ? MicOff : Mic
   return (
-    <p role="status" id="join-guidance">
+    // The voice bar says the same on every page.
+    <p role="status" id="join-guidance" aria-live={joining ? 'off' : undefined}>
       <Icon size={18} />
       <span>
         {connected &&
@@ -187,6 +196,7 @@ export function JoinGuidance({ server, channel, connected }: RoomProps) {
           channel.canJoin &&
           !joining &&
           'Switching leaves ' + (previous ?? 'your current room') + '. '}
+        {connected && cancels && channel.canJoin && `This cancels joining ${cancels}. `}
         {notice}
       </span>
     </p>

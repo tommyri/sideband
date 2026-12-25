@@ -1,4 +1,7 @@
-use crate::cards::BridgeCardPart;
+use crate::{
+    cards::BridgeCardPart,
+    topics::{BridgeGroup, BridgeTopic},
+};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -294,6 +297,10 @@ pub enum VoiceDevicePayload {
     LowQualityInput {
         sample_rate: u32,
     },
+    /// The microphone that is open delivers sound, so it is no longer silent.
+    InputHeard {
+        low_quality: bool,
+    },
     AppleVoiceProcessing {
         microphone_mode: MicrophoneModePayload,
     },
@@ -386,6 +393,11 @@ pub enum ClientEventPayload {
     UploadPeriodChanged,
     MemberTimeoutChanged {
         user: String,
+    },
+    /// This member followed or unfollowed a topic on another device.
+    TopicFollowChanged {
+        topic: String,
+        followed: bool,
     },
 }
 
@@ -487,6 +499,14 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub test: bool,
+    /// What members can follow to hear about more posts like this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub topic: Option<BridgeTopic>,
+    /// Set when the message stands for posts that went out together.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub group: Option<BridgeGroup>,
 }
 
 #[allow(

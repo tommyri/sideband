@@ -3,7 +3,8 @@
 //! A user is online while at least one connection is registered. The first
 //! connection emits `PresenceUpdated`; the last disconnect emits offline.
 //! Explicit idle and do-not-disturb survive a reconnect until the process
-//! restarts.
+//! restarts. Presence is announced on the bus under the lock it changes
+//! under, so the last `PresenceUpdated` a session gets is the current one.
 //!
 //! Every connection has two control queues. Its own session loop fills the
 //! first, of [`OUTBOUND_CAPACITY`] frames, with replies and bus events and
@@ -25,15 +26,20 @@
 //! that saw the matching arrival. See [`ConnectionRegistry::admit_voice`].
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use parking_lot::Mutex;
 use ss_core::Id;
-use ss_proto::{v1, validate::id_to_bytes};
+use ss_proto::{
+    v1,
+    validate::{id_from_bytes, id_to_bytes},
+};
 use tokio::sync::mpsc;
+
+use crate::events::{Cause, EventBus};
 
 /// QUIC close code for [`ConnectionRegistry::shutdown`]. Clients reconnect
 /// with backoff.
@@ -182,7 +188,7 @@ struct Peer {
     client: ClientInfo,
     rtt: Option<Duration>,
     /// Voice connections this peer was told are in a channel.
-    voice_seen: HashSet<Id>,
+    voice_seen: VoiceSeen,
 }
 
 struct Inner {
@@ -194,6 +200,7 @@ struct Inner {
 /// `conn_id →` handle and `user_id →` live connections.
 pub struct ConnectionRegistry {
     inner: Mutex<Inner>,
+    bus: EventBus,
 }
 
 impl ConnectionRegistry {
@@ -222,8 +229,9 @@ impl ConnectionRegistry {
         rows
     }
 
-    pub(crate) fn new(slow_after: Duration) -> Self {
+    pub(crate) fn new(slow_after: Duration, bus: EventBus) -> Self {
         Self {
+            bus,
             inner: Mutex::new(Inner {
                 book: PresenceBook::default(),
                 peers: HashMap::new(),
@@ -232,10 +240,9 @@ impl ConnectionRegistry {
         }
     }
 
-    /// Inserts the connection. The returned event is the user's first
-    /// `PresenceUpdated` of this process, including a remembered idle or
-    /// do-not-disturb status.
-    pub(crate) fn register(&self, registration: Registration) -> Option<v1::server_envelope::Msg> {
+    /// Inserts the connection. A user's first one announces them online, or
+    /// with a remembered idle or do-not-disturb status.
+    pub(crate) fn register(&self, registration: Registration) {
         let mut inner = self.inner.lock();
         let event = inner
             .book
@@ -249,16 +256,25 @@ impl ConnectionRegistry {
                 kicks: registration.kicks,
                 client: registration.client,
                 rtt: None,
-                voice_seen: HashSet::new(),
+                voice_seen: VoiceSeen::default(),
             },
         );
-        event
+        if let Some(event) = event {
+            self.bus.publish_caused(None, event);
+        }
     }
 
     /// Records the voice connections a `Welcome` snapshot showed `conn`.
-    pub(crate) fn seed_voice(&self, conn: Id, seen: impl IntoIterator<Item = Id>) {
+    pub(crate) fn seed_voice(&self, conn: Id, seen: VoiceSeen) {
         if let Some(peer) = self.inner.lock().peers.get_mut(&conn) {
-            peer.voice_seen.extend(seen);
+            peer.voice_seen = seen;
+        }
+    }
+
+    /// [`VoiceSeen::forget`] for `conn`.
+    pub(crate) fn forget_voice(&self, conn: Id, room: Id) {
+        if let Some(peer) = self.inner.lock().peers.get_mut(&conn) {
+            peer.voice_seen.forget(room);
         }
     }
 
@@ -268,31 +284,40 @@ impl ConnectionRegistry {
     /// A `VoiceStateUpdated` naming a channel is remembered and passes. One
     /// naming no channel passes only once for a voice connection `conn` was
     /// told about, so a leave from a channel `conn` cannot see stays quiet.
+    /// The one of `conn` itself always passes: it can lose a seat before it
+    /// was told of it.
     /// Other frames pass. [`Self::enqueue`] applies this itself.
     pub(crate) fn admit_voice(&self, conn: Id, frame: &v1::ServerEnvelope) -> bool {
         self.inner
             .lock()
             .peers
             .get_mut(&conn)
-            .is_some_and(|peer| admit(&mut peer.voice_seen, frame))
+            .is_some_and(|peer| peer.voice_seen.admit(conn, frame))
     }
 
-    /// Drops the connection. The returned event is offline when it was the
-    /// user's last one.
-    pub(crate) fn unregister(&self, conn: Id) -> Option<v1::server_envelope::Msg> {
+    /// Drops the connection. A user's last one announces them offline.
+    pub(crate) fn unregister(&self, conn: Id) {
         let mut inner = self.inner.lock();
         inner.peers.remove(&conn);
-        inner.book.disconnect(conn)
+        if let Some(event) = inner.book.disconnect(conn) {
+            self.bus.publish_caused(None, event);
+        }
     }
 
-    /// Updates the user's chosen status. Offline is not stored here.
+    /// Updates and announces the user's chosen status, for the command
+    /// `cause`. Offline is not stored here.
     pub(crate) fn set_status(
         &self,
+        cause: Cause,
         user: Id,
         status: i32,
         activity: String,
-    ) -> Result<Option<v1::server_envelope::Msg>, &'static str> {
-        self.inner.lock().book.set(user, status, activity)
+    ) -> Result<(), &'static str> {
+        let mut inner = self.inner.lock();
+        if let Some(event) = inner.book.set(user, status, activity)? {
+            self.bus.publish_caused(Some(cause), event);
+        }
+        Ok(())
     }
 
     /// Live presence, or offline when the user has no connection.
@@ -356,7 +381,7 @@ impl ConnectionRegistry {
             let Some(peer) = inner.peers.get_mut(&conn) else {
                 return;
             };
-            if !admit(&mut peer.voice_seen, &frame) {
+            if !peer.voice_seen.admit(conn, &frame) {
                 return;
             }
             (!peer.direct.push(frame, slow_after)).then(|| peer.kick_pair())
@@ -564,24 +589,71 @@ fn presence_event(user: Id, status: i32, activity: String) -> v1::server_envelop
     })
 }
 
-fn admit(seen: &mut HashSet<Id>, frame: &v1::ServerEnvelope) -> bool {
-    let Some(v1::server_envelope::Msg::VoiceStateUpdated(state)) = &frame.msg else {
-        return true;
-    };
-    let Ok(conn) = ss_proto::validate::id_from_bytes(&state.conn_id) else {
-        return false;
-    };
-    if state.channel_id.is_some() {
-        seen.insert(conn);
+/// The voice connections a client was told about, and the room it has each in.
+#[derive(Debug, Default)]
+pub(crate) struct VoiceSeen(HashMap<Id, Id>);
+
+impl VoiceSeen {
+    pub(crate) fn of(snapshot: &v1::Snapshot) -> Self {
+        let seat = |state: &v1::VoiceState| {
+            let room = id_from_bytes(state.channel_id.as_deref()?).ok()?;
+            Some((id_from_bytes(&state.conn_id).ok()?, room))
+        };
+        Self(snapshot.voice_states.iter().filter_map(seat).collect())
+    }
+
+    /// See [`ConnectionRegistry::admit_voice`]. `own` is the connection the
+    /// frame is for.
+    pub(crate) fn admit(&mut self, own: Id, frame: &v1::ServerEnvelope) -> bool {
+        let Some(v1::server_envelope::Msg::VoiceStateUpdated(state)) = &frame.msg else {
+            return true;
+        };
+        let Ok(conn) = id_from_bytes(&state.conn_id) else {
+            return false;
+        };
+        let Some(room) = &state.channel_id else {
+            return self.0.remove(&conn).is_some() || conn == own;
+        };
+        let Ok(room) = id_from_bytes(room) else {
+            return false;
+        };
+        self.0.insert(conn, room);
         true
-    } else {
-        seen.remove(&conn)
+    }
+
+    /// Forgets everyone in `room`, which the client no longer has. It is not
+    /// told when they leave.
+    pub(crate) fn forget(&mut self, room: Id) {
+        self.0.retain(|_, held| *held != room);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_that_lost_a_room_hears_only_of_its_own_leave() {
+        let state = |conn: Id, room: Option<Id>| v1::VoiceStateUpdated {
+            conn_id: id_to_bytes(conn),
+            channel_id: room.map(id_to_bytes),
+            ..Default::default()
+        };
+        let frame = |state| v1::ServerEnvelope {
+            request_id: 0,
+            msg: Some(v1::server_envelope::Msg::VoiceStateUpdated(state)),
+        };
+        let [own, there, elsewhere, lost, kept] = [(); 5].map(|()| Id::generate());
+        let mut seen = VoiceSeen::default();
+        for (conn, room) in [(own, lost), (there, lost), (elsewhere, kept)] {
+            assert!(seen.admit(own, &frame(state(conn, Some(room)))));
+        }
+        seen.forget(lost);
+        assert!(seen.admit(own, &frame(state(own, None))));
+        assert!(!seen.admit(own, &frame(state(there, None))));
+        assert!(seen.admit(own, &frame(state(elsewhere, None))));
+        assert!(!seen.admit(own, &frame(state(elsewhere, None))), "once");
+    }
 
     #[test]
     fn two_connections_emit_online_once_and_offline_on_the_last_close() {

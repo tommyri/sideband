@@ -63,7 +63,7 @@ pub const DM_CREATE_BURST: u32 = 10;
 /// Refill interval for [`DM_CREATE_BURST`].
 pub const DM_CREATE_PERIOD: Duration = Duration::from_secs(6);
 /// Live group conversations one account may have started, whether or not it
-/// is still in them.
+/// is still in them. One that everybody left is deleted and does not count.
 pub const GROUP_DMS_PER_CREATOR: usize = 100;
 /// Live group conversations one account may be in. Leaving frees a slot.
 pub const GROUP_DMS_PER_MEMBER: usize = 200;

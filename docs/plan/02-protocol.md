@@ -198,9 +198,11 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `EditMessage` | `message_id`, `content`, `emoji_bindings?`, `card[]` | Explicit bindings include the base edit timestamp. An empty `card` (tag 4) removes the one the message had |
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
-| `MarkRead` | `channel_id`, `message_id` | |
+| `MarkRead` | `channel_id`, `message_id` | Only advances the read cursor. A cursor already past `message_id` stays, and `ReadStateUpdated` reports it |
+| `SetTopicFollowed` | `topic_id`, `followed` | Follow or stop following a [topic](#groups-and-topics) (tag 66). Repeating it is fine. At most 500 topics. Bots get `FORBIDDEN` |
+| `ListFollowedTopics` | | The topics this member follows in channels they can see (tag 67). Acked with `FollowedTopics` |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
-| `LeaveDm` | `channel_id` | Leave a group DM |
+| `LeaveDm` | `channel_id` | Leave a group DM. The last member to leave deletes it with its messages and files, and their sessions get `ChannelDeleted`. Deleted accounts do not count as members here |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
 | `ListDms` | `cursor?`, `limit` | Older conversations than `Welcome` carried (tag 45). Acked with `DmPage` |
 | `ListWelcomePage` | `generation`, `cursor` | Continue a roster or video page sequence (tag 61). Requires `Welcome.paging`. |
@@ -259,7 +261,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | Message | Fields | Purpose |
 |---|---|---|
 | `Welcome` | `user`, `server_info{name, version, features[], has_public_icon, profile_sync}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?`, `paging?` | `Snapshot` = visible channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)). `paging` (tag 7) selects [paged sign-in](#paged-sign-in) and defers other members and video tracks. |
-| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage, ConnectionStats, PostingStatus }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?, older_dm_unread}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings, revision, change?, field_changes[]}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). `ConnectionStats{sent_packets, lost_packets}` answers `GetConnectionStats` (tag 21). Both counters are cumulative for the current sending path. `PostingStatus{timeout_until?, reason, slow_mode_until?, server_time}` answers `GetPostingStatus` (tag 22). Times are Unix milliseconds. |
+| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage, ConnectionStats, PostingStatus, FollowedTopics }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?, older_dm_unread}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings, revision, change?, field_changes[]}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). `ConnectionStats{sent_packets, lost_packets}` answers `GetConnectionStats` (tag 21). Both counters are cumulative for the current sending path. `PostingStatus{timeout_until?, reason, slow_mode_until?, server_time}` answers `GetPostingStatus` (tag 22). Times are Unix milliseconds. |
 | `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`, `MESSAGE_REACTION_LIMIT` (10) and `MEMBER_REACTION_LIMIT` (11) (section 7, Reactions). `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
@@ -268,9 +270,10 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
 | `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]`, `app_audio` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |
-| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `test` (tag 17) marks a post sent from the webhook settings. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
+| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?`, `followed` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), `topic` and `group` (tags 18 and 19, see [Groups and topics](#groups-and-topics)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `test` (tag 17) marks a post sent from the webhook settings. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
-| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
+| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user with the stored cursor and its counts. Ignore one older than the cursor held: two marks at once can arrive in either order. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
+| `TopicFollowChanged` | `topic_id`, `followed` | To the member's own other connections only, so their devices agree (tag 44) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
 | `InviteCreated` / `InviteRevoked` | `Invite` | admins only |
@@ -315,7 +318,8 @@ Servers supporting `room-administration` include the recipient’s `Channel.can_
 `TrackAdded` and `VoiceStateUpdated` reach only sessions that may view the
 named channel; `TrackRemoved` carries only the opaque track id. A
 `VoiceStateUpdated` without a channel (a leave) reaches only sessions that were
-told that connection was in a channel. The actor's own command reply is
+told that connection was in a channel and still have that channel, and always
+the connection that left. The actor's own command reply is
 filtered the same way. A member who loses `VIEW_CHANNEL` or `CONNECT` is removed
 from voice with the usual leave events.
 
@@ -407,7 +411,18 @@ DM channel events reach only that conversation's members: a member sees
 `ChannelCreated` the first time and `ChannelUpdated` after; a session that
 knew the conversation and is no longer in it sees `ChannelDeleted`. The diff
 after role, grant, override and guild channel changes covers guild channels
-only and runs at most once per 100 ms per session for a burst.
+only and runs at most once per 100 ms per session for a burst. A guild channel
+the session was not sent yet does not wait for that: `ChannelCreated` comes
+before the first event in it.
+
+After the `ChannelCreated` of a voice room come a `TrackAdded` for each voice
+and screen share in it and a `VoiceStateUpdated` for each member, as in a
+`Welcome`. They show the room as it is then: what happened before is not sent
+as news afterwards. They leave out the receiver's own seat, whose events
+follow the command that made it. The same list is sent, without a new
+`ChannelCreated`, when access was gone so briefly that the client kept the
+room but missed someone's arrival, or was sent a `Welcome` that lists the room
+without the people in it.
 
 ### Delivery
 
@@ -426,6 +441,15 @@ is. A client adds the mentions and DM messages it receives to the snapshot's
 counts. The server subscribes
 the session to its event bus at the snapshot's read point, while no message
 is between its commit and its publish.
+
+`VoiceStateUpdated`, `TrackAdded`, `TrackRemoved` and `PresenceUpdated` reach
+every session in the order the changes happened, the session that caused one
+included. That session gets the reply to its command first. A `Welcome` shows
+the voice rooms as of one change, and only later changes follow it.
+`MoveUser` and `ServerMuteUser` write their audit entry first and are refused
+with `INTERNAL`, changing nothing, when it cannot be written. If only the final
+commit of that entry fails, the change stands and is announced, the moderator
+gets `INTERNAL`, and the server log records the action.
 
 ### Limits
 
@@ -653,6 +677,8 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
 | GET / PUT / DELETE | `/api/v1/profile-sync/copy` | Read, conditionally replace or delete the signed-in member’s encrypted profile copy. Deletion requires an exact reviewed ETag in `If-Match`. |
+| GET | `/api/v1/profile-sync/stats` | Names and ETags of the member’s encrypted [stats parts](../protocol/profile-identity.md#stats) |
+| GET / PUT / DELETE | `/api/v1/profile-sync/stats/{part}` | Read, conditionally replace or delete one part. 413 when the member’s 8 MiB are used. |
 | GET | `/api/v1/server/icon` | Public raster logo when the operator enables it and a valid icon exists. Otherwise 404 |
 | POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB. Returns iconId for a later profile or Welcome PUT |
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |
@@ -666,7 +692,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/messages/{message_id}/thumbnail` | Session bearer. Body is the exact UTF-8 `LinkPreview.url` of a visible, current message card (16 KiB maximum). The optional `slot` query selects the primary image (0), additional images (1 and 2) or author portrait (3). Returns a static `image/jpeg` up to 256 KiB with `Cache-Control: private, no-store`. Inaccessible messages, suppressed links and unavailable images return `404`. Never request `image_url` directly. |
 | GET | `/api/v1/messages/{message_id}/card/pictures/{index}` | Session bearer. Picture number `index` (from 0, in reading order) of the card on a visible message, as a static `image/jpeg` under the same rules as a thumbnail. `404` when it can't be shown. Never request `CardPart.picture` directly. |
 | POST | `/api/v1/gifs/search` | Session bearer. Plain UTF-8 query up to 100 characters. Blank requests featured GIFs. Returns a JSON array of up to 12 `{id,title}` results. The operator configures the provider with `SIDEBAND_GIFBOX_API_KEY`. |
-| GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. |
+| GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. When the provider limits this server, the answer is `429` with the provider's `Retry-After` (30 s if it gives none, at most 1 h). |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
@@ -674,11 +700,12 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
-| GET | `/api/v1/webhooks?before=&limit=` | Metadata only; requires `MANAGE_SERVER` |
-| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?}`; no bearer needed → `{id, changes?}`, or `400` with `{error, problems[]{at, problem}}` |
-| POST | `/api/v1/webhooks/{webhook_id}/preview` | Checks a webhook post and posts nothing; requires `MANAGE_SERVER` → `{name, content, card, changes}`, or the same `400` as a real post |
+| GET | `/api/v1/webhooks?before=&limit=` | Metadata and waiting groups; requires `MANAGE_SERVER` |
+| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?, id?, topic?, group?}`; no bearer needed → `{id, changes?}`, `202` with `{waiting, postsAt, changes?}`, `{id?, repeated: true}`, or `400` with `{error, problems[]{at, problem}}` |
+| POST | `/api/v1/webhooks/{webhook_id}/preview` | Checks a webhook post and posts nothing; requires `MANAGE_SERVER` → `{name, content, card, topic, group, changes}`, or the same `400` as a real post |
 | POST | `/api/v1/webhooks/{webhook_id}/preview/pictures/{index}` | A picture in the post in the body, as a JPEG; requires `MANAGE_SERVER` |
 | POST | `/api/v1/webhooks/{webhook_id}/test` | Posts once, marked as a test; requires `MANAGE_SERVER` → `{id, changes?}` |
+| POST | `/api/v1/webhooks/{webhook_id}/groups/{group_id}/post` | Posts a waiting group now, without a body; requires `MANAGE_SERVER` → `{id}` |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |
 | GET | `/api/v1/moderation/bans?before=&q=` | BAN_MEMBERS; 50-row active ban metadata/capability page, expired/lifted bans omitted |
 | GET | `/api/v1/audit-log?before=&limit=&actor=&action=&since=&until=` | Requires `VIEW_AUDIT_LOG` |
@@ -774,15 +801,42 @@ itself.
   card.
 
 The webhook settings preview a post with the checker a real post goes through.
-The three routes for it take a session and a webhook's ID, not its token, and
+The routes for it take a session and a webhook's ID, not its token, and
 answer `404` for a revoked webhook. A test counts toward the webhook's limit
 and is recorded as `webhook.test`. Its message carries `test`, which a post
 can't set. The desktop never repeats a test: a lost answer or a `5xx` is shown
 as one that may have been sent.
 
+### Groups and topics
+
+[Groups and topics](notes/groups-and-topics.md) is the reference for authors.
+
+- `Message.group` is what a grouped post stands for: how many posts, the
+  sender's words after the number, and up to 20 lines. `content` says the same
+  in plain text.
+- `Message.topic` is what members can follow. A topic belongs to one sender in
+  one channel. A bot sets it with `SendMessage.topic`. A member who sends one
+  gets `FORBIDDEN`, and in a DM it is ignored.
+- Who is alerted is settled when the message is posted: the followers who can
+  see the channel then. It counts in `mention_count` for them, also if they
+  stop following later.
+- `MessageCreated.followed` is true only in the copy that goes to a member who
+  follows the topic. Nothing tells the sender, a manager or another member who
+  follows what.
+- Posts that wait are stored before the `202`. A group goes out and is removed
+  in one transaction, so a restart neither loses nor repeats it.
+- Posting a waiting group early is recorded as `webhook.post_now`.
+- A webhook post's `id` is saved in the transaction that posts it or adds it to
+  a group, so a failed post leaves it free. For 30 days a repeat posts nothing
+  and returns the first message's `id`, or none if the first joined a group.
+  This is the webhook's counterpart to `SendMessage.nonce`.
+- A test goes out at once, alerts nobody and doesn't use up its `id`.
+- A server with these commands has the feature `topics`.
+
 Webhook metadata pages are newest-first by ULID with an exclusive `before` cursor
 and default limit 50 (allowed 1–100). Rows contain `id`, `channelId`, `name`,
-`createdBy`, `createdAt` and nullable `revokedAt`. IDs are base64 and timestamps
+`createdBy`, `createdAt`, nullable `revokedAt` and `waiting`, the groups that
+haven't gone out yet as `{id, name, posts, postsAt}`. IDs are base64 and timestamps
 are decimal strings. Tokens, token hashes and posting URLs are never included.
 CreateWebhook still reveals its token only in the acknowledgement. The desktop
 constructs the HTTPS posting URL from its connected server address and keeps it
@@ -805,11 +859,20 @@ creator, uses, optional maximum uses, creation/expiry/revocation timestamps. Nei
 plaintext codes nor hashes are returned. A plaintext code is available only in the
 successful `CreateInvite` control response; it is not recoverable from history.
 
+Routes for a signed-in member share one sign-in check and one error shape,
+`{"error": "…"}` with fixed text. `401` means no session bearer, an unknown,
+expired or revoked session, or a disabled or banned account. When the server
+cannot check, for example because its database fails, the answer is `500`,
+never `401`: signing in again would not help. The custom emoji routes add a
+`code` and `field` (section 7, Custom emoji). A body or query the route
+cannot parse is a plain-text `4xx`.
+
 Every public response carries `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a
 `default-src 'none'; frame-ancestors 'none'; sandbox` CSP, and
 `Cache-Control: no-store` unless the route sets its own. A request over a
-quota is `429` with `Retry-After` (seconds). Bodies are capped at 64 KiB
+quota or a limit on open work is `429`, always with `Retry-After`
+(seconds). Bodies are capped at 64 KiB
 except uploads; webhook posts need `Content-Type: application/json` (`415`
 otherwise). A request has 10 s to send its head and 30 s to finish (300 s for
 attachment transfers, including sending a download body). At most 64
@@ -1319,7 +1382,8 @@ ETag. For the first PUT send `If-None-Match: *`. To replace a copy send
 `If-Match` with the ETag from GET. A conflicting change returns 412 and an
 identical retry succeeds. SQLite commits the full request atomically. Each
 member can store up to 512 KiB. Both status and copy routes return 404 for
-authenticated requests while hosting is off.
+authenticated requests while hosting is off. A session whose device or
+membership does not match gets 403.
 
 The version-1 envelope consists of byte 1, a random 12-byte nonce and a
 ChaCha20-Poly1305 ciphertext with its 16-byte tag. Derive the 32-byte AEAD

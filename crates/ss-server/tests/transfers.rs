@@ -130,7 +130,6 @@ impl Rig {
         let message = messages::insert(
             &mut conn,
             NewMessage {
-                id: Id::generate(),
                 channel_id: self.channel,
                 author_id: Some(self.owner),
                 webhook_id: None,

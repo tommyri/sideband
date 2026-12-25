@@ -1,10 +1,12 @@
 import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
 import { receiveRoomMessage } from '../channels/roomMessages'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notificationPreferences, saveNotificationPreferences, testNotification } from './api'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
-import { defaults, notificationLevel, type Preferences, type Level } from './model'
+import { defaults, type Preferences, type Level } from './model'
+import { serverName } from '../../lib/serverName'
+import { FollowedTopics } from '../topics/FollowedTopics'
 import { SoundSettings } from './SoundSettings'
 import './notifications.css'
 
@@ -14,7 +16,15 @@ const options = [
   ['previews', 'Show message text', 'Include a message preview in desktop alerts.'],
 ] as const
 
-export function NotificationSettings({ close }: { close: () => void }) {
+export function NotificationSettings({
+  close,
+  atServer = false,
+}: {
+  close: () => void
+  /** Start at the current server instead of the top. */
+  atServer?: boolean
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
   const [draft, setDraft] = useState<Preferences>(defaults)
   const [saved, setSaved] = useState<Preferences>()
   const dirty = !!saved && JSON.stringify(saved) !== JSON.stringify(draft)
@@ -24,7 +34,8 @@ export function NotificationSettings({ close }: { close: () => void }) {
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const server = useAppStore((s) => s.selectedServerId)
-  const label = useAppStore((s) => s.servers.find((v) => v.id === server)?.label)
+  const summary = useAppStore((s) => s.servers.find((v) => v.id === server))
+  const label = summary ? serverName(summary) : 'Selected server'
   const view = useVoiceStore((s) => (server ? s.views[server] : undefined))
   useEffect(() => {
     let live = true
@@ -44,6 +55,11 @@ export function NotificationSettings({ close }: { close: () => void }) {
       live = false
     }
   }, [])
+  useEffect(() => {
+    if (!loaded || !atServer) return
+    heading.current?.scrollIntoView({ block: 'start' })
+    heading.current?.focus({ preventScroll: true })
+  }, [loaded, atServer])
   function edit(patch: Partial<Preferences>) {
     setStatus('')
     setDraft({ ...draft, ...patch })
@@ -119,10 +135,19 @@ export function NotificationSettings({ close }: { close: () => void }) {
           />
           {server && (
             <>
-              <h3>{label ?? 'Selected server'}</h3>
-              <label className="notification-mute">
+              <h3 ref={heading} tabIndex={-1}>
+                {label}
+              </h3>
+              <label className="notification-option notification-mute">
+                <span>
+                  Mute this server
+                  <small>No alerts from {label}, whatever you follow.</small>
+                </span>
                 <input
                   type="checkbox"
+                  role="switch"
+                  className="settings-switch"
+                  aria-label="Mute this server"
                   checked={draft.mutedServers.includes(server)}
                   onChange={(e) =>
                     edit({
@@ -132,12 +157,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
                     })
                   }
                 />
-                Mute this server
               </label>
-              <p>
-                Channels default to mentions; direct conversations notify for incoming messages. Do
-                not disturb and server mute override every channel.
-              </p>
               {[
                 ...(view?.channels.filter((c) => c.kind === 2 || c.roomChat) ?? []),
                 ...(view?.directMessages ?? []),
@@ -146,7 +166,6 @@ export function NotificationSettings({ close }: { close: () => void }) {
                   <span>
                     {c.kind === 2 ? '#' : c.kind === 3 ? 'Voice · ' : ''}
                     {c.name}
-                    <small>Effective: {notificationLevel(draft, server, c.id)}</small>
                   </span>
                   <select
                     aria-label={`Notifications for ${c.name}`}
@@ -170,6 +189,16 @@ export function NotificationSettings({ close }: { close: () => void }) {
             </>
           )}
         </fieldset>
+        {server && view && (
+          <FollowedTopics
+            key={`${server}:${view.ownUserId}`}
+            server={server}
+            label={label}
+            own={view.ownUserId}
+            channels={view.channels}
+            connected={summary?.status.kind === 'connected'}
+          />
+        )}
       </div>
       <footer>
         {error ? (

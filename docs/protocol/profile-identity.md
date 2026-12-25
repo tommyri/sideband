@@ -81,7 +81,7 @@ server of the membership. Servers advertise the `profileDevices` feature in
   client can retry after a lost reply.
 
 Only a profile session whose device is enrolled and not revoked may call
-these routes. Bot tokens get `401`. Every enrolled device of a
+these routes. Bot tokens and disabled or banned accounts get `401`. Every enrolled device of a
 membership is equally trusted, so any of them can remove any other.
 
 An operator can list the account's enrolled devices with
@@ -267,6 +267,40 @@ raises this device's known grant generation, so it re-signs its grant on the
 next sync. While its own removal still waits for the sync server, the device
 re-signs nothing, because the removed computer can still read the copy.
 
+### Stats
+
+Members can keep [stats about their own time](../plan/notes/usage-stats.md) on their
+sync servers, encrypted. They are stored next to the profile copy and never
+inside it.
+
+A part is one computer's month of records, and only that computer adds to it.
+The plaintext is the computer's actor, the month and the records, compressed.
+A part is a format byte, a random 96-bit nonce, and ChaCha20-Poly1305
+ciphertext with its tag. The ciphertext holds a 32-bit length, the compressed
+part and zeros up to a step of 4 KiB. The membership root derives one key for
+the contents and one for the names, for each server and for this purpose only.
+The name is an HMAC of the actor and the month, and is also the associated
+data, so a server cannot swap two parts. It sees how many parts there are,
+their rough size and when they change.
+
+`GET /api/v1/profile-sync/stats` lists the names and ETags. `GET`, `PUT` and
+`DELETE` on `/api/v1/profile-sync/stats/{part}` have the same checks as the
+copy and the same `If-Match` and `If-None-Match` rules. A part is 4 to 512 KiB
+and each member has 8 MiB. A part can only be written while the member has a
+copy there, and deleting the copy deletes the parts in the same transaction.
+
+The desktop exchanges parts after the profile copy, at most every ten minutes
+for each server. It downloads what is new and uploads what the server lacks,
+also parts from the member's other computers. The higher revision of a part
+wins. A computer that has lost records of its own takes them back from the
+server.
+
+**Delete my stats** sets `statsCleared` in the profile copy, in Unix
+milliseconds. The latest mark wins, and one more than a day in the future is
+dropped. Every computer deletes records that began before it, before it
+exchanges parts, and removes or replaces old parts on each server. A computer
+or server that was offline therefore can't bring them back.
+
 ## Two sync servers and outages
 
 The desktop exchanges its history with every chosen server on each poll. A
@@ -343,7 +377,8 @@ inside the transaction, and rejects an absent precondition (428) or changed
 or absent copy (412). Only a committed deletion (204) or an authenticated
 empty read confirms absence. The desktop never queues or retries deletion.
 A lost response requires another review. This operation covers only the
-live profile copy on that server. Backups and later uploads are unaffected.
+live profile copy on that server and the [stats](#stats) kept next to it.
+Backups and later uploads are unaffected.
 
 ## File-and-words recovery
 
@@ -362,17 +397,23 @@ the same profile-scoped fields inside its encrypted delivery.
 
 Version 3 adds the member’s server names. The desktop writes it only when the
 profile has named or cleared a server, so older builds report a different
-backup format instead of a damaged file. Every current build accepts versions
-1 to 3.
+backup format instead of a damaged file.
+
+Version 4 adds the member’s stats, one compressed part for each computer and
+month, and the time they were last deleted. The desktop writes it when there
+is either. Months are added newest first up to 8 MiB, so very old ones can be
+left out. A restored installation is a new computer and keeps them as another
+computer's parts. Pairing transfers omit the parts, which arrive from the sync
+server. Every current build accepts versions 1 to 4.
 
 The desktop generates 128 random bits per file and displays them as 12 English
 BIP39 words with a transcription checksum. This entropy is the AES-128-GCM
 key. The file begins with the ASCII bytes `Sideband backup`, a zero byte and
-a one-byte version (1, 2 or 3), followed by a random 12-byte nonce and ciphertext with a
+a one-byte version (1 to 4), followed by a random 12-byte nonce and ciphertext with a
 16-byte authentication tag. The header is AEAD associated data. A final
 SHA-256 digest over the preceding bytes helps identify damaged downloads
 before asking the person to reenter the words. AES-GCM authenticates the
-contents even if someone replaces that digest. The decoder caps files at 8 MiB.
+contents even if someone replaces that digest. The decoder caps files at 16 MiB.
 Every export creates fresh words. An earlier copy still needs its own words.
 
 A successful restore installs the membership root together with a newly

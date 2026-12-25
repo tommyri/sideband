@@ -3,7 +3,8 @@
 //! History pagination is [`messages`]. The bot API is [`bots`]. The audit log is [`audit`]. Uploads and
 //! downloads are [`attachments`]. Incoming posts are [`webhooks`]. The public
 //! description is [`info`]. Health and metrics are [`internal`]. `run` binds
-//! the listeners; tests call routers directly.
+//! the listeners; tests call routers directly. The sign-in check and errors of
+//! the routes for members are [`member`].
 
 pub mod attachments;
 pub mod audit;
@@ -15,6 +16,7 @@ pub mod info;
 pub mod internal;
 pub mod invites;
 pub(crate) mod join;
+pub(crate) mod member;
 pub mod messages;
 pub mod moderation_admin;
 mod pairing;

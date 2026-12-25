@@ -12,7 +12,7 @@ use crate::{
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
@@ -45,9 +45,7 @@ async fn period(
     State(state): State<SettingsState>,
     headers: HeaderMap,
 ) -> Result<Json<Effective>, Failure> {
-    let _member = caller(&state.access, &headers)
-        .await
-        .map_err(|_| Failure(StatusCode::UNAUTHORIZED, "Sign in again"))?;
+    let _member = caller(&state.access.auth, &headers).await?;
     let mut conn = state.access.perms.pool().read().await.map_err(internal)?;
     Ok(Json(Effective {
         period: retention::policy(&mut conn).await.map_err(internal)?.period,
@@ -77,10 +75,7 @@ async fn visible(
 
 fn failure(err: db::Error) -> Failure {
     match err {
-        db::Error::Conflict => Failure(
-            StatusCode::CONFLICT,
-            "The files or policy changed. Review again.",
-        ),
+        db::Error::Conflict => Failure::Conflict("The files or policy changed. Review again."),
         db::Error::Corrupt("invalid upload rule") => invalid("Invalid upload rule"),
         _ => internal(err),
     }
@@ -100,10 +95,7 @@ async fn read<T>(
     tx.commit().await.map_err(internal)?;
     require_manager(state, user)?;
     if !scope.iter().all(|&id| can_view(state, user, id)) {
-        return Err(Failure(
-            StatusCode::CONFLICT,
-            "Channel access changed. Reload storage.",
-        ));
+        return Err(Failure::Conflict("Channel access changed. Reload storage."));
     }
     Ok(Json(result))
 }

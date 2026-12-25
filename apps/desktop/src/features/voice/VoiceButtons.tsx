@@ -1,12 +1,12 @@
 import { Headphones, HeadphoneOff, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { useAppStore } from '../../store/app-store'
-import { leaveVoice, voiceControl } from './api'
+import { voiceControl } from './api'
 import { useJoinAudio } from './joinAudio'
-import { runVoice, useVoiceStore } from './store'
+import { leaveRoom, runVoice, useVoiceStore, waitingJoin } from './store'
 
 export function MicrophoneButtons() {
   const active = useVoiceStore((s) => s.active)
-  const busy = useVoiceStore((s) => s.busy || !!s.recovery)
+  const busy = useVoiceStore((s) => s.busy || !!s.recovery || !!waitingJoin(s))
   const connected = useAppStore((s) =>
     s.servers.some(
       (server) => server.id === active?.serverId && server.status.kind === 'connected',
@@ -27,7 +27,7 @@ export function MicrophoneButtons() {
         disabled={disabled || deafened}
         onClick={() =>
           active
-            ? void runVoice(() => voiceControl('mute', !muted))
+            ? void runVoice(() => voiceControl('mute', !muted), `Couldn’t ${mute.toLowerCase()}`)
             : useJoinAudio.setState({ muted: !muted })
         }
       >
@@ -41,7 +41,10 @@ export function MicrophoneButtons() {
         disabled={disabled}
         onClick={() =>
           active
-            ? void runVoice(() => voiceControl('deafen', !deafened))
+            ? void runVoice(
+                () => voiceControl('deafen', !deafened),
+                `Couldn’t ${deafen.toLowerCase()}`,
+              )
             : useJoinAudio.setState({ deafened: !deafened })
         }
       >
@@ -52,23 +55,13 @@ export function MicrophoneButtons() {
 }
 
 export function LeaveButton({ label = false }: { label?: boolean }) {
-  const busy = useVoiceStore((s) => s.busy)
-  async function leave() {
-    const { recovery } = useVoiceStore.getState()
-    try {
-      await leaveVoice()
-    } finally {
-      if (recovery && recovery === useVoiceStore.getState().recovery)
-        useVoiceStore.setState({ recovery: null })
-    }
-  }
   return (
     <button
       className="button call-leave"
       aria-label="Leave voice"
       title="Leave voice"
-      disabled={busy}
-      onClick={() => void runVoice(leave)}
+      data-voice-end="leave"
+      onClick={() => void leaveRoom()}
     >
       <PhoneOff size={20} />
       {label && 'Leave voice'}

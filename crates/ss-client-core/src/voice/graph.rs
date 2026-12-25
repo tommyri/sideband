@@ -15,7 +15,11 @@ use ss_audio::{
 use ss_core::{Id, VoiceProfile};
 use ss_net::media::{self, DatagramHeader, TALK_END, TALK_START};
 
-use super::{Cue, playback::Mix};
+use super::{
+    Cue,
+    playback::Mix,
+    speech::{SpeechMeter, SpeechTotals},
+};
 
 const UNKNOWN_TTL: Duration = Duration::from_millis(500);
 /// Samples per channel in one 10 ms capture quantum.
@@ -59,6 +63,7 @@ pub(super) struct GraphSnapshot {
     pub bitrate: u32,
     pub output_rms: f32,
     pub tracks: HashMap<u32, TrackSnapshot>,
+    pub speech: SpeechTotals,
 }
 
 struct Track {
@@ -99,6 +104,7 @@ pub(super) struct VoiceGraph {
     preferences: super::AudioConfig,
     profile: VoiceProfile,
     snapshot: GraphSnapshot,
+    speech: SpeechMeter,
 }
 
 impl VoiceGraph {
@@ -135,6 +141,7 @@ impl VoiceGraph {
                 bitrate,
                 ..GraphSnapshot::default()
             },
+            speech: SpeechMeter::default(),
         })
     }
 
@@ -247,6 +254,8 @@ impl VoiceGraph {
         if input.len() != self.quantum {
             return Err(GraphError::Frame);
         }
+        // Without a track nothing reaches the room.
+        self.speech.captured(input, gate && self.track_id != 0);
         if gate {
             self.pending.extend_from_slice(input);
             self.voiced = true;
@@ -368,6 +377,8 @@ impl VoiceGraph {
             let frame = *track.receiver.render(now);
             let speaking = track.receiver.speaking(now);
             let (gain, muted) = track.mix.effective(track.gain, track.muted);
+            self.speech
+                .played(track.user, &frame, !deaf && !muted && gain > 0.0);
             if !deaf && !muted {
                 // A held talk key or a silent open mic alone is not speech.
                 conversation |= speaking && gain > 0.0 && frame.iter().any(|s| s.abs() > 0.003);
@@ -394,6 +405,7 @@ impl VoiceGraph {
                 },
             );
         }
+        self.speech.rendered();
         // App audio bypasses per-user voice settings and speaking detection,
         // but shares the final master, limiter, output route and echo reference.
         shares(&mut self.mixer, conversation);
@@ -431,6 +443,7 @@ impl VoiceGraph {
     pub fn snapshot(&self) -> GraphSnapshot {
         let mut snapshot = self.snapshot.clone();
         snapshot.talking = self.talking;
+        snapshot.speech = self.speech.totals();
         snapshot
     }
 
@@ -829,6 +842,26 @@ pub(super) mod tests {
                 frame[index * channels + channel] = phase.sin() * 0.25;
             }
         }
+    }
+
+    #[test]
+    fn a_silent_open_microphone_transmits_without_counting_as_speech() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 64_000).unwrap();
+        graph.set_track_id(1);
+        let silence = vec![0.0005; graph.quantum()];
+        for _ in 0..500 {
+            graph.push_capture(&silence, true).unwrap();
+        }
+        let snapshot = graph.snapshot();
+        assert!(snapshot.talking);
+        assert_eq!(snapshot.speech.own.turns, 0);
+        push(&mut graph, true, 100);
+        assert_eq!(graph.snapshot().speech.own.talked, Duration::from_secs(1));
+        // Muted, or without a track, nobody hears it.
+        push(&mut graph, false, 200);
+        graph.set_track_id(0);
+        push(&mut graph, true, 200);
+        assert_eq!(graph.snapshot().speech.own.talked, Duration::from_secs(1));
     }
 
     #[test]

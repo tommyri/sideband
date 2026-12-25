@@ -24,6 +24,7 @@ fn server_events_use_the_canonical_protobuf_json_mapping() {
                 ..Default::default()
             }),
             nonce: None,
+            followed: false,
         })),
     };
     let json = serde_json::to_value(&envelope).unwrap();

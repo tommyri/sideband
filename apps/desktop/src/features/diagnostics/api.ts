@@ -1,7 +1,6 @@
 import { listen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { showToast } from '../../components/toast-store'
-import { invokeBridge, isTauri } from '../../lib/tauri'
+import { invokeBridge } from '../../lib/tauri'
 import type { ExportFile } from '../testing/api'
 import type { History, LocalInfo, Snapshot } from './model'
 
@@ -17,11 +16,7 @@ export const openDiagnostics = () => {
   void invokeBridge<void>('open_diagnostics').catch(() => showToast('Could not open Diagnostics.'))
 }
 
-export const openedForReport = () => location.hash === '#diagnostics/report'
-export const isDiagnosticsWindow = () =>
-  (location.hash === '#diagnostics' || openedForReport()) &&
-  isTauri() &&
-  getCurrentWindow().label === 'diagnostics'
+export const openedForReport = () => location.hash === '#report'
 
 export function openProblemReport() {
   void invokeBridge<void>('open_problem_report').catch(() =>
@@ -37,8 +32,7 @@ export const finishProblemReport = () => invokeBridge<void>('finish_problem_repo
 // Drain a pending Help request *after* the listener is installed, including
 // one made while the existing Diagnostics webview was still starting.
 export function onProblemRequest(start: () => void) {
-  if (!isDiagnosticsWindow()) return
-  if (openedForReport()) history.replaceState(null, '', '#diagnostics')
+  if (openedForReport()) history.replaceState(null, '', location.pathname)
   let disposed = false
   async function receive() {
     if (disposed) return

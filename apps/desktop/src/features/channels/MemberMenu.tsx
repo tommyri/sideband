@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { memberAction, voiceControl } from '../voice/api'
-import { runVoice, useVoiceStore } from '../voice/store'
+import { runVoice, showVoiceError, useVoiceStore, waitingJoin } from '../voice/store'
 import { MemberVolume } from './MemberVolume'
 
 export function MemberMenu({
@@ -28,7 +28,7 @@ export function MemberMenu({
   timedOut: boolean
 }) {
   const modal = useRef<HTMLDialogElement>(null)
-  const pending = useVoiceStore((s) => s.busy)
+  const pending = useVoiceStore((s) => s.busy || !!waitingJoin(s))
   const [dmBusy, setDmBusy] = useState(false)
   const [dmError, setDmError] = useState('')
   const busy = pending || dmBusy || !connected
@@ -38,6 +38,7 @@ export function MemberMenu({
   const [reason, setReason] = useState('')
   const [copied, setCopied] = useState(false)
   const own = member.id === view.ownUserId
+  const name = member.displayName || member.username
   // A timeout leaves existing conversations open. Every DM includes you, so
   // your own is the one nobody else is in.
   const canMessage =
@@ -64,17 +65,24 @@ export function MemberMenu({
       if (target?.isConnected) target.focus({ preventScroll: true })
     }
   }, [])
-  function act(action: string, options: { enabled?: boolean; reason?: string } = {}) {
-    void runVoice(() =>
-      memberAction({
-        serverId: server,
-        userId: member.id,
-        action,
-        enabled: options.enabled ?? null,
-        volume: null,
-        channelId: null,
-        reason: options.reason ?? null,
-      }),
+  function act(
+    action: string,
+    failed: string,
+    options: { enabled?: boolean; reason?: string } = {},
+  ) {
+    void runVoice(
+      () =>
+        memberAction({
+          serverId: server,
+          userId: member.id,
+          action,
+          enabled: options.enabled ?? null,
+          volume: null,
+          channelId: null,
+          reason: options.reason ?? null,
+        }),
+      failed,
+      { server },
     )
   }
   return (
@@ -107,13 +115,13 @@ export function MemberMenu({
         <div className="live-avatar">
           <ParticipantAvatar
             server={server}
-            name={member.displayName || member.username}
+            name={name}
             user={member.id}
             avatar={member.avatarId ?? null}
           />
         </div>
         <div>
-          <h2 id="member-menu-title">{member.displayName || member.username}</h2>
+          <h2 id="member-menu-title">{name}</h2>
           <p>@{member.username}</p>
         </div>
         <button aria-label="Close member actions" className="icon-button" onClick={close}>
@@ -133,7 +141,7 @@ export function MemberMenu({
               void navigator.clipboard
                 .writeText(member.id)
                 .then(() => setCopied(true))
-                .catch(() => useVoiceStore.setState({ error: 'Could not copy the user ID.' }))
+                .catch(() => showVoiceError('Couldn’t copy the user ID.'))
             }}
           >
             {copied ? 'User ID copied' : 'Copy user ID'}
@@ -159,14 +167,24 @@ export function MemberMenu({
             <button
               className="button secondary"
               disabled={busy || active?.serverId !== server}
-              onClick={() => void runVoice(() => voiceControl('mute', !active?.muted))}
+              onClick={() =>
+                void runVoice(
+                  () => voiceControl('mute', !active?.muted),
+                  active?.muted ? 'Couldn’t unmute' : 'Couldn’t mute',
+                )
+              }
             >
               {active?.muted ? 'Unmute yourself' : 'Mute yourself'}
             </button>
             <button
               className="button secondary"
               disabled={busy || active?.serverId !== server}
-              onClick={() => void runVoice(() => voiceControl('deafen', !active?.deafened))}
+              onClick={() =>
+                void runVoice(
+                  () => voiceControl('deafen', !active?.deafened),
+                  active?.deafened ? 'Couldn’t undeafen' : 'Couldn’t deafen',
+                )
+              }
             >
               {active?.deafened ? 'Undeafen yourself' : 'Deafen yourself'}
             </button>
@@ -192,7 +210,15 @@ export function MemberMenu({
               className="button secondary"
               disabled={busy || !member.canMute || !inVoice}
               title={!member.canMute ? 'Requires MUTE_MEMBERS and a higher role' : undefined}
-              onClick={() => act('serverMute', { enabled: !serverMuted })}
+              onClick={() =>
+                act(
+                  'serverMute',
+                  serverMuted
+                    ? `Couldn’t remove the server mute from ${name}`
+                    : `Couldn’t server mute ${name}`,
+                  { enabled: !serverMuted },
+                )
+              }
             >
               {serverMuted ? 'Remove server mute' : 'Server mute'}
             </button>
@@ -200,7 +226,7 @@ export function MemberMenu({
               <p className="member-mute-reason">
                 {member.rolePosition >
                 (view.members.find((m) => m.id === view.ownUserId)?.rolePosition ?? Infinity)
-                  ? `${member.displayName || member.username} has a higher role than you.`
+                  ? `${name} has a higher role than you.`
                   : 'Server mute requires permission and a higher role.'}
               </p>
             )}
@@ -251,7 +277,7 @@ export function MemberMenu({
                 className="button primary danger"
                 disabled={busy}
                 onClick={() => {
-                  act(confirm, { reason })
+                  act(confirm, `Couldn’t ${confirm} ${name}`, { reason })
                   setConfirm(null)
                 }}
               >

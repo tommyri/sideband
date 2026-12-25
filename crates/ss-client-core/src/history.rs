@@ -333,6 +333,8 @@ struct Message {
     webhook_name: Option<String>,
     #[serde(default)]
     test: bool,
+    topic: Option<v1::Topic>,
+    group: Option<v1::PostGroup>,
     #[serde(default)]
     reactions: Vec<Reaction>,
     next_reactions: Option<String>,
@@ -372,6 +374,8 @@ impl Message {
             webhook_id: optional(self.webhook_id)?,
             webhook_name: self.webhook_name,
             test: self.test,
+            topic: self.topic,
+            group: self.group,
             reactions: self
                 .reactions
                 .into_iter()

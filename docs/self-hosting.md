@@ -208,6 +208,8 @@ The command:
   webhooks, bans and audit entries. The account row stays as their author
   under the name `deleted-<id>` and is shown as **Deleted member**. It can
   never sign in again;
+- deletes the group conversations where no other member is left, with their
+  messages and files. Other deleted accounts do not count as members;
 - writes a `user.delete` entry to the audit log.
 
 The new account is a different member. It does not get the old account's
@@ -475,8 +477,9 @@ The public server document at `/api/v1/server` advertises `profileSync`
 while hosting is enabled. **Show logo before people join** is independent.
 
 Each member can store one encrypted copy up to 512 KiB in the server database.
-The server can see which local member used the service and the size of their
-copy. Only a client with the matching profile key can read its contents.
+Their encrypted stats take up to 8 MiB more.
+The server can see which local member used the service, the size of their
+copy, and how many parts their stats have and when those change. Only a client with the matching profile key can read its contents.
 Turning hosting off stops reads and writes immediately. Existing copies stay
 in the database and become accessible again if hosting is enabled.
 

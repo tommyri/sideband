@@ -6,7 +6,7 @@
 SIDEBAND_WEBHOOK is the channel's webhook address. For a server with a
 self-signed certificate, also set SIDEBAND_FINGERPRINT. See docs/apps/README.md.
 """
-import hashlib, http.client, json, os, ssl, sys, time, urllib.parse
+import hashlib, http.client, json, os, ssl, sys, time, urllib.parse, uuid
 
 
 class NotPosted(Exception):
@@ -24,33 +24,46 @@ WHY = {
 }
 
 
-def post(text, name=None, tries=3):
-    """Posts text and returns the message's ID. Waits when told to slow down."""
+def post(text, name=None, tries=3, post_id=None):
+    """Posts text once and returns the message's ID.
+
+    Waits when told to slow down, and tries again when the answer is lost.
+    Sideband ignores a post_id it has seen, so that can't post twice. Give your
+    own post_id if the whole script may run again for the same thing.
+    """
     address = os.environ.get("SIDEBAND_WEBHOOK", "").strip()
     url = urllib.parse.urlsplit(address)
     if url.scheme != "https" or not url.hostname:
         raise NotPosted("set SIDEBAND_WEBHOOK to the https address from Sideband")
-    body = {"content": text}
+    body = {"content": text, "id": post_id or str(uuid.uuid4())}
     if name:
         body["username"] = name
+    lost = None  # Set once a post may have arrived. A later problem doesn't change that.
     for left in reversed(range(tries)):
-        status, wait, answer = _send(url, json.dumps(body))
-        if status == 200:
+        try:
+            status, wait, answer = _send(url, json.dumps(body))
+        except MaybePosted as problem:
+            lost, status, wait = problem, None, 2
+        except NotPosted:
+            if not lost:
+                raise
+            status, wait = None, 2
+        if status in (200, 202):  # 202 waits in a group and has no ID yet.
             return answer.get("id")
-        if status != 429:
+        if status not in (None, 429):
             why = WHY.get(status, "Sideband answered %d" % status)
             if status == 400 and answer.get("problems"):  # Older servers don't say what is wrong.
                 why = answer.get("error", why)
-            raise NotPosted(why)
+            raise lost or NotPosted(why)
         if left:
             time.sleep(min(wait, 60))
-    raise NotPosted("too many posts. Try again in a minute")
+    raise lost or NotPosted("too many posts. Try again in a minute")
 
 
-def try_post(text, name=None):
+def try_post(text, name=None, post_id=None):
     """Like post, but never raises. Prints any problem and returns whether it posted."""
     try:
-        post(text, name)
+        post(text, name, post_id=post_id)
         return True
     except (NotPosted, MaybePosted) as problem:
         sure = isinstance(problem, NotPosted)

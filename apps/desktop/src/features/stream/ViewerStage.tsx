@@ -24,20 +24,8 @@ import {
   X,
 } from 'lucide-react'
 import type { MemberView } from '../../lib/generated/MemberView'
-import { ParticipantAvatar } from '../channels/ParticipantAvatar'
-import { initials } from '../../lib/initials'
 import { useVoiceStore } from '../voice/store'
-import {
-  control,
-  message,
-  privacy,
-  stop,
-  popupPlayback,
-  type Sound,
-  type ViewerAction,
-  type ViewerPlayback,
-  type Watching,
-} from './api'
+import { control, message, privacy, stop, type ViewerAction, type Watching } from './api'
 import {
   locateViewer,
   openViewer,
@@ -46,6 +34,7 @@ import {
   updateWatching,
   useStreams,
 } from './store'
+import { Tool, Video } from './ViewerParts'
 import { ViewerPeople } from './ViewerPeople'
 import { useVideoLayout } from './useVideoLayout'
 import './viewer.css'
@@ -54,76 +43,6 @@ import { PlaybackMenu } from './QualityMenu'
 
 type Picture = Watching & { name: string; channel: string; server: string; user: string }
 type Corner = { left: boolean; top: boolean }
-
-function Tool({
-  label,
-  children,
-  action,
-  kind,
-}: {
-  label: string
-  children: ReactNode
-  action: () => void
-  kind?: string
-}) {
-  return (
-    <button
-      type="button"
-      className="viewer-tool"
-      data-tool={kind}
-      aria-label={label}
-      title={label}
-      onClick={action}
-    >
-      {children}
-    </button>
-  )
-}
-
-function Video({
-  picture,
-  toggle,
-  activate,
-}: {
-  picture: Pick<Picture, 'name' | 'state' | 'pictureReady' | 'label'> &
-    Partial<Pick<Picture, 'server' | 'user'>>
-  toggle?: () => void
-  activate?: () => void
-}) {
-  const { state, name, user, server } = picture
-  const paused = state === 'private'
-  const waiting = state === 'connecting' || state === 'reconnecting'
-  return (
-    <div
-      className="viewer-picture"
-      role={paused || waiting ? 'group' : 'img'}
-      aria-label={name + '’s screen'}
-      data-picture={picture.label}
-      onDoubleClick={toggle}
-      onClick={activate}
-      data-waiting={paused || state === 'paused' || (waiting && !picture.pictureReady) || undefined}
-    >
-      {paused && (
-        <span className="privacy-slate" role="status">
-          <Pause size={20} fill="currentColor" aria-hidden="true" />
-          Sharing paused
-        </span>
-      )}
-      {waiting && (
-        <span className="viewer-waiting" role="status">
-          {server && user ? (
-            <ParticipantAvatar name={name} user={user} server={server} />
-          ) : (
-            <span className="participant-avatar" data-color="sage" aria-hidden="true">
-              {initials(name)}
-            </span>
-          )}
-          {state === 'connecting' ? 'Connecting' : 'Reconnecting'} to {name}’s stream…
-        </span>
-      )}
-    </div>
-  )
-}
 
 function Grip({ move }: { move: (fn: (c: Corner) => Corner) => void }) {
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -335,104 +254,6 @@ function Name({ picture }: { picture: Picture }) {
   return <strong title={picture.name + '’s screen'}>{picture.name}</strong>
 }
 
-// A detached player has no access to the main window's server snapshots.
-// Read only its own playback state and mix. Discard polls overtaken by edits.
-function usePopupPlayback(label: string, fail: (message: string) => void) {
-  const [playback, setPlayback] = useState<ViewerPlayback | null>(null)
-  const revision = useRef(0)
-  useEffect(() => {
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout>
-    async function poll() {
-      const current = revision.current
-      try {
-        const next = await popupPlayback(label)
-        if (stopped) return
-        if (current === revision.current || next.state === 'private') setPlayback(next)
-        timer = setTimeout(() => void poll(), 500)
-      } catch (e) {
-        if (!stopped) fail(message(e))
-      }
-    }
-    void poll()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [fail, label])
-  function changed(sound: Sound | null) {
-    revision.current++
-    setPlayback((current) =>
-      current && current.state !== 'private' ? { ...current, sound } : current,
-    )
-  }
-  return { playback, changed }
-}
-
-export function ViewerPopup({ label }: { label: string }) {
-  const [title, setTitle] = useState('')
-  const slot = useRef<HTMLDivElement>(null)
-  const [error, setError] = useState('')
-  const [full, setFull] = useState(false)
-  const ref = useVideoLayout([label], setError)
-  const { playback, changed } = usePopupPlayback(label, setError)
-  const name = title.replace(/’s screen$/, '') || 'Member'
-  useEffect(() => {
-    void control(label, 'title')
-      .then(setTitle)
-      .catch((e) => setError(message(e)))
-  }, [label])
-  async function run(action: ViewerAction) {
-    try {
-      await control(label, action)
-      if (action === 'fullscreen' || action === 'exitFullscreen') setFull(action === 'fullscreen')
-    } catch (e) {
-      setError(message(e))
-    }
-  }
-  useEffect(() => {
-    if (!full) return
-    const exit = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') void run('exitFullscreen')
-    }
-    window.addEventListener('keydown', exit)
-    return () => window.removeEventListener('keydown', exit)
-  })
-  return (
-    <div className="viewer-popup" ref={ref}>
-      <div className="viewer-controls">
-        <strong>{title}</strong>
-        <div className="viewer-tools">
-          {playback?.sound && playback.state !== 'private' && (
-            <ShareVolume
-              label={label}
-              name={name}
-              sound={playback.sound}
-              changed={changed}
-              fail={setError}
-              slot={slot}
-            />
-          )}
-          <button type="button" className="viewer-return" onClick={() => void run('return')}>
-            Return to room
-          </button>
-          <Tool
-            label={full ? 'Exit fullscreen' : 'Fullscreen'}
-            action={() => void run(full ? 'exitFullscreen' : 'fullscreen')}
-          >
-            {full ? <Minimize /> : <Maximize />}
-          </Tool>
-          <Tool label="Stop watching" kind="stop" action={() => void run('stop')}>
-            <X />
-          </Tool>
-        </div>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {playback && <Video picture={{ ...playback, label, name }} />}
-      <div className="viewer-mix-slot" ref={slot} />
-    </div>
-  )
-}
 type StageProps = {
   server: string
   channel?: string

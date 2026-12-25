@@ -362,12 +362,40 @@ your choices.
 Emoji motion follows your computer’s reduced motion setting. Choose a
 skin tone for each server in the emoji picker.
 
+## Your stats
+
+Sideband counts your time in voice rooms, who you spent it with, how much you
+talked, and the screens you shared or watched. It never records what anyone
+says, writes or shows. Nobody else can see your stats, and there is no page
+for them in the app yet.
+
+A message says so the first time you connect with a profile on a computer.
+Recording starts when that message is on screen. Open **Settings → Privacy →
+Your stats** to turn it off for that profile on that computer, or to delete
+what is there.
+
+With a sync server, your computers share your stats and the server keeps an
+encrypted copy. **Delete my stats** then also deletes them there and on your
+other computers, once they are online. Profile backups include your stats, and
+a backup file you have saved keeps its copy.
+
 ## Talk
 
 Select a voice room once to read its chat. To talk, choose **Join voice**
 in the header. When Channels stays open beside the conversation, you can
 also double-click the room. In the compact Channels drawer, use the header
-after opening the room. Joining another room moves your call.
+after opening the room. Joining another room moves your voice there.
+
+If the server is slow to answer, the voice bar shows the room and
+**Cancel**. When you switch rooms, or a moderator moves you, **Leave voice**
+stays in its place and stops the join too. You can also choose another room
+while a join waits. The last room you choose is the one you join. If a join
+fails, the voice bar says why and offers **Try again**.
+
+Other voice messages have their own line in the voice bar, below the message
+box. An error stays until you close it or use voice again. A note about a
+microphone or speaker closes by itself when the device works again. A long
+message scrolls inside its line.
 
 When you join, you’ll see the people in the room. A mint outline shows
 who’s speaking. Open **Room chat** to pick up your draft. You can switch
@@ -377,13 +405,13 @@ divider focused, use the arrow keys. Sideband remembers each width on
 this computer. Compact windows use drawers instead.
 
 Read any conversation while talking. Select your connected room or its
-name in the call bar to return to the people or screen share with the
+name in the voice bar to return to the people or screen share with the
 last panel restored. Leaving and joining again starts with chat closed.
-**Leave voice** ends the call and keeps your current conversation open.
+**Leave voice** ends voice and keeps your current conversation open.
 
 Move the pointer, tap in the room or Tab to its controls for microphone,
 deafen, sharing, more actions and leaving. The toolbar fades after three
-idle seconds. The dock and compact call bar stay available. You can set
+idle seconds. The account bar and the voice bar stay available. You can set
 mute or deafen before joining from the account bar in Channels.
 
 You can also drag your own name in the channel list onto another voice room to
@@ -810,6 +838,12 @@ percentage button to fit the picture again. Choose **Save** to download
 it or **Close** or Escape to return. Select Play on a video to watch it
 inline. The player also offers fullscreen.
 
+Files you attach stay with your unsent message until you send or remove them
+or close Sideband. If you disconnect from the server, an upload stops and
+starts again when you connect with the same profile. Connecting with another
+profile, removing the server or losing access to the conversation removes the
+files.
+
 Larger attachments wait for **Load image** or **Load video**. See
 [Display settings](#display-settings) to switch off automatic loading.
 Audio attachments wait for you to choose **Load audio**.
@@ -871,6 +905,7 @@ Type `:` and the start of a name for emoji suggestions. Tab accepts the first
 one. Enter does too once you have typed two or more characters of the name;
 before that, Enter sends the message, so emoticons such as `:D` and `:P` stay
 as typed. You can also choose with Up / Down and then press Enter or Tab.
+A small label on a row shows the key that picks it.
 
 Sideband knows the standard emoji up to Emoji 16.0 by Slack's names, such as
 `:thumbsup:` or `:+1:`, and the names it used before, such as `:check:` and
@@ -1085,7 +1120,10 @@ When joining, verify the destination before entering a server password.
 keeps it for this profile and server on this computer. If it stops working,
 automatic retries pause. Ask the host for the new password and choose **Update
 and reconnect**, or **Forget password**. You can also forget it from **Manage
-saved server**. Forgetting keeps your membership and profile.
+saved server**. Forgetting keeps your membership and profile. Removing the
+server from this computer also forgets the password, and so does removing it on
+a linked computer unless another profile here still uses the server. If the
+credential store is locked, Sideband deletes the password later.
 
 ### Customize Welcome
 

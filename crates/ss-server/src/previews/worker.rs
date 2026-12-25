@@ -428,7 +428,7 @@ fn fetch_timeout() -> Duration {
 mod tests {
     use std::time::Duration;
 
-    use ss_core::{Id, Timestamp};
+    use ss_core::Timestamp;
 
     use super::{DAY, enrich, expiry};
     use crate::{
@@ -497,7 +497,6 @@ mod tests {
             let message = messages::insert(
                 &mut conn,
                 NewMessage {
-                    id: Id::generate(),
                     channel_id: channel,
                     author_id: Some(author),
                     webhook_id: None,

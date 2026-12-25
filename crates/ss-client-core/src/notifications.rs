@@ -194,7 +194,7 @@ pub fn alert(
     if own {
         return None;
     }
-    let mentioned = state.mentions_me(message);
+    let mentioned = state.alerts_me(message);
     let dm = state.direct_messages.contains_key(&channel);
     if !prefs.allows(server, &channel.to_string(), mentioned, dm) {
         return None;
@@ -240,7 +240,7 @@ pub fn room_preview(
     }
     match prefs.channels.get(&format!("{server}/{channel}")) {
         Some(Level::None) => return None,
-        Some(Level::Mentions) if !state.mentions_me(row) => return None,
+        Some(Level::Mentions) if !state.alerts_me(row) => return None,
         _ => {}
     }
     Some((
@@ -450,6 +450,7 @@ mod tests {
                         ..Default::default()
                     }),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
             id
@@ -458,6 +459,52 @@ mod tests {
         fn state(&self) -> State {
             self.store.snapshot()
         }
+    }
+
+    #[test]
+    fn a_followed_post_alerts_like_a_mention_unless_silenced() {
+        let f = Fixture::new();
+        let post = |followed| {
+            let id = Id::generate();
+            let message = v1::Message {
+                id: wire(id),
+                channel_id: wire(f.channel),
+                webhook_name: Some("Jellyfin".into()),
+                content: "The Last Ferry: 10 new episodes".into(),
+                ..Default::default()
+            };
+            f.store
+                .apply(Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(message),
+                    nonce: None,
+                    followed,
+                }))
+                .unwrap();
+            id
+        };
+        let (followed, other) = (post(true), post(false));
+        let state = f.state();
+        let cue = |prefs: &Preferences, message| {
+            alert(&state, prefs, "s", f.channel, message, false).and_then(|alert| alert.cue)
+        };
+        let mut prefs = Preferences::default();
+        assert_eq!(cue(&prefs, followed), Some(Cue::Mention));
+        assert_eq!(cue(&prefs, other), None);
+        assert_eq!(mention_count(&state), 1);
+        prefs
+            .channels
+            .insert(format!("s/{}", f.channel), Level::None);
+        assert_eq!(cue(&prefs, followed), None);
+        prefs = Preferences {
+            muted_servers: std::iter::once("s".to_owned()).collect(),
+            ..Preferences::default()
+        };
+        assert_eq!(cue(&prefs, followed), None);
+        prefs = Preferences {
+            dnd: true,
+            ..Preferences::default()
+        };
+        assert_eq!(cue(&prefs, followed), None);
     }
 
     #[test]

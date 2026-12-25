@@ -299,6 +299,7 @@ async fn prepare_copy(
         super::selection::merge_names(&mut merged.names, &saved.names)?;
         super::roster::merge(&mut merged.roster, &saved.roster);
         super::devices::merge(&mut merged.devices, &saved.devices);
+        merged.stats_cleared = super::latest_clear(merged.stats_cleared, saved.stats_cleared);
         merged.relays = RelaySet::newest(profile.relays.as_ref(), saved.relays.as_ref());
         let bytes = key
             .seal(&serde_json::to_vec(&merged).map_err(storage_error)?)
@@ -650,6 +651,7 @@ mod tests {
     #[test]
     fn explicit_save_accepts_local_edits_but_preserves_another_devices_changes() {
         let last_synced = PortableProfile {
+            stats_cleared: None,
             preferences: std::collections::BTreeMap::new(),
             names: std::collections::BTreeMap::new(),
             name: "Jules".into(),

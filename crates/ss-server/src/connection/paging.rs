@@ -10,7 +10,7 @@ use ss_proto::{
     v1::{self, ErrorCode, ServerEnvelope, WelcomePage, ack, server_envelope::Msg},
     validate::{id_from_bytes, id_to_bytes},
 };
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use tokio::time::Instant;
 
 const LIFETIME: Duration = Duration::from_secs(300);
@@ -51,6 +51,8 @@ pub(super) struct Pager {
     tracks: Option<Bytes>,
     after_user: Option<Id>,
     after_track: u32,
+    /// Rooms whose tracks a page left out because the member had no access.
+    pub(super) hidden: HashSet<Id>,
 }
 
 impl Pager {
@@ -62,6 +64,7 @@ impl Pager {
             tracks: start.track_cursor.clone(),
             after_user: None,
             after_track: 0,
+            hidden: HashSet::new(),
         }
     }
 
@@ -139,7 +142,8 @@ impl Pager {
             // Only the current set of authorized, still-published tracks.
             // Voice::fill applies the same room checks as at sign-in.
             let mut visible = v1::Snapshot::default();
-            server.voice.fill(&mut visible, context.user_id);
+            let filled = server.voice.fill(&mut visible, context.user_id);
+            self.hidden.extend(filled.hidden);
             page.tracks = visible
                 .tracks
                 .into_iter()

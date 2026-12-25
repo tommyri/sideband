@@ -22,14 +22,14 @@ import { DraftField, type DraftInput } from './DraftField'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { refreshEmojiSet } from '../emoji/emojiSets'
-import { updateEdit, useEditText } from './edits'
+import { editRevision, keepNewerEdit, updateEdit, useEditText } from './edits'
 import { trackEmoji } from './emojiBindings'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
 import { useEmojiSet } from '../emoji/useEmojiSet'
 import { useAppStore } from '../../store/app-store'
 import { serverName } from '../../lib/serverName'
-import { EmojiCompletions } from './EmojiCompletions'
+import { EmojiCompletions, EmojiCompletionsNotice } from './EmojiCompletions'
 import { ComposerEmojiTool } from '../emoji/picker/ComposerEmojiTool'
 import { insertAt, type EmojiChoice } from '../emoji/picker/model'
 import { useDefaultSkinTone } from '../emoji/picker/preferences'
@@ -106,9 +106,8 @@ function MessageBox({
   const [error, setError] = useState('')
   const input = useRef<DraftInput>(null)
   const [cursor, setCursor] = useState(draft.length)
-  // The row chosen with the arrow keys. Until then the first one is active.
+  // The row chosen with the arrow keys.
   const [chosenOption, setChosenOption] = useState<number | null>(null)
-  const activeOption = chosenOption ?? 0
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
   const catalog = useEmojiSet(server)
@@ -124,8 +123,9 @@ function MessageBox({
       : []
   const emojiList = completion?.kind === ':'
   // #264: `:D` is an emoticon until a second character or an arrow key says
-  // otherwise, so Enter sends it as typed. Tab always accepts.
-  const enterAccepts = !emojiList || completion.query.length >= 2 || chosenOption !== null
+  // otherwise, so no row is selected and Enter sends it as typed. Tab then
+  // accepts the first row (#309).
+  const activeOption = chosenOption ?? (!emojiList || completion.query.length >= 2 ? 0 : null)
   const change = (value: string, position: number, refs: BridgeEmojiRef[]) => {
     if (edited) updateEdit(draftIdentity, edited, { text: value, selections: refs })
     else {
@@ -216,8 +216,12 @@ function MessageBox({
           message: target.message.id,
           content: draft,
           selections,
-          revision: target.message.editedAt ?? 0,
+          revision: await editRevision(draftIdentity, server, target.message),
         })
+        const composing = input.current?.composing() ?? false
+        const sentEdit = { text: draft, selections }
+        // The box stays editable while saving. Newer text keeps its edit open.
+        if (keepNewerEdit(draftIdentity, target.message.id, sentEdit, composing)) return
       } else {
         // Recheck text from older drafts and drafts typed while the
         // catalog was loading. An already selected ID always wins.
@@ -228,18 +232,20 @@ function MessageBox({
           sendRefs,
           gif?.id,
           target?.message.id ?? null,
-          uploads.items.map((i) => i.id),
+          uploads.items.map((i) => i.source),
         ])
-        await sendMessage({
-          serverId: server,
-          channelId: channel,
-          content,
-          emojiSelections: sendRefs,
-          ...(gif && { gifId: gif.id }),
-          replyTo: target?.message.id ?? null,
-          attachmentIds: uploads.items.map((i) => i.id!),
-          nonce: draftNonce(draftIdentity, identity),
-        })
+        await uploads.send((attachmentIds) =>
+          sendMessage({
+            serverId: server,
+            channelId: channel,
+            content,
+            emojiSelections: sendRefs,
+            ...(gif && { gifId: gif.id }),
+            replyTo: target?.message.id ?? null,
+            attachmentIds,
+            nonce: draftNonce(draftIdentity, identity),
+          }),
+        )
       }
       setDismissed(true)
       if (target?.kind !== 'edit') {
@@ -390,6 +396,7 @@ function MessageBox({
           <CaseSensitive size={20} />
         </ActionMenu>
       </div>
+      <EmojiCompletionsNotice options={emojiList && activeOption === null ? options : []} />
       {options.length > 0 && emojiList && (
         <EmojiCompletions
           id={`completion-${channel}`}
@@ -431,7 +438,11 @@ function MessageBox({
         catalog={catalog}
         change={change}
         list={options.length ? `completion-${channel}` : undefined}
-        option={options.length ? `completion-${channel}-${activeOption}` : undefined}
+        option={
+          options.length && activeOption !== null
+            ? `completion-${channel}-${activeOption}`
+            : undefined
+        }
         onCursor={setCursor}
         describedBy={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
         disabled={disabled}
@@ -446,14 +457,14 @@ function MessageBox({
           if (options.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              setChosenOption(
-                (activeOption + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length,
-              )
+              const next =
+                e.key === 'ArrowDown' ? (activeOption ?? -1) + 1 : (activeOption ?? 0) - 1
+              setChosenOption((next + options.length) % options.length)
               return
             }
-            if (((e.key === 'Enter' && enterAccepts) || e.key === 'Tab') && !e.shiftKey) {
+            if (((e.key === 'Enter' && activeOption !== null) || e.key === 'Tab') && !e.shiftKey) {
               e.preventDefault()
-              selectOption(activeOption)
+              selectOption(activeOption ?? 0)
               return
             }
             if (e.key === 'Escape') {

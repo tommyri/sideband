@@ -46,7 +46,9 @@ mod http;
 pub use audit::{AuditEntry, AuditFilter};
 mod invites;
 mod webhooks;
-pub use webhooks::{CreatedWebhookUrl, PostCheck, PostNote, ShownPost, TestPost, WebhookMetadata};
+pub use webhooks::{
+    CreatedWebhookUrl, PostCheck, PostNote, ShownPost, TestPost, WaitingGroup, WebhookMetadata,
+};
 pub mod moderation_admin;
 pub mod notifications;
 pub mod pairing;
@@ -58,6 +60,7 @@ pub mod role_admin;
 pub mod search;
 pub mod server_settings;
 pub mod state;
+pub mod stats;
 pub mod storage;
 pub mod unread;
 pub mod upload_storage;

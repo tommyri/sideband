@@ -147,10 +147,12 @@ impl DirectMessages {
         })
     }
 
-    /// Removes the caller from a group DM.
+    /// Removes the caller from a group DM. The last member to leave deletes
+    /// the group and its messages in the same transaction, and the upload
+    /// cleanup then removes its files. Deleted accounts do not keep a group.
     async fn leave(&self, actor: Id, command: &v1::LeaveDm) -> Result<CommandReply, Error> {
         let id = required_id(&command.channel_id)?;
-        let (channel, members, last) = {
+        let (channel, members, last, deleted) = {
             let mut guard = self.perms.pool().write().await;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             let (channel, _) = membership(&mut tx, id, actor).await?;
@@ -159,13 +161,27 @@ impl DirectMessages {
             }
             channels::remove_member(&mut tx, id, actor).await?;
             audit(&mut tx, actor, "dm.leave", id).await?;
-            let members = channels::members(&mut tx, id).await?;
+            let deleted = channels::delete_empty_group(&mut tx, id, Timestamp::now()).await?;
+            let members = if deleted {
+                Vec::new()
+            } else {
+                channels::members(&mut tx, id).await?
+            };
             let last = messages::latest_id(&mut tx, id).await?;
             tx.commit().await.map_err(db::Error::from)?;
             self.perms.set_direct(id, channel.kind, &members);
-            (channel, members, last)
+            (channel, members, last, deleted)
         };
-        tracing::info!(%actor, channel_id = %id, "dm left");
+        tracing::info!(%actor, channel_id = %id, deleted, "dm left");
+        if deleted {
+            let wire = snapshot::wire_channel(&channel, &members, last)?;
+            return Ok(CommandReply {
+                ack: ack::Result::Empty(v1::Empty {}),
+                events: vec![server_envelope::Msg::ChannelDeleted(v1::ChannelDeleted {
+                    channel: Some(wire),
+                })],
+            });
+        }
         updated(&channel, &members, last)
     }
 
@@ -458,3 +474,6 @@ fn updated(
         })],
     })
 }
+
+#[cfg(test)]
+mod tests;

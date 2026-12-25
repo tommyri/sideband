@@ -189,6 +189,8 @@ beforeEach(() => {
     selected: {},
     busy: false,
     joining: null,
+    failed: null,
+    vacated: null,
     error: '',
     deviceNotice: '',
   })
@@ -582,9 +584,9 @@ describe('live channels and voice', () => {
     act(() => useVoiceStore.setState({ active: null }))
     expect(container.querySelector('[data-in-voice]')).toBeNull()
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
-    act(() => useVoiceStore.setState({ error: 'Could not join voice.' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not join voice.')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss voice notice' }))
+    act(() => useVoiceStore.setState({ error: 'Couldn’t leave voice.' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t leave voice.')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }))
     expect(container.querySelector('[data-in-voice]')).toBeNull()
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
@@ -976,7 +978,7 @@ describe('live channels and voice', () => {
     fireEvent.doubleClick(row)
     fireEvent.doubleClick(row)
     const joining = screen.getByRole('button', { name: 'Joining…' })
-    expect(joining).toBeDisabled()
+    expect(joining).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('Joining Studio…')).toBeVisible()
     fireEvent.click(joining)
     fireEvent.click(row)
@@ -1022,9 +1024,9 @@ describe('live channels and voice', () => {
     vi.mocked(joinVoice).mockRejectedValueOnce({ message: 'Room is full.' })
     fireEvent.click(screen.getByRole('button', { name: 'Switch voice to Backstage' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not join Backstage. Room is full.',
+      'Couldn’t join Backstage. Room is full.',
     )
-    await waitFor(() => expect(useVoiceStore.getState().busy).toBe(false))
+    await waitFor(() => expect(useVoiceStore.getState().joining).toBeNull())
     vi.mocked(getServerView).mockResolvedValue({
       ...view,
       activeVoice: { ...active, channelId: 'other' },
@@ -1213,6 +1215,21 @@ describe('live channels and voice', () => {
     fireEvent.keyDown(window, { key: ' ', code: 'Space' })
     expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('stops showing speech when shortcuts pause while the key is held, then asks for the key', () => {
+    const snapshot = talkKey('F9')
+    useShortcuts.setState({ snapshot })
+    render(<VoiceDock />)
+    act(() => useVoiceStore.setState({ speaking: { [active.serverId]: ['own'] } }))
+    expect(screen.getByText('Transmitting')).toHaveAttribute('role', 'status')
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
+    expect(screen.queryByText('Transmitting')).toBeNull()
+    expect(screen.getByTitle('Your global shortcut is paused.')).toHaveTextContent('Mic off')
+    act(() => {
+      useVoiceStore.setState({ speaking: {} })
+      useShortcuts.setState({ snapshot })
+    })
+    expect(screen.getByText('Hold F9 to speak')).toHaveAttribute('role', 'status')
   })
   it('never routes an old mouse button through the webview on cancellation or mute', () => {
     useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })
@@ -1521,7 +1538,7 @@ describe('dragging members between voice rooms (#113)', () => {
     // The dock shows it; the preview bridge adds an unrelated alert here.
     expect(
       await screen.findByText(
-        'Could not move Same nickname to Backstage. Same nickname has a higher role than yours. You can move members whose highest role is at your level or below.',
+        'Couldn’t move Same nickname to Backstage. Same nickname has a higher role than yours. You can move members whose highest role is at your level or below.',
       ),
     ).toHaveAttribute('role', 'alert')
   })

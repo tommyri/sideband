@@ -11,10 +11,18 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
     window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
       if (command === 'chat_action' && args.action.kind === 'edit') {
         window.savedEdit = args.action
+        if (window.slowSave) await new Promise((resolve) => (window.finishSave = resolve))
+        window.storedEdit = args.action
         return
       }
       const value = await base(command, args, options)
-      if (command === 'chat_snapshot') value.messages[0].authorId = 'jules'
+      if (command === 'chat_snapshot') {
+        value.messages[0].authorId = 'jules'
+        if (window.storedEdit) {
+          const { content, selections } = window.storedEdit
+          Object.assign(value.messages[0], { content, emojiRefs: selections, editedAt: 7 })
+        }
+      }
       return value
     }
   })
@@ -121,13 +129,29 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
   await page.getByText('Editing message').waitFor()
   assert.equal(await images.count(), 1)
 
+  await page.evaluate(() => (window.slowSave = true))
   await keyboard.type('!')
   await keyboard.press('Enter')
-  await page.waitForFunction(() => window.savedEdit)
+  await page.waitForFunction(() => window.finishSave)
   assert.equal(
     await page.evaluate(() => window.savedEdit.content),
     'line one\nline two :tapeloop: end!',
   )
+  // Text typed during a slow save keeps the edit open, with the caret in place.
+  await keyboard.type(' or t')
+  await keyboard.press('ArrowLeft')
+  await page.evaluate(() => {
+    window.slowSave = false
+    window.finishSave()
+  })
+  await page.getByRole('button', { name: 'Save edit' }).waitFor()
+  await keyboard.type('no')
+  assert.equal(await source(), 'line one\nline two :tapeloop: end! or not')
+  await keyboard.press('Enter')
+  await page.getByText('Editing message').waitFor({ state: 'detached' })
+  const next = await page.evaluate(() => window.savedEdit)
+  assert.equal(next.content, 'line one\nline two :tapeloop: end! or not')
+  assert.equal(next.revision, 7)
 
   await editor.focus()
   await keyboard.type('Soundcheck at 8')
@@ -159,4 +183,101 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
   )
   await images.first().waitFor({ state: 'detached' })
   assert.equal(await source(), 'Soundcheck :tapeloop: at 8')
+}
+
+// The `:` list fills a row only when Enter picks it, and a key cap names the
+// key that picks its row (#309). Sizes are those of the approved frames.
+export async function checkEmojiSuggestions(page, url, openGeneral, withCustomEmoji, theme) {
+  await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: false })
+  await page.addInitScript(withCustomEmoji)
+  await page.goto(url)
+  await openGeneral(page)
+  await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  await page.locator('.chat-draft[contenteditable="plaintext-only"]').waitFor()
+  const { keyboard } = page
+  const text = () => editor.evaluate((field) => field.textContent)
+  const list = () =>
+    page.locator('.chat-emoji-completions').evaluate((box) => {
+      const edges = (item) => item.getBoundingClientRect()
+      // Inside the border, which the frames draw within the padding.
+      const { left, top } = edges(box)
+      const at = { top: top + box.clientTop, right: left + box.clientLeft + box.clientWidth }
+      const field = document.querySelector('.chat-draft')
+      const rows = [...box.querySelectorAll('[role=option]')]
+      const cap = box.querySelector('.completion-key')
+      const hint = box.querySelector('.chat-completions-hint')
+      const words = document.createRange()
+      words.selectNodeContents(hint)
+      return {
+        selected: rows.findIndex((row) => row.ariaSelected === 'true'),
+        active: rows.findIndex((row) => row.id === field.getAttribute('aria-activedescendant')),
+        filled: rows.flatMap((row, i) =>
+          getComputedStyle(row).backgroundColor === 'rgba(0, 0, 0, 0)' ? [] : [i],
+        ),
+        cap: [cap.textContent, rows.indexOf(cap.closest('[role=option]')), edges(cap).height],
+        capRight: Math.round(at.right - edges(cap).right),
+        hintRight: Math.round(at.right - words.getBoundingClientRect().right),
+        rows: rows.map((row) => Math.round((edges(row).top - at.top) * 10) / 10),
+        heights: [...new Set(rows.map((row) => edges(row).height))],
+        height: box.clientHeight,
+        scrolls: box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth,
+        inside: at.top >= 0 && at.right <= innerWidth,
+      }
+    })
+  const shot = async (name) => {
+    if (!process.env.EMOJI_SHOT) return
+    const width = page.viewportSize().width
+    await page.screenshot({ path: `${process.env.EMOJI_SHOT}/list-${width}-${theme}-${name}.png` })
+  }
+  const expectList = async (selected, key, row) => {
+    const now = await list()
+    assert.deepEqual(
+      [now.selected, now.active, now.filled, now.cap],
+      [selected, selected, selected < 0 ? [] : [selected], [key, row, 22]],
+    )
+    assert.deepEqual([now.capRight, now.hintRight], [18, 18])
+    assert.deepEqual([now.heights, now.height, now.scrolls, now.inside], [[36], 326, false, true])
+    return now.rows
+  }
+
+  await editor.focus()
+  await keyboard.type('Nice one :D')
+  const rows = await expectList(-1, 'Tab', 0)
+  await shot('one-letter')
+  await keyboard.press('ArrowDown')
+  assert.deepEqual(await expectList(0, 'Enter', 0), rows)
+  await shot('arrow-key')
+  await keyboard.press('ArrowUp')
+  await expectList(7, 'Enter', 7)
+  await keyboard.type('a')
+  assert.deepEqual(await expectList(0, 'Enter', 0), rows)
+  await shot('two-letters')
+  await keyboard.press('Backspace')
+  await expectList(-1, 'Tab', 0)
+  await keyboard.press('ArrowUp')
+  await expectList(7, 'Enter', 7)
+  await keyboard.press('Enter')
+  assert.equal(await text(), 'Nice one 💨 ')
+
+  await keyboard.type(':D')
+  await keyboard.press('Escape')
+  assert.equal(await page.locator('.chat-emoji-completions').count(), 0)
+  assert.equal(await text(), 'Nice one 💨 :D')
+  await keyboard.press('Backspace')
+  await keyboard.type('D')
+  await page.getByRole('option', { name: ':dizzy:' }).click()
+  assert.equal(await text(), 'Nice one 💨 💫 ')
+  await keyboard.type(':D')
+  await keyboard.press('Tab')
+  assert.equal(await text(), 'Nice one 💨 💫 🫥 ')
+  await keyboard.type(':ta')
+  await expectList(0, 'Enter', 0)
+  await shot('server-emoji')
+  await keyboard.press('Escape')
+  await keyboard.press('ControlOrMeta+a')
+  await keyboard.type('Nice one :D')
+  await keyboard.press('Enter')
+  await page.waitForFunction(() => window.compactCall.messagesSent.length === 1)
+  assert.equal(await page.evaluate(() => window.compactCall.messagesSent[0].content), 'Nice one :D')
 }

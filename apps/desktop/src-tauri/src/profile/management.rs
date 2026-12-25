@@ -168,6 +168,7 @@ fn recover(state: &AppState, vault: &impl Vault) -> Result<(), ApiError> {
                 return Err(unfinished());
             }
             state.relay_keys.forget(&rec.profile.key_id);
+            state.stats.forget(&id, &path).map_err(|_| unfinished())?;
             finish(&state.storage, &path, &id, &rec, vault).map_err(|_| unfinished())?;
         }
     }
@@ -209,6 +210,8 @@ fn remove(
     fs::rename(&path, pending(&path)).map_err(storage_error)?;
     state.directory_changed();
     state.relay_keys.forget(&rec.profile.key_id);
+    // The first profile's folder would otherwise pass to the next one.
+    state.stats.forget(id, &path).map_err(|_| unfinished())?;
     finish(&state.storage, &path, id, &rec, vault).map_err(|_| unfinished())
 }
 
@@ -340,7 +343,12 @@ mod tests {
             .is_err()
         );
         assert!(pc.exists());
+        for profile in ["primary", slot] {
+            state.stats.set_recording(profile, false).unwrap();
+        }
         remove(&state, "primary", "Alex", &both.revision, &vault).unwrap();
+        assert!(!pc.with_file_name("stats").exists());
+        assert!(!state.stats.settings(slot).unwrap().recording);
         assert!(vault.read(&first_key).is_err());
         assert!(vault.read(&password).is_err());
         assert_eq!(
@@ -358,6 +366,7 @@ mod tests {
         );
         let remaining = list(&state).unwrap();
         remove(&state, slot, "Alex", &remaining.revision, &vault).unwrap();
+        assert!(!second.with_file_name("stats").exists());
         assert!(list(&state).unwrap().profiles.is_empty());
         backup::install_transfer(pc, &payload, &vault).unwrap();
         assert_eq!(selection::default_path(pc).unwrap(), *pc);
@@ -371,6 +380,7 @@ mod tests {
         let vault = MemoryVault::default();
         create(pc, "River", &vault).unwrap();
         let key = record(pc).unwrap().unwrap().profile.key_id;
+        state.stats.set_recording("primary", false).unwrap();
         fs::rename(pc, pending(pc)).unwrap();
         vault.remove(&key).unwrap();
         assert!(create(pc, "New", &vault).is_err());
@@ -378,6 +388,8 @@ mod tests {
         recover(&reopened, &vault).unwrap();
         recover(&reopened, &vault).unwrap();
         create(pc, "New", &vault).unwrap();
+        // The next profile starts with its own choice and no old stats.
+        assert!(reopened.stats.settings("primary").unwrap().recording);
         assert_eq!(list(&reopened).unwrap().profiles[0].name, "New");
     }
 }

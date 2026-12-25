@@ -2,8 +2,10 @@
 import type { BridgeAttachment } from "./BridgeAttachment";
 import type { BridgeCardPart } from "./BridgeCardPart";
 import type { BridgeEmojiRef } from "./BridgeEmojiRef";
+import type { BridgeGroup } from "./BridgeGroup";
 import type { BridgePreview } from "./BridgePreview";
 import type { BridgeReaction } from "./BridgeReaction";
+import type { BridgeTopic } from "./BridgeTopic";
 
 export type BridgeMessage = { deleted: boolean, id: string, channelId: string, authorName: string | null, authorId: string | null, username: string | null, replyTo: string | null, content: string, createdAt: number, editedAt: number | null, attachmentCount: number, attachments: Array<BridgeAttachment>, previews: Array<BridgePreview>, 
 /**
@@ -27,4 +29,12 @@ app?: boolean,
 /**
  * A manager sent this webhook post to try it out. Marked for everyone.
  */
-test?: boolean, };
+test?: boolean, 
+/**
+ * What members can follow to hear about more posts like this one.
+ */
+topic?: BridgeTopic, 
+/**
+ * Set when the message stands for posts that went out together.
+ */
+group?: BridgeGroup, };

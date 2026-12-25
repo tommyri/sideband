@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 
 use serde_json::{Map, Value};
 use sqlx::Connection;
-use ss_core::{ChannelKind, Id, Permissions};
+use ss_core::{ChannelKind, Id, Permissions, Timestamp};
 use ss_proto::{
     v1::{self, ack, server_envelope},
     validate::{id_from_bytes, id_to_bytes},
@@ -17,19 +17,57 @@ use ss_proto::{
 use crate::{
     auth,
     cards::{self, Change, Problem},
-    db::{self, NewAuditEntry, NewMessage, NewWebhook, audit_log, channels, messages, webhooks},
+    db::{
+        self, NewAuditEntry, NewMessage, NewWebhook, audit_log, channels, messages, waiting,
+        webhooks,
+    },
     events::EventBus,
     limits::{KeyedLimiter, quota},
     perms::PermissionService,
+    posts::{self, Extras, Topic},
     previews::{PreviewJob, PreviewQueue},
 };
 
-use super::{CommandReply, Error, messages::to_proto};
+use super::{CommandReply, Error, messages::to_proto, topics};
 
 const MAX_NAME: usize = 80;
 const MAX_CONTENT: usize = cards::MAX_CONTENT;
 const POSTS_PER_MINUTE: u32 = 30;
 const PREVIEW_PICTURES_PER_MINUTE: u32 = 30;
+/// Posts that only join a group: a burst of 500, then five a second. They
+/// make no message, and a sender such as Jellyfin doesn't try again.
+const GROUPED_BURST: u32 = 500;
+const GROUPED_PERIOD: Duration = Duration::from_millis(200);
+/// When to try again after a webhook has too many groups. One goes out every
+/// two seconds.
+const FULL: Duration = Duration::from_secs(2);
+
+/// What happened to a post that was fine.
+pub(crate) enum Accepted {
+    Posted(Posted),
+    /// It joined a group, and has no message yet.
+    Waiting {
+        waiting: waiting::Waiting,
+        changes: Vec<Change>,
+    },
+    /// Its ID was used before, so nothing happened. Holds the message the
+    /// first post made, unless that one joined a group.
+    Repeated(Option<Id>),
+}
+
+/// A message about to be posted.
+pub(super) struct Outgoing {
+    /// `None` uses the webhook's own name.
+    pub name: Option<String>,
+    pub content: String,
+    pub card: Vec<v1::CardPart>,
+    pub topic: Option<Topic>,
+    pub group: Option<v1::PostGroup>,
+    /// The sender's ID for the post, to remember with the message.
+    pub post_id: Option<String>,
+    /// The manager who sent it as a test.
+    pub tester: Option<Id>,
+}
 
 /// A post that is now in the channel.
 pub(crate) struct Posted {
@@ -44,6 +82,10 @@ pub(crate) struct Previewed {
     pub content: String,
     /// Empty when `content` shows instead.
     pub card: Vec<v1::CardPart>,
+    /// Name of the topic members could follow.
+    pub topic: Option<String>,
+    /// The post alone in its group.
+    pub group: Option<v1::PostGroup>,
     pub changes: Vec<Change>,
 }
 
@@ -74,8 +116,12 @@ impl PostError {
 
 /// Create, revoke, and execute incoming webhooks.
 pub struct Webhooks {
-    perms: Arc<PermissionService>,
-    posts: KeyedLimiter<Id>,
+    pub(super) perms: Arc<PermissionService>,
+    pub(super) posts: KeyedLimiter<Id>,
+    /// Posts that join a group.
+    grouped: KeyedLimiter<Id>,
+    /// Wakes the task that sends groups, when one got a post.
+    pub(super) waiting: tokio::sync::Notify,
     /// Pictures fetched for one manager's previews.
     pictures: KeyedLimiter<Id>,
     bus: EventBus,
@@ -89,6 +135,8 @@ impl Webhooks {
         Self {
             perms,
             posts: KeyedLimiter::new(quota(POSTS_PER_MINUTE, Duration::from_secs(2))),
+            grouped: KeyedLimiter::new(quota(GROUPED_BURST, GROUPED_PERIOD)),
+            waiting: tokio::sync::Notify::new(),
             pictures: KeyedLimiter::new(quota(PREVIEW_PICTURES_PER_MINUTE, Duration::from_secs(2))),
             bus,
             previews,
@@ -119,7 +167,7 @@ impl Webhooks {
         id: Id,
         token: &str,
         body: &[u8],
-    ) -> Result<Posted, PostError> {
+    ) -> Result<Accepted, PostError> {
         let webhook = self.open_webhook(id, token).await?;
         self.post(&webhook, body, None).await
     }
@@ -132,11 +180,19 @@ impl Webhooks {
         body: &[u8],
     ) -> Result<Previewed, PostError> {
         let webhook = self.managed_webhook(actor, id).await?;
-        let post = read_post(body)?;
+        let mut post = read_post(body)?;
+        let group = post.extras.group.map(|group| {
+            if post.card.is_empty() {
+                post.card = posts::title_card(&group.name);
+            }
+            posts::together(&group.name, &group.label, vec![group.line], String::new()).0
+        });
         Ok(Previewed {
             name: post.name.unwrap_or(webhook.name),
             content: post.content,
             card: post.card,
+            topic: post.extras.topic.map(|topic| topic.name),
+            group,
             changes: post.changes,
         })
     }
@@ -161,7 +217,7 @@ impl Webhooks {
 
     /// Posts `body` once, marked as a test for every reader. The audit log
     /// says who sent it, since the message only names the webhook.
-    pub(crate) async fn test(&self, actor: Id, id: Id, body: &[u8]) -> Result<Posted, PostError> {
+    pub(crate) async fn test(&self, actor: Id, id: Id, body: &[u8]) -> Result<Accepted, PostError> {
         let webhook = self.managed_webhook(actor, id).await?;
         self.post(&webhook, body, Some(actor)).await
     }
@@ -171,42 +227,132 @@ impl Webhooks {
         webhook: &db::Webhook,
         body: &[u8],
         tester: Option<Id>,
-    ) -> Result<Posted, PostError> {
+    ) -> Result<Accepted, PostError> {
         let Post {
             content,
             name,
             card,
             changes,
+            extras: Extras { id, topic, group },
         } = read_post(body)?;
-        let name = name.unwrap_or_else(|| webhook.name.clone());
-        self.posts
+        // A test goes out at once, also when real posts like it would wait.
+        let (waits, alone) = match group {
+            Some(group) if tester.is_none() => (Some(group), None),
+            group => (None, group),
+        };
+        let limiter = if waits.is_some() {
+            &self.grouped
+        } else {
+            &self.posts
+        };
+        limiter
             .check(&webhook.id)
             .map_err(|wait| Error::RateLimited("webhook is posting too quickly", wait))?;
         let mut conn = self.perms.pool().write().await;
-        require_text(&mut conn, webhook.channel_id).await?;
-        // Commit and publish under the hold, as `SendMessage` does.
-        let hold = self.bus.hold().await;
         // Dropped without a commit, it rolls back.
         let mut tx = conn.begin().await.map_err(db::Error::from)?;
+        // Again under the writer: it may have been revoked meanwhile.
+        let webhook = live_target(&mut tx, webhook.id).await?;
+        let now = Timestamp::now();
+        let post_id = id.filter(|_| tester.is_none());
+        if let Some(post_id) = &post_id
+            && let Some(first) = waiting::used(&mut tx, webhook.id, post_id, now).await?
+        {
+            return Ok(Accepted::Repeated(first));
+        }
+        if let Some(group) = waits {
+            let newest = waiting::Newest {
+                username: name,
+                content,
+                card,
+                topic,
+                label: group.label.clone(),
+            };
+            let waiting = waiting::add(&mut tx, webhook.id, &group, &newest, now)
+                .await?
+                .ok_or(Error::RateLimited("too many groups are waiting", FULL))?;
+            if let Some(post_id) = &post_id {
+                waiting::remember(&mut tx, webhook.id, post_id, None, now).await?;
+            }
+            tx.commit().await.map_err(db::Error::from)?;
+            self.waiting.notify_one();
+            return Ok(Accepted::Waiting { waiting, changes });
+        }
+        let (card, group) = match alone {
+            Some(group) => {
+                let (together, _) =
+                    posts::together(&group.name, &group.label, vec![group.line], String::new());
+                let card = if card.is_empty() {
+                    posts::title_card(&group.name)
+                } else {
+                    card
+                };
+                (card, Some(together))
+            }
+            None => (card, None),
+        };
+        let id = self
+            .publish(
+                tx,
+                &webhook,
+                Outgoing {
+                    name,
+                    content,
+                    card,
+                    topic,
+                    group,
+                    post_id,
+                    tester,
+                },
+            )
+            .await?;
+        Ok(Accepted::Posted(Posted { id, changes }))
+    }
+
+    /// Stores a message in `tx`, commits it and tells everyone.
+    pub(super) async fn publish(
+        &self,
+        mut tx: sqlx::SqliteTransaction<'_>,
+        webhook: &db::Webhook,
+        outgoing: Outgoing,
+    ) -> Result<Id, Error> {
+        let Outgoing {
+            name,
+            content,
+            card,
+            topic,
+            group,
+            post_id,
+            tester,
+        } = outgoing;
+        // Commit and publish under the hold, as `SendMessage` does.
+        let hold = self.bus.hold().await;
         let mut stored = messages::insert_rows(
             &mut tx,
             NewMessage {
-                id: Id::generate(),
                 channel_id: webhook.channel_id,
                 author_id: None,
                 webhook_id: Some(webhook.id),
-                webhook_name: Some(name),
+                webhook_name: Some(name.unwrap_or_else(|| webhook.name.clone())),
                 content: content.clone(),
                 reply_to: None,
                 mentions: Vec::new(),
                 mentions_everyone: false,
             },
-            None,
-            None,
-            None,
-            &card,
+            self.perms.pool().now(),
+            messages::Extras {
+                card: &card,
+                ..messages::Extras::default()
+            },
         )
         .await?;
+        if let Some(group) = group {
+            messages::set_group(&mut tx, &mut stored, group).await?;
+        }
+        if let Some(post_id) = post_id {
+            let now = Timestamp::now();
+            waiting::remember(&mut tx, webhook.id, &post_id, Some(stored.id), now).await?;
+        }
         if let Some(actor) = tester {
             messages::mark_test(&mut tx, &mut stored).await?;
             audit(
@@ -218,28 +364,49 @@ impl Webhooks {
             )
             .await?;
         }
+        let followers = match topic {
+            Some(topic) => {
+                topics::attach(&mut tx, &self.perms, &mut stored, webhook.id, &topic).await?
+            }
+            None => Vec::new(),
+        };
         let wire = to_proto(&mut tx, &stored).await?;
         tx.commit().await.map_err(db::Error::from)?;
         crate::observe::record_message();
-        self.bus.publish(
+        self.bus.publish_followed(
             None,
             server_envelope::Msg::MessageCreated(v1::MessageCreated {
                 message: Some(wire),
                 nonce: None,
+                followed: false,
             }),
+            followers,
         );
         drop(hold);
-        drop(conn);
         if card.is_empty() {
             self.previews.enqueue(PreviewJob {
                 message_id: stored.id,
                 content,
             });
         }
-        Ok(Posted {
-            id: stored.id,
-            changes,
-        })
+        Ok(stored.id)
+    }
+
+    /// Posts a waiting group early, for a manager.
+    pub(crate) async fn post_now(&self, actor: Id, id: Id, group: Id) -> Result<Id, Error> {
+        let webhook = self.managed_webhook(actor, id).await?;
+        let gone = Error::NotFound("the group is not waiting");
+        {
+            let mut conn = self.perms.pool().read().await?;
+            let found = waiting::get(&mut conn, group).await?;
+            if found.is_none_or(|group| group.webhook_id != webhook.id) {
+                return Err(gone);
+            }
+        }
+        self.posts
+            .check(&webhook.id)
+            .map_err(|wait| Error::RateLimited("webhook is posting too quickly", wait))?;
+        self.send_group(group, None, Some(actor)).await?.ok_or(gone)
     }
 
     async fn create(&self, actor: Id, command: &v1::CreateWebhook) -> Result<CommandReply, Error> {
@@ -281,7 +448,8 @@ impl Webhooks {
             .await?
             .filter(|webhook| webhook.revoked_at.is_none())
             .ok_or(Error::NotFound("unknown webhook"))?;
-        webhooks::revoke(&mut tx, id, ss_core::Timestamp::now()).await?;
+        webhooks::revoke(&mut tx, id, Timestamp::now()).await?;
+        waiting::drop_for_webhook(&mut tx, id).await?;
         audit(&mut tx, actor, "webhook.delete", id, &webhook.channel_id).await?;
         tx.commit().await.map_err(db::Error::from)?;
         Ok(CommandReply {
@@ -321,6 +489,7 @@ impl Webhooks {
 
 /// A post that may be stored.
 struct Post {
+    extras: Extras,
     content: String,
     /// `None` uses the webhook's own name.
     name: Option<String>,
@@ -338,7 +507,7 @@ fn read_post(body: &[u8]) -> Result<Post, PostError> {
     let name = display_name(map)
         .map_err(|problem| problems.push(problem))
         .unwrap_or_default();
-    let (content, checked) = match map.get("card") {
+    let (content, mut checked) = match map.get("card") {
         Some(card) if !cards::absent(Some(card)) => {
             if !cards::absent(map.get("embeds")) {
                 problems.push(Problem::new("embeds", "can't be used together with card"));
@@ -356,8 +525,18 @@ fn read_post(body: &[u8]) -> Result<Post, PostError> {
             (content, cards::Checked::default())
         }
     };
+    // A body from GitHub or Grafana is theirs, whatever its fields are called.
+    let ours = ["content", "card", "embeds"]
+        .iter()
+        .any(|field| map.contains_key(*field));
+    let extras = if ours {
+        posts::read(map, &content, &mut problems, &mut checked.changes)
+    } else {
+        Extras::default()
+    };
     if problems.is_empty() {
         Ok(Post {
+            extras,
             content,
             name,
             card: checked.parts,
@@ -501,6 +680,19 @@ fn hook_name(name: &str) -> Result<String, Error> {
     })
 }
 
+/// A webhook that still works, in a text channel that still exists.
+pub(super) async fn live_target(
+    conn: &mut sqlx::SqliteConnection,
+    id: Id,
+) -> Result<db::Webhook, Error> {
+    let webhook = webhooks::get(conn, id)
+        .await?
+        .filter(|webhook| webhook.revoked_at.is_none())
+        .ok_or(Error::NotFound("unknown webhook"))?;
+    require_text(conn, webhook.channel_id).await?;
+    Ok(webhook)
+}
+
 async fn require_text(conn: &mut sqlx::SqliteConnection, id: Id) -> Result<(), Error> {
     let channel = channels::get(conn, id)
         .await?
@@ -528,7 +720,7 @@ fn wire_webhook(webhook: &db::Webhook, token: Option<String>) -> v1::Webhook {
     }
 }
 
-async fn audit(
+pub(super) async fn audit(
     conn: &mut sqlx::SqliteConnection,
     actor: Id,
     action: &str,

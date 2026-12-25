@@ -10,6 +10,7 @@ import { TaskHeadingLevel } from '../profile/headingLevel'
 import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
+import { StatsPrivacy } from '../stats/StatsPrivacy'
 import { StartupSettings } from '../startup/StartupSettings'
 import { DisplaySettings, PrivacySettings } from '../display/DisplaySettings'
 import { HelpSettings } from '../help/HelpSettings'
@@ -31,6 +32,7 @@ import { ToastRegion } from '../../components/Toast'
 import { openAdmin, useAdmin } from './useAdmin'
 import { adminTools } from './adminPermissions'
 import './settings.css'
+import './settings-switch.css'
 
 const groups: Partial<Record<SettingsSection, string>> = {
   profile: 'Account',
@@ -292,9 +294,16 @@ function WindowContents({
             />
           )}
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
-          {section === 'notifications' && <NotificationSettings close={close} />}
+          {section === 'notifications' && (
+            <NotificationSettings close={close} atServer={route.atServer} />
+          )}
           {section === 'display' && <DisplaySettings />}
-          {section === 'privacy' && <PrivacySettings />}
+          {section === 'privacy' && (
+            <>
+              <PrivacySettings />
+              <StatsPrivacy key={visit} focus={route.focusStats} />
+            </>
+          )}
           {section === 'startup' && <StartupSettings />}
           {section === 'updates' && <UpdatesPanel />}
           {section === 'help' && <HelpSettings guidedTests={guidedTests} />}

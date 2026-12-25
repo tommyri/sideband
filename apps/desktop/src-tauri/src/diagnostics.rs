@@ -184,7 +184,9 @@ impl Diagnostics {
                     let (capture, playback) = (route(capture), route(playback));
                     return self.log(format!("Microphone {capture}{ROUTES}{playback}").into());
                 }
-                VoiceDeviceState::MutedSpeech { .. } => return,
+                VoiceDeviceState::MutedSpeech { .. } | VoiceDeviceState::InputHeard { .. } => {
+                    return;
+                }
             },
             ClientEvent::Removed { .. } => REMOVED,
             _ => return,
@@ -310,9 +312,9 @@ async fn open_window(app: AppHandle, report: bool) -> Result<(), ApiError> {
         return window.set_focus().map_err(failed);
     }
     let url = if report {
-        "index.html#diagnostics/report"
+        "diagnostics.html#report"
     } else {
-        "index.html#diagnostics"
+        "diagnostics.html"
     };
     WebviewWindowBuilder::new(&app, "diagnostics", WebviewUrl::App(url.into()))
         .title("Diagnostics — Sideband")

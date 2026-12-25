@@ -147,6 +147,12 @@ fn event(event: ClientEvent) -> ClientEventPayload {
             user: user.to_string(),
         },
         ClientEvent::ReactionLimitsChanged(_) => ClientEventPayload::ReactionLimitsChanged,
+        ClientEvent::TopicFollowChanged { topic, followed } => {
+            ClientEventPayload::TopicFollowChanged {
+                topic: topic.to_string(),
+                followed,
+            }
+        }
         ClientEvent::Typing { channel, user } => ClientEventPayload::Typing {
             channel: channel.to_string(),
             user: user.to_string(),
@@ -210,6 +216,9 @@ fn voice_device(state: VoiceDeviceState) -> VoiceDevicePayload {
         }
         VoiceDeviceState::LowQualityInput { sample_rate } => {
             VoiceDevicePayload::LowQualityInput { sample_rate }
+        }
+        VoiceDeviceState::InputHeard { low_quality } => {
+            VoiceDevicePayload::InputHeard { low_quality }
         }
         VoiceDeviceState::AppleVoiceProcessing { microphone_mode } => {
             VoiceDevicePayload::AppleVoiceProcessing {
@@ -674,7 +683,7 @@ async fn publish_session(
         if let Some(profile) = profile {
             profile.check(key, true)?;
         }
-        crate::voice::stop(state, Some(key.as_str())).await?;
+        crate::voice::stop(state, Some(key.as_str())).await;
         let publication = state.emoji.store.publication(key).await;
         Ok::<_, ApiError>((write, operation, publication))
     }
@@ -850,7 +859,7 @@ pub(crate) async fn disconnect_session(
     {
         return Ok(());
     }
-    crate::voice::stop(state, Some(server_id)).await?;
+    crate::voice::stop(state, Some(server_id)).await;
     let client = state.clients().remove(&id);
     if let Some(client) = client {
         state.directory_changed();

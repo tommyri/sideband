@@ -56,24 +56,61 @@ curl --max-time 10 "$SIDEBAND_WEBHOOK" \
 ### Other languages
 
 Any language that can send a web request works. This is JavaScript for Node, for
-a server with a trusted certificate. It never stops the rest of your script:
+a server with a trusted certificate. It tries three times at most, and it never
+stops the rest of your script:
 
 ```js
-try {
-  const response = await fetch(process.env.SIDEBAND_WEBHOOK, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: "The backup is done" }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) console.error("Sideband answered", response.status);
-} catch (problem) {
-  console.error("Sideband:", problem.name);
+const body = JSON.stringify({
+  content: "The backup is done",
+  id: crypto.randomUUID(), // The same for every try, so it can't post twice.
+});
+for (let left = 2; left >= 0; left--) {
+  try {
+    const response = await fetch(process.env.SIDEBAND_WEBHOOK, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) break;
+    console.error("Sideband answered", response.status);
+    if (response.status < 500 && response.status !== 429) break;
+  } catch (problem) {
+    console.error("Sideband:", problem.name);
+  }
+  if (left) await new Promise((done) => setTimeout(done, 2000));
 }
 ```
 
 If the server uses its own certificate, run `sideband.py` from your script, or
 [check the fingerprint](#certificates) in your own code.
+
+### Try again without posting twice
+
+If the connection breaks before the answer comes, you can't tell whether the
+message was sent. Give the post an `id`, and send exactly the same post again.
+If Sideband already has it, nothing new is posted, and the answer has the first
+message's ID.
+
+- Choose the `id` before the first try, and keep it for every try.
+- Use a new `id` for a new message. Sideband remembers each one for 30 days, and
+  ignores a new text with an old `id`.
+- Each address has its own IDs, so two scripts with different addresses can use
+  the same ones.
+- A post that was refused or failed doesn't use up its `id`.
+
+`sideband.py` and the JavaScript above do this with a random `id`. With `curl`
+7.71 or later:
+
+```sh
+curl --max-time 10 --retry 2 --retry-all-errors "$SIDEBAND_WEBHOOK" \
+  -H 'Content-Type: application/json' \
+  -d '{"content": "The backup is done", "id": "backup-'"$(date +%F)"'"}'
+```
+
+The `id` here is the day's date, so the backup is announced once a day even if
+the whole job runs again. In Python, `sideband.post("The backup is done",
+post_id="backup-2026-12-25")` does the same.
 
 ### Scripts that run on a schedule
 
@@ -112,13 +149,13 @@ To test, run the Sideband line on its own, so nothing extra goes to Slack:
 python3 sideband.py "Test, please ignore"
 ```
 
-If Sideband is down, the script waits about 20 seconds at most. If you are
-posting too much, it can wait up to two minutes. Slack already has the message by
-then.
+If Sideband doesn't answer, the script tries for about a minute at most. If you
+are posting too much, it can wait up to two minutes. Slack already has the
+message by then.
 
 `slack_and_sideband.py` ends with an error if either post failed. Don't let a
 scheduler run it again when that happens, or the other place gets the message
-twice.
+twice. Slack has nothing like `id`.
 
 Slack and Sideband format text differently. Slack uses `*bold*` and
 `<https://example.com|a link>`. Sideband uses Markdown: `**bold**` and
@@ -194,7 +231,8 @@ https://raw.githubusercontent.com/tommyri/sideband/main/docs/apps/README.md
 - The address can only post. You don't need access to Sideband or its messages.
 - If this script already posts somewhere else, that must keep working when
   Sideband is down.
-- Don't send a post again when you can't tell whether it arrived.
+- Give every post an `id`, and send the same post with the same `id` again when
+  you can't tell whether it arrived.
 - Send one test message to Sideband only, then tell me to look for it in the
   channel. If this runs on a schedule, tell me where to set the variables.
 ```
@@ -214,6 +252,16 @@ Add `card` for a post with a title, pictures and buttons. Chat shows the card,
 and notifications, search and replies use `content`. The
 [card format](../plan/notes/card-format.md) has every part and limit.
 
+Three more fields help when a script posts often:
+
+| Field | Meaning |
+|---|---|
+| `id` | Up to 100 characters. A second post with the same ID in 30 days is ignored, so a script can [try again safely](#try-again-without-posting-twice). |
+| `group` | Posts in the same group wait until ten minutes have passed without a new one, then go out as one message. |
+| `topic` | Members can follow it and be alerted about new posts. |
+
+[Groups and topics](../plan/notes/groups-and-topics.md) shows how to write them.
+
 To see a card before anyone else does, open **Server administration →
 Webhooks** and select **Preview a card**. Paste the post there. It shows the
 card, or which line to fix. Nothing is sent until you select **Send a test**,
@@ -228,6 +276,15 @@ A post that worked is answered with `200` and the message's ID:
 {"id": "MESSAGE-ID"}
 ```
 
+A repeated `id` is answered with `200` and the first message's ID:
+
+```json
+{"id": "MESSAGE-ID", "repeated": true}
+```
+
+A post that waits in a group is answered with `202` and has no message ID yet.
+Repeating it gives `{"repeated": true}` without one.
+
 ## When something goes wrong
 
 | What you see | What it means | What to do |
@@ -237,12 +294,13 @@ A post that worked is answered with `200` and the message's ID:
 | `413` | The whole post is over 64 KiB | Send less. |
 | `415` | `Content-Type` isn't `application/json` | Add the header. |
 | `429` | Too many posts. You can send 30 quickly, then one every two seconds | Wait the number of seconds in `Retry-After`, then send it again. It wasn't posted. |
-| `500`, a timeout or a lost connection after sending | The post may or may not be in the channel | Look in the channel first. Sending it again can post it twice. |
+| `500`, a timeout or a lost connection after sending | The post may or may not be in the channel | If it has an `id`, [send the same post again](#try-again-without-posting-twice). If not, look in the channel first. Sending it again can post it twice. |
 | Can't connect at all | Nothing was posted | Check the address and that the server is running. It is safe to send again. |
 
-`sideband.py` follows these rules. It waits when there are too many posts, it
-never repeats a post that may have arrived, and it says `not posted` or
-`may be posted` when it stops.
+`sideband.py` follows these rules. It waits when there are too many posts, and
+it tries again with the same `id` when an answer is lost. When it stops, it says
+`not posted` or `may be posted`. Running it again uses a new `id`, so after
+`may be posted`, look in the channel first.
 
 ### If the address leaks or is lost
 

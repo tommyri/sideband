@@ -65,6 +65,9 @@ can follow different series in the same channel. Setup is pasting one template.
 Cards use the first elements of the app kit, sent as data. The first release has
 no posters from private addresses, because Sideband won't fetch from those.
 
+Groups and **Follow** are built too. [Groups and topics](notes/groups-and-topics.md)
+says how a sender uses them.
+
 The [card screens](../design/README.md#desktop-prototypes) are approved in FigCraft.
 The app draws cards, and webhook settings have a private preview. Four decisions shaped them:
 
@@ -78,6 +81,12 @@ The app draws cards, and webhook settings have a private preview. Four decisions
 The [card format](notes/card-format.md) says what a bot or webhook sends. It is approved too. Long
 text is shortened instead of refused, empty parts are left out, and a button only opens `https://`
 addresses for now. The format shown in the preview screens is older.
+
+Groups and topics have approved [screens](../design/README.md#desktop-prototypes) too. A group is
+posted after ten quiet minutes, or between 1 and 30 if the sender chooses, and never waits more than
+an hour. The server keeps what each member follows, and a followed post counts as a mention for them.
+[Groups and topics](notes/groups-and-topics.md) says what a sender adds to a post. It is approved
+too, and the server part is built.
 
 ### 2. Commands
 
@@ -142,19 +151,31 @@ our components.
 ### Running app code
 
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
-packaged build on one Mac on 22 December. The test code isn't on `main` yet. These parts are required, not optional:
+packaged build on one Mac on 22 December. It passed [during voice](../../experiments/app-isolation/README.md#results-during-voice--25-december-2026)
+and [on Windows, Linux, macOS 15 and macOS 26](../../experiments/app-isolation/README.md#results-on-other-systems--25-december-2026)
+on 25 December, with the changes in 4, 6 and 7. These parts are required, not optional:
 
 1. A worker for each app, with a policy that allows only that app's own script.
 2. A starter script that removes everything but plain JavaScript first.
 3. Size limits inside the worker, and a check of every view on the page.
 4. A time limit and a memory limit, measured in native code. The system has
-   no memory limit of its own.
+   no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
+   3.5 on Linux, so the limit is 4 seconds everywhere. The app keeps taking
+   memory until then, so leave room for that. Never start an app again before the
+   old one is gone.
 5. The same protection in development mode, which skips it today.
+6. Higher priority for Sideband's own network threads than for app code. Without
+   it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
+   by seconds on Windows. [Built](../design/voice.md#playback-queue) for macOS and
+   Windows. Linux needs nothing.
+7. A limit on how many apps may work at once, from the number of cores that
+   native code reports. Leave cores free: on Windows some voice packets are lost
+   when every core has a stuck app, even with the higher priority.
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
-Test it during a real voice session, and on Windows, Linux and macOS 13, before
-anyone outside the project installs an app. If any of these fails, move app code
+Test it on an ordinary Windows 11 computer and on macOS 13, and with an open
+microphone, before anyone outside the project installs an app. If any of these fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 

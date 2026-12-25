@@ -15,6 +15,8 @@ use crate::{
 use ss_client_core::Client;
 use ss_net::pins::TrustPolicy;
 
+mod stats;
+
 /// Sign `dev` in to `world` with its profile and keep the profile session.
 async fn join(world: &LoopbackRelay, dev: &AppState, vault: &MemoryVault, mode: SignIn) -> Client {
     let id = world.address.id().unwrap();

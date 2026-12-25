@@ -45,7 +45,9 @@ export const defaults: Preferences = {
   mutedServers: [],
   channels: {},
 }
-export function notificationLevel(p: Preferences, server: string, channel: string): Level {
-  if (p.dnd || p.mutedServers.includes(server)) return 'none'
-  return p.channels[`${server}/${channel}`] ?? 'mentions'
+/** Why nothing in a channel alerts, not even a mention. */
+export function silencedBy(p: Preferences, server: string, channel: string) {
+  if (p.dnd) return 'dnd'
+  if (p.mutedServers.includes(server)) return 'server'
+  return p.channels[`${server}/${channel}`] === 'none' ? 'channel' : null
 }

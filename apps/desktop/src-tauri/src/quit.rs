@@ -11,7 +11,8 @@ const LEAVE_LIMIT: Duration = Duration::from_millis(1200);
 /// Time for the QUIC endpoints to send their close packets. The process exit
 /// would otherwise drop them, and the server would hold the seat for a resume.
 const FLUSH: Duration = Duration::from_millis(100);
-/// Extra time for the diagnostics history, which a slow disk must not extend.
+/// Extra time for the stats, and again for the diagnostics history. A slow
+/// disk must not extend it.
 const SAVE_LIMIT: Duration = Duration::from_millis(250);
 
 /// Runs on `RunEvent::Exit`, the one event every way of quitting reaches.
@@ -25,6 +26,13 @@ pub fn before_exit(app: &AppHandle) {
         // Missing when setup failed.
         if let Some(state) = task.try_state::<AppState>() {
             leave_servers(&state, end_share(&task)).await;
+        }
+    });
+    // Also when leaving ran out of time. A slow disk must not hold up the exit.
+    let stats = app.try_state::<AppState>().map(|s| s.stats.clone());
+    run_within(SAVE_LIMIT, async move {
+        if let Some(stats) = stats {
+            let _ = tauri::async_runtime::spawn_blocking(move || stats.close()).await;
         }
     });
     // Last, so that it includes leaving voice, and even if that ran out of time.
@@ -54,8 +62,7 @@ async fn end_share(app: &AppHandle) {
 
 /// Leave voice while `share_ended` completes, then close every client.
 ///
-/// Never takes `operations`: a join can hold it for seconds, and an update
-/// holds it across the restart.
+/// Never takes `operations`: an update holds it across the restart.
 async fn leave_servers(state: &AppState, share_ended: impl Future<Output = ()>) {
     // First, so that no attempt can add a client after they are closed below.
     let connecting = state.attempts.quit();
@@ -103,7 +110,7 @@ mod tests {
         let (first, second) = (World::join(&state).await, World::join(&state).await);
         first.join_voice(&state).await;
 
-        // A join, or an update, still owns the operations lock.
+        // An update still owns the operations lock.
         let _operation = state.operations.lock().await;
         let started = Instant::now();
         leave_servers(&state, async {}).await;
@@ -118,6 +125,33 @@ mod tests {
         let again = Instant::now();
         leave_servers(&state, async {}).await;
         assert!(again.elapsed() < FLUSH);
+    }
+
+    #[tokio::test]
+    async fn quitting_ends_a_join_that_the_server_has_not_answered() {
+        let (_dir, state) = desktop();
+        let world = World::join(&state).await;
+        world.withhold_answers();
+        let joining = crate::voice::join_with_config(
+            &state,
+            world.key.as_str().into(),
+            world.voice.to_string(),
+            ss_client_core::AudioConfig {
+                source: ss_client_core::AudioSource::Test,
+                ..Default::default()
+            },
+            None,
+        );
+        let quit = async {
+            world.voice_members(1).await;
+            let started = Instant::now();
+            leave_servers(&state, async {}).await;
+            assert!(started.elapsed() < LIMIT, "{:?}", started.elapsed());
+        };
+        let (joined, ()) = tokio::join!(joining, quit);
+        assert_eq!(joined.unwrap_err().code, "voice_cancelled");
+        assert!(state.voice.lock().await.is_none());
+        world.seat_is_freed().await;
     }
 
     /// The server has accepted an attempt that waits to be published.

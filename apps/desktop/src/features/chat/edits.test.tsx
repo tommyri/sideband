@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 
 // jsdom has no layout: show every row.
@@ -299,4 +299,208 @@ it('keeps an upload running when the edit is cancelled first', async () => {
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   await act(async () => upload.resolve('file-id'))
   expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+})
+
+describe('while a slow server saves an edit', () => {
+  let answer: { resolve: () => void; reject: (error: unknown) => void }
+  const slow = () =>
+    new Promise<void>((resolve, reject) => {
+      answer = { resolve, reject }
+    })
+  const saveSlowly = async (text: string) => {
+    save = slow
+    type(text)
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled())
+  }
+  const saved = () => act(async () => answer.resolve())
+  const start = async () => {
+    const view = render(chat())
+    await edit('message 01')
+    return view
+  }
+
+  it('keeps the edit open with text typed meanwhile, and saves that next', async () => {
+    await start()
+    const field = box()
+    await saveSlowly('first')
+    type('first and more')
+    // Neither key does anything until the server has answered.
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.keyDown(box(), { key: 'Escape' })
+    await saved()
+    expect(screen.getByText('Editing message')).toBeInTheDocument()
+    expect(box()).toBe(field)
+    expect(box()).toHaveValue('first and more')
+    expect(actions('edit')).toHaveLength(1)
+    await refresh([message('01', { content: 'first', editedAt: 7 }), message('02')])
+    expect(box()).toBe(field)
+    save = async () => {}
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+    expect(box()).toHaveValue('')
+    expect(actions('edit')).toEqual([
+      expect.objectContaining({ message: '01', content: 'first', revision: 0 }),
+      expect.objectContaining({ message: '01', content: 'first and more', revision: 7 }),
+    ])
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('closes the edit when what was typed meanwhile was taken back', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    type('first')
+    await saved()
+    expect(screen.queryByText('Editing message')).toBeNull()
+    expect(box()).toHaveValue('')
+  })
+
+  it('stays open for text that an input method has not finished', async () => {
+    const respond = vi.mocked(invokeBridge).getMockImplementation()!
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+      command === 'get_emoji'
+        ? { supported: true, current: true, emoji: [], limits: null, ceilings: null }
+        : respond(command, args),
+    )
+    await start()
+    await waitFor(() => expect(box()).toHaveClass('chat-draft'))
+    save = slow
+    const field = box()
+    field.textContent = 'first'
+    fireEvent.input(field)
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(actions('edit')).toHaveLength(1))
+    fireEvent.compositionStart(field)
+    field.textContent = 'first 東京'
+    fireEvent.input(field, { isComposing: true })
+    await saved()
+    expect(box()).toBe(field)
+    expect(field.textContent).toBe('first 東京')
+    fireEvent.compositionEnd(field)
+    await refresh([message('01', { content: 'first', editedAt: 7 }), message('02')])
+    save = async () => {}
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+    expect(actions('edit')[1]).toMatchObject({ content: 'first 東京', revision: 7 })
+  })
+
+  it('keeps a return to the original text, also when the edit is set aside', async () => {
+    await start()
+    await saveSlowly('first')
+    type('message 01')
+    await saved()
+    expect(box()).toHaveValue('message 01')
+    await refresh([message('01', { content: 'first', editedAt: 7 }), message('02')])
+    await reply('message 02')
+    await edit('first')
+    expect(box()).toHaveValue('message 01')
+  })
+
+  it('keeps the whole edit when the save fails', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await act(async () => answer.reject({ code: 'timeout', message: 'No answer.' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Your message is still here')
+    expect(box()).toHaveValue('first and more')
+    save = async () => {}
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(actions('edit')[1]).toMatchObject({ content: 'first and more', revision: 0 })
+  })
+
+  it('still saves the newer text after you delete another message', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await saved()
+    await refresh([message('01', { content: 'first', editedAt: 7 }), message('02')])
+    save = async () => {}
+    await menu('message 02', 'Delete')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete message' })).toBeNull())
+    expect(box()).toHaveValue('first and more')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+    expect(actions('edit')[1]).toMatchObject({ content: 'first and more', revision: 7 })
+  })
+
+  it('does not overwrite a change made elsewhere after the save', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await saved()
+    await refresh([message('01', { content: 'from my phone', editedAt: 9 }), message('02')])
+    save = async (revision) => {
+      if (revision !== 9) throw { code: 'server_1', message: 'message changed, reopen the edit' }
+    }
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('message changed, reopen the edit')
+    expect(box()).toHaveValue('first and more')
+    await edit('from my phone')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(box()).toHaveValue(''))
+  })
+
+  it.each([
+    ['saved', 'first and more'],
+    ['refused', 'first and more'],
+  ])('keeps the text with its message when it is %s in another channel', async (how, text) => {
+    const { rerender } = await start()
+    await saveSlowly('first')
+    type(text)
+    rerender(chat('other'))
+    await row('message 01')
+    await act(async () =>
+      how === 'saved'
+        ? answer.resolve()
+        : answer.reject({ code: 'timeout', message: 'No answer.' }),
+    )
+    expect(box()).toHaveValue('')
+    rerender(chat())
+    await row('message 02')
+    expect(screen.getByText('Editing message')).toBeInTheDocument()
+    expect(box()).toHaveValue(text)
+  })
+
+  it('does not start a reply or another edit, which would move the text', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    expect(within(await row('message 02')).getByRole('button', { name: 'Reply' })).toBeDisabled()
+    fireEvent.click(within(await row('message 02')).getByRole('button', { name: 'More actions' }))
+    const item = screen.getByRole('menuitem', { name: 'Edit' })
+    fireEvent.click(item)
+    await saved()
+    expect(box()).toHaveValue('first and more')
+    save = async () => {}
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await waitFor(() => expect(actions('edit')).toHaveLength(2))
+    expect(actions('edit')[1]).toMatchObject({ message: '01' })
+  })
+
+  it('keeps the text when the message is deleted elsewhere', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await refresh([message('01', { deleted: true, content: '' }), message('02')])
+    await act(async () => answer.reject({ code: 'server_5', message: 'unknown message' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('unknown message')
+    expect(box()).toHaveValue('first and more')
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('stays closed when you delete the message yourself', async () => {
+    await start()
+    await saveSlowly('first')
+    type('first and more')
+    await menu('message 01', 'Delete')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }))
+    await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+    type('a new message')
+    await saved()
+    expect(screen.queryByText('Editing message')).toBeNull()
+    expect(box()).toHaveValue('a new message')
+  })
 })

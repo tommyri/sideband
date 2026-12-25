@@ -17,6 +17,7 @@ mod file_dialog;
 mod gifs;
 mod input;
 mod moderation_admin;
+mod network_threads;
 mod notifications;
 mod onboarding;
 mod persistence;
@@ -28,10 +29,12 @@ mod safe_write;
 mod search;
 mod server_settings;
 mod state;
+mod stats;
 mod stream;
 #[cfg(test)]
 mod test_support;
 mod testing;
+mod topics;
 mod types;
 mod updates;
 mod upload_storage;
@@ -78,6 +81,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 pub fn run() {
     ss_net::tls::install_default_crypto_provider();
+    network_threads::install().expect("failed to start the network threads");
     let mut builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);
@@ -254,6 +258,9 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         webhooks::revoke_server_webhook,
         webhooks::preview_webhook_post,
         webhooks::test_webhook_post,
+        webhooks::post_waiting_group,
+        topics::followed_topics,
+        topics::follow_topic,
         audit::audit_page,
         admin::create_server_invite,
         admin::revoke_server_invite,
@@ -291,6 +298,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         audio::audio_level,
         audio::test_audio,
         audio::stop_audio_test,
+        stats::stats_settings,
+        stats::stats_notice,
+        stats::set_stats_recording,
+        stats::delete_stats,
         input::input_snapshot,
         input::save_shortcuts,
         input::suspend_shortcuts,
@@ -348,6 +359,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
     tauri::async_runtime::spawn(diagnostics::watch(app.handle().clone()));
+    tauri::async_runtime::spawn(stats::watch(app.handle().clone()));
     let about = PredefinedMenuItem::about(
         app,
         Some("About this test build"),

@@ -4,8 +4,12 @@
 //! `SetPresence`. [`profile`] answers `UpdateProfile`. [`dm`] answers
 //! direct messages. [`bots`] answers bot account commands. `emoji` answers
 //! the custom emoji list, removal and limits. `reactions` answers message
-//! reactions and their limits, and publishes its own events. The connection sends
+//! reactions and their limits, and publishes its own events. `topics` answers
+//! what a member follows, and `waiting` sends webhook posts that waited as a
+//! group. The connection sends
 //! the ack, then the event, and publishes the event for other sessions.
+//! Changes to voice seats and presence publish themselves instead
+//! ([`crate::events`]).
 
 pub mod bots;
 mod channels;
@@ -17,6 +21,8 @@ mod presence;
 mod profile;
 pub(crate) mod reactions;
 mod roles;
+mod topics;
+mod waiting;
 mod webhooks;
 
 pub(crate) use bots::Bots;
@@ -30,5 +36,6 @@ pub use presence::Presence;
 pub(crate) use profile::{Profiles, member};
 pub use reactions::Reactions;
 pub use roles::{CommandReply, Error, Roles};
+pub(crate) use topics::Topics;
 pub use webhooks::Webhooks;
-pub(crate) use webhooks::{PostError, Posted};
+pub(crate) use webhooks::{Accepted, PostError};

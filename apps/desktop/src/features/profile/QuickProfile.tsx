@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AtSign, Monitor, X } from 'lucide-react'
 import { isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../store/app-store'
-import { useVoiceStore } from '../voice/store'
+import { currentVoice, useVoiceStore } from '../voice/store'
 import { openSettings } from '../settings/navigation'
 import {
   getProfileDetails,
@@ -20,7 +20,7 @@ export function QuickProfile() {
   const view = useVoiceStore((s) =>
     server?.status.kind === 'connected' ? s.views[server.id] : undefined,
   )
-  const inVoice = useVoiceStore((s) => !!s.active && s.active.serverId === server?.id)
+  const inVoice = useVoiceStore((s) => !!server && currentVoice(s)?.serverId === server.id)
   const identity = view?.ownIdentity
   const own = view?.members.find((member) => member.id === view.ownUserId)
   const account = identity ?? own

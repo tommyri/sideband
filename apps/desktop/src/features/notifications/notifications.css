@@ -127,39 +127,32 @@
   outline-offset: 2px;
 }
 .notification-body fieldset > h3 {
+  margin: 0;
+  font-size: 19px;
   font-weight: 600;
+  line-height: 26px;
   overflow-wrap: anywhere;
 }
-.notification-mute {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block: var(--space-2);
-  font-weight: 600;
-  cursor: pointer;
-}
-.notification-mute input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--mint);
+.notification-settings .notification-mute {
+  padding-block: 16px 18px;
+  border-bottom: 1px solid var(--border);
 }
 .notification-channel {
-  margin-top: var(--space-4);
+  min-height: 70px;
+  border-bottom: 1px solid var(--border);
 }
 .notification-channel span {
+  font-weight: 600;
   overflow-wrap: anywhere;
-}
-.notification-channel small {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
 }
 .notification-channel select {
   min-width: 184px;
   height: var(--field-compact-height);
   padding: 0 10px;
-  background: var(--voice-canvas);
+  background: var(--panel);
   color: inherit;
+  font: inherit;
+  font-weight: 600;
   border: 1px solid var(--border);
   border-radius: 8px;
 }

@@ -79,10 +79,10 @@ pub(crate) async fn message(
     channel_id: Id,
     author_id: Id,
 ) -> Message {
-    messages::insert(
+    messages::insert_with_id(
         conn,
+        id(n),
         NewMessage {
-            id: id(n),
             channel_id,
             author_id: Some(author_id),
             webhook_id: None,

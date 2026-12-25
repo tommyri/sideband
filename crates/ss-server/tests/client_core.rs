@@ -3110,6 +3110,53 @@ async fn assert_audit_query_validation(world: &World) {
 }
 
 #[tokio::test]
+async fn a_manager_sees_a_waiting_group_and_posts_it_early() {
+    let mut world = World::new().await;
+    let (port, task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let channel = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let created = owner
+        .create_webhook_url(v1::CreateWebhook {
+            channel_id: wire(channel),
+            name: "Jellyfin".into(),
+        })
+        .await
+        .unwrap();
+    let url = reqwest::Url::parse(&created.url).unwrap();
+    for body in [
+        r#"{"content":"Low water","group":{"name":"The Last Ferry","line":"1"}}"#,
+        r#"{"content":"Fog signal","group":{"name":"The Last Ferry","line":"3"}}"#,
+    ] {
+        webhook_post(&world, url.path(), body, axum::http::StatusCode::ACCEPTED).await;
+    }
+    let rows = owner.list_webhooks(None).await.unwrap();
+    let [group] = rows[0].waiting.as_slice() else {
+        panic!("one group waits");
+    };
+    assert_eq!((group.name.as_str(), group.posts), ("The Last Ferry", 2));
+    assert!(group.posts_at > rows[0].created_at);
+    let refused = |error: Result<(), ss_client_core::Error>| match error {
+        Err(ss_client_core::Error::Http(error)) => error.status().map(|status| status.as_u16()),
+        other => panic!("{other:?}"),
+    };
+    let early = guest.post_waiting_group(created.id, group.id).await;
+    assert_eq!(refused(early), Some(403));
+    owner
+        .post_waiting_group(created.id, group.id)
+        .await
+        .unwrap();
+    let again = owner.post_waiting_group(created.id, group.id).await;
+    assert_eq!(refused(again), Some(404));
+    let rows = owner.list_webhooks(None).await.unwrap();
+    assert_eq!(rows[0].waiting.len(), 0);
+    owner.close().await;
+    guest.close().await;
+    task.abort();
+}
+
+#[tokio::test]
 async fn webhook_management_lists_metadata_and_revokes_the_created_url() {
     let mut world = World::new().await;
     let (port, task) = https(&world, false).await;
@@ -3330,6 +3377,14 @@ async fn assert_webhook_permission_loss(owner: &Client, guest: &Client) {
     }
 }
 async fn assert_webhook_post(world: &World, path: &str, expected: axum::http::StatusCode) {
+    webhook_post(world, path, r#"{"content":"build passed"}"#, expected).await;
+}
+async fn webhook_post(
+    world: &World,
+    path: &str,
+    body: &'static str,
+    expected: axum::http::StatusCode,
+) {
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
     let response = world
@@ -3340,7 +3395,7 @@ async fn assert_webhook_post(world: &World, path: &str, expected: axum::http::St
                 .method("POST")
                 .uri(path)
                 .header("content-type", "application/json")
-                .body(Body::from(r#"{"content":"build passed"}"#))
+                .body(Body::from(body))
                 .unwrap(),
         )
         .await

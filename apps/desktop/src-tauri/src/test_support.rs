@@ -19,7 +19,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::net::UdpSocket;
+use tokio::{net::UdpSocket, sync::watch};
 
 /// Profile credentials for `username` on the server at `address`. The keys
 /// depend only on the name and the address, so the same call signs in again.
@@ -48,6 +48,7 @@ pub(crate) struct World {
     pub(crate) server: Arc<ss_server::connection::Server>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
     pub(crate) silent: Arc<AtomicBool>,
+    withheld: watch::Sender<bool>,
     pub(crate) key: ServerId,
     address: ServerAddr,
     fingerprint: tls::Fingerprint,
@@ -73,7 +74,8 @@ impl World {
         let endpoint = Endpoint::bind("127.0.0.1:0".parse().unwrap(), identity).unwrap();
         let server = Arc::new(ss_server::connection::Server::open(pool).await.unwrap());
         let silent = Arc::new(AtomicBool::new(false));
-        let (port, proxy) = proxy(endpoint.local_addr().unwrap(), silent.clone()).await;
+        let (withheld, answers) = watch::channel(false);
+        let (port, proxy) = proxy(endpoint.local_addr().unwrap(), silent.clone(), answers).await;
         let tasks = vec![tokio::spawn(server.clone().run(endpoint.clone())), proxy];
         let address = ServerAddr::new("127.0.0.1", port).unwrap();
         let key = address.id().unwrap();
@@ -101,6 +103,7 @@ impl World {
             server,
             tasks,
             silent,
+            withheld,
             key,
             address,
             fingerprint,
@@ -145,6 +148,29 @@ impl World {
         .await
         .unwrap();
         assert_eq!(self.server.voice_members(), 1);
+    }
+
+    /// From now on the server receives and handles every request, but its
+    /// answers wait until [`Self::answer`].
+    pub(crate) fn withhold_answers(&self) {
+        self.withheld.send_replace(true);
+    }
+
+    /// Deliver the answers that waited, in order, and all later ones at once.
+    pub(crate) fn answer(&self) {
+        self.withheld.send_replace(false);
+    }
+
+    /// Wait until the server has `count` voice members. While answers are
+    /// withheld, this is how a test knows that a request arrived.
+    pub(crate) async fn voice_members(&self, count: usize) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while self.server.voice_members() != count {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{} voice members, not {count}", self.server.voice_members()));
     }
 
     pub(crate) fn disconnected(&self) -> bool {
@@ -209,8 +235,13 @@ impl Drop for World {
     }
 }
 
-/// Forward datagrams between the clients and `server` until `silent`.
-async fn proxy(server: SocketAddr, silent: Arc<AtomicBool>) -> (u16, tokio::task::JoinHandle<()>) {
+/// Forward datagrams between the clients and `server` until `silent`. Those
+/// from the server queue here while they are `withheld`.
+async fn proxy(
+    server: SocketAddr,
+    silent: Arc<AtomicBool>,
+    withheld: watch::Receiver<bool>,
+) -> (u16, tokio::task::JoinHandle<()>) {
     let near = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let port = near.local_addr().unwrap().port();
     let task = tokio::spawn(async move {
@@ -227,9 +258,15 @@ async fn proxy(server: SocketAddr, silent: Arc<AtomicBool>) -> (u16, tokio::task
                 far.connect(server).await.unwrap();
                 new.insert(far.clone());
                 let (near, silent) = (near.clone(), silent.clone());
+                let mut withheld = withheld.clone();
                 answers.spawn(async move {
                     let mut down = vec![0; 65_536];
-                    while let Ok(len) = far.recv(&mut down).await {
+                    // The socket buffers what arrives in the meantime.
+                    while withheld.wait_for(|withheld| !withheld).await.is_ok()
+                        && let Ok(len) = far.recv(&mut down).await
+                    {
+                        // Held back while this waited for a datagram.
+                        let _ = withheld.wait_for(|withheld| !withheld).await;
                         if !silent.load(Ordering::Relaxed) {
                             let _ = near.send_to(&down[..len], client).await;
                         }

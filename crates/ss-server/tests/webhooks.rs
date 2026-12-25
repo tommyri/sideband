@@ -5,6 +5,10 @@ mod cards;
 mod common;
 #[path = "webhooks/examples.rs"]
 mod examples;
+#[path = "webhooks/groups.rs"]
+mod groups;
+#[path = "webhooks/order.rs"]
+mod order;
 
 use std::{sync::Arc, time::Duration};
 

@@ -21,12 +21,15 @@ pub struct AppState {
     pub(crate) profile_sync: crate::profile::relay::ProfileSync,
     pub relay_selection: Mutex<()>,
     pub pins: Arc<JsonPinStore>,
-    /// Serializes changes to the live session: which clients are connected,
-    /// who owns the voice seat, and the audio devices.
+    /// Serializes changes to the live session: which clients are connected
+    /// and what a join starts from.
     ///
-    /// Leaving voice, disconnecting and the speaking indicators wait for it.
-    /// Never hold it for a connection attempt or the credential store.
+    /// Disconnecting and the speaking indicators wait for it, but leaving
+    /// voice does not. Never hold it while a server has yet to answer, for a
+    /// connection attempt or for the credential store.
     pub operations: Mutex<()>,
+    /// Joins in flight, and whose turn it is to use the audio devices.
+    pub(crate) joins: crate::voice::Joins,
     /// Serializes read-modify-write of the saved profiles and servers. It may
     /// be held while the person answers a credential store prompt, so take it
     /// before `operations`, never after.
@@ -39,6 +42,7 @@ pub struct AppState {
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
+    pub(crate) stats: Arc<crate::stats::Stats>,
 }
 
 impl AppState {
@@ -61,6 +65,7 @@ impl AppState {
             relay_selection: Mutex::new(()),
             pins: Arc::new(JsonPinStore::open(path.join("pins.json"))?),
             operations: Mutex::new(()),
+            joins: crate::voice::Joins::default(),
             profile_writes: Mutex::new(()),
             attempts: crate::connecting::Attempts::default(),
             voice: Mutex::new(None),
@@ -69,6 +74,7 @@ impl AppState {
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
             audio_settings: Arc::new(audio_settings),
             diagnostics,
+            stats: Arc::new(crate::stats::Stats::new(path.join("profile.json"))),
         })
     }
 
@@ -128,6 +134,10 @@ impl Clients {
     #[cfg(test)]
     pub fn insert(&mut self, client: Client) -> Result<Option<Arc<Client>>, ClientError> {
         self.insert_session(client, None, None)
+    }
+    #[cfg(test)]
+    pub fn set_profile(&mut self, server: &ServerId, profile: &str) {
+        self.0.get_mut(server).unwrap().profile_id = Some(profile.into());
     }
     pub fn session(&self, server: &ServerId) -> Option<&ClientSession> {
         self.0.get(server)

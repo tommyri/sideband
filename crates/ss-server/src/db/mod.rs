@@ -25,7 +25,9 @@ pub mod roles;
 pub mod search;
 pub mod sessions;
 pub mod settings;
+pub(crate) mod topics;
 pub mod users;
+pub(crate) mod waiting;
 pub mod webhooks;
 
 #[cfg(test)]
@@ -34,6 +36,7 @@ pub(crate) mod testing;
 use std::{
     ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::{PoisonError, RwLock},
     time::{Duration, Instant},
 };
 
@@ -41,6 +44,7 @@ use sqlx::{
     Connection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
+use ss_core::Timestamp;
 use tokio::sync::Mutex;
 
 pub use attachments::NewAttachment;
@@ -102,6 +106,7 @@ pub struct Pool {
     path: PathBuf,
     write: Mutex<sqlx::SqliteConnection>,
     read: SqlitePool,
+    clock: RwLock<Box<dyn Fn() -> Timestamp + Send + Sync>>,
 }
 
 impl Pool {
@@ -159,6 +164,7 @@ impl Pool {
             path,
             write: Mutex::new(write),
             read,
+            clock: RwLock::new(Box::new(Timestamp::now)),
         })
     }
 
@@ -166,6 +172,16 @@ impl Pool {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The time a message is saved at. Read it with the writer held.
+    pub(crate) fn now(&self) -> Timestamp {
+        self.clock.read().unwrap_or_else(PoisonError::into_inner)()
+    }
+
+    /// Replaces the clock that dates new messages, for tests.
+    pub fn set_clock(&self, clock: impl Fn() -> Timestamp + Send + Sync + 'static) {
+        *self.clock.write().unwrap_or_else(PoisonError::into_inner) = Box::new(clock);
     }
 
     /// The single writer. Hold it only around the repository calls it serves.

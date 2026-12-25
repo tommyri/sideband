@@ -177,6 +177,17 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[("handlers/messages.rs", perms(&["VIEW_CHANNEL"]))]),
     ),
     (
+        "SetTopicFollowed",
+        Command::Handled(&[(
+            "handlers/topics.rs",
+            perms_and(&["VIEW_CHANNEL"], &["is_bot("]),
+        )]),
+    ),
+    (
+        "ListFollowedTopics",
+        Command::Handled(&[("handlers/topics.rs", perms(&["VIEW_CHANNEL"]))]),
+    ),
+    (
         "CreateDm",
         Command::Handled(&[(
             "handlers/dm.rs",
@@ -750,11 +761,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/profile-sync/status",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
         ),
     ),
@@ -763,11 +770,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/profile-sync/copy",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
         ),
     ),
@@ -777,7 +780,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "/api/v1/profile-sync/copy",
         scoped(
             &[
-                "authenticate_bearer(",
+                "caller(",
                 "authorize(",
                 "settings::offers_profile_sync(",
                 "header::IF_MATCH",
@@ -790,12 +793,44 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "put",
         "/api/v1/profile-sync/copy",
         scoped(
-            &[
-                "authenticate_bearer(",
-                "authorize(",
-                "settings::offers_profile_sync(",
-            ],
+            &["caller(", "authorize(", "settings::offers_profile_sync("],
             "active profile-device session owns this relay row",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "get",
+        "/api/v1/profile-sync/stats",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "get",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "put",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "delete",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize(", "header::IF_MATCH"],
+            "active profile-device session owns this exact stats part",
         ),
     ),
     (
@@ -893,7 +928,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "post",
         "/api/v1/gifs/search",
         scoped(
-            &["authorize(", "authenticate_bearer("],
+            &["authorize(", "caller("],
             "registered human members can search the enabled GIF catalog",
         ),
     ),
@@ -902,7 +937,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/gifs/{variant}/{id}",
         scoped(
-            &["authorize(", "authenticate_bearer(", "valid_id("],
+            &["authorize(", "caller(", "valid_id("],
             "registered human members can fetch catalog items by provider ID",
         ),
     ),
@@ -1034,6 +1069,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "post",
         "/api/v1/webhooks/{webhook_id}/test",
         scoped(&["caller(", "webhooks.test("], WEBHOOK_MANAGER),
+    ),
+    (
+        "http/webhooks.rs",
+        "post",
+        "/api/v1/webhooks/{webhook_id}/groups/{group_id}/post",
+        scoped(&["caller(", ".post_now("], WEBHOOK_MANAGER),
     ),
     (
         "http/bots.rs",
@@ -1182,6 +1223,12 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &["MemberTimeoutChanged", "can_time_out("],
     ),
     ("http/audit.rs", "entry_json", &["can_time_out("]),
+    // Every member route's `caller(` is this one check.
+    (
+        "http/member.rs",
+        "caller",
+        &["bearer(", "authenticate_bearer("],
+    ),
     // The preview must only list channels visible to the requesting manager.
     (
         "perms.rs",
@@ -1212,7 +1259,15 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         "reply_visible",
         &["snapshot::delivers(", "admit_voice("],
     ),
-    ("connection.rs", "deliver", &["snapshot::delivers("]),
+    // Bus events, and the people sent along with a voice room, pass the
+    // filter and the gate: the registry's, or that of a bot's stream.
+    (
+        "connection.rs",
+        "admitted",
+        &["snapshot::delivers(", "admit_voice(", "seen.admit("],
+    ),
+    ("connection.rs", "on_message", &["= admitted("]),
+    ("connection.rs", "show_people", &["= admitted("]),
     // The peer cannot select a different connection for its loss counters.
     (
         "connection.rs",
@@ -1239,11 +1294,7 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &[".holds(", "Permissions::VIEW_CHANNEL"],
     ),
     // A bot's event stream passes the same filter and the voice-state gate.
-    (
-        "connection/bots.rs",
-        "forward",
-        &["snapshot::delivers(", "admit_voice("],
-    ),
+    ("connection/bots.rs", "forward", &["super::admitted("]),
     // A bot is capped by the scopes of the token it signed in with.
     ("connection/bots.rs", "bot_caller", &["bot_token("]),
     // A stream never opens on a revoked token: refused if this process
@@ -1463,6 +1514,36 @@ fn visibility_follows_every_outbound_path() {
     );
 }
 
+/// The route policies look for `caller(`, so no route file may have a sign-in
+/// check of its own behind that name. The bot API's `caller` takes bot tokens
+/// only. The emoji routes take both; theirs hands member sessions to the
+/// shared one.
+#[test]
+fn member_routes_share_one_sign_in_check() {
+    let sources = Sources::load();
+    let http = || {
+        sources
+            .stripped
+            .iter()
+            .filter(|(file, _)| file.starts_with("http/"))
+    };
+    let checking: Vec<_> = http()
+        .filter(|(_, source)| source.text.contains("authenticate_bearer("))
+        .map(|(file, _)| file.as_str())
+        .collect();
+    assert_eq!(checking, ["http/member.rs"]);
+    let named: Vec<_> = http()
+        .filter(|(_, source)| source.text.contains("fn caller("))
+        .map(|(file, _)| file.as_str())
+        .collect();
+    assert_eq!(named, ["http/bots.rs", "http/emoji.rs", "http/member.rs"]);
+    assert!(
+        sources
+            .reachable("http/emoji.rs", "caller")
+            .contains("member::caller(")
+    );
+}
+
 #[test]
 fn no_file_hides_commands_behind_an_alias() {
     let sources = Sources::load();
@@ -1496,7 +1577,7 @@ fn the_scanner_follows_or_patterns() {
 fn webhook_settings_routes_check_the_manager() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/handlers/webhooks.rs");
     let file = SourceFile::new(&fs::read_to_string(path).expect("handler source"));
-    for method in ["preview", "preview_picture", "test"] {
+    for method in ["preview", "preview_picture", "test", "post_now"] {
         let policy = perms_and(&["MANAGE_SERVER"], &["managed_webhook("]);
         let failures = policy_failures(method, policy, &file.reachable(method));
         assert_eq!(failures, Vec::<String>::new());

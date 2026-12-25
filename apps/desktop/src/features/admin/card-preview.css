@@ -211,7 +211,8 @@ dialog.card-preview:not([open]) {
   opacity: 0.5;
 }
 /* Most members read chat in a larger window than this one. */
-.card-preview-shown .app-card {
+.card-preview-shown .app-card,
+.card-preview-shown .message-content > .topic-strip {
   max-width: 100%;
 }
 .card-preview-shown .chat-message header {

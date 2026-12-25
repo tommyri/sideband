@@ -210,10 +210,10 @@ async fn a_member_in_thousands_of_group_dms_still_logs_in() {
     let busiest = groups[0];
     {
         let mut conn = world.pool.write().await;
-        messages::insert(
+        messages::insert_with_id(
             &mut conn,
+            world.activity.next(),
             NewMessage {
-                id: world.activity.next(),
                 channel_id: busiest,
                 author_id: Some(crowd[1]),
                 webhook_id: None,
@@ -293,10 +293,10 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
     {
         let mut conn = world.pool.write().await;
         for author in [bea, ada, cyd] {
-            messages::insert(
+            messages::insert_with_id(
                 &mut conn,
+                world.activity.next(),
                 NewMessage {
-                    id: world.activity.next(),
                     channel_id: group,
                     author_id: Some(author),
                     webhook_id: None,

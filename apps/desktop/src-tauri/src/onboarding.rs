@@ -506,14 +506,24 @@ pub async fn remove_server(
     server_id: String,
     local_only: Option<bool>,
 ) -> Result<(), ApiError> {
+    remove(&state, server_id, local_only.unwrap_or(false)).await
+}
+
+/// Remove a server here, for every local profile. `local` keeps the profiles'
+/// memberships, so other devices still list it.
+pub(crate) async fn remove(
+    state: &AppState,
+    server_id: String,
+    local: bool,
+) -> Result<(), ApiError> {
     let key = super::commands::parse_server_id(&server_id)?;
     // A connection on its way must not bring the server back.
     state.attempts.cancel(&key);
     {
-        // The credential store can ask the person something below. Never hold
-        // the live session for that.
+        // Another change can hold the saved profiles during a credential store
+        // prompt. Leave voice without waiting for that.
         let _operation = state.operations.lock().await;
-        crate::voice::stop(&state, Some(&server_id)).await?;
+        crate::voice::stop(state, Some(&server_id)).await;
     }
     let _write = state.profile_writes.lock().await;
     let saved = crate::profile::catalog::server_list(
@@ -526,10 +536,9 @@ pub async fn remove_server(
     .ok_or_else(|| ApiError::new("invalid_server", "Unknown server."))?;
     let id = ServerId::new(&saved.host, saved.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    crate::profile::server_password::clear(&state, id.clone(), None).await?;
     let removed = {
         let _operation = state.operations.lock().await;
-        crate::voice::stop(&state, Some(&server_id)).await?;
+        crate::voice::stop(state, Some(&server_id)).await;
         state.clients().remove(&id)
     };
     let tokens = state.storage.saved_sessions(&id);
@@ -552,30 +561,41 @@ pub async fn remove_server(
         ));
     }
     while pending.join_next().await.is_some() {}
-    let local = local_only.unwrap_or(false);
     if !local {
         for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
             crate::profile::catalog::forget(&path, &id)?;
         }
-        state.profile_sync.nudge();
     }
-    state.emoji.forget(&id).await;
-    // Keep the certificate pin: removing a server must not erase protection
-    // against an unexpected certificate when it is added again.
-    let result = state
-        .storage
-        .write(move |storage| storage.forget_server(&server_id, local))
-        .await
-        .inspect(|()| state.directory_changed())
-        .map_err(super::commands::api_error);
+    let result = forget_saved(state, &id, local).await;
+    // Sync the removal and delete the saved passwords in the background. A
+    // locked credential store must not hold up the removal.
+    state.profile_sync.nudge();
     // Attempts that began during the removal read what is gone now.
     state.attempts.cancel(&key);
     result
 }
 
+/// Forget what this computer saved for a server: its entry, sessions, emoji
+/// and passwords. Call under `AppState::profile_writes`, once no local profile
+/// needs the server here. `server_password::clear_forgotten` then deletes the
+/// passwords from the credential store.
+async fn forget_saved(state: &AppState, id: &ServerId, local: bool) -> Result<(), ApiError> {
+    state.emoji.forget(id).await;
+    // Keep the certificate pin: removing a server must not erase protection
+    // against an unexpected certificate when it is added again.
+    let key = id.as_str().to_owned();
+    state
+        .storage
+        .write(move |storage| storage.forget_server(&key, local))
+        .await
+        .inspect(|()| state.directory_changed())
+        .map_err(super::commands::api_error)
+}
+
 /// Another device removed this profile membership. Forget the saved entry and
 /// end its profile sessions unless this computer still uses the server: an
-/// open connection, another local profile or a saved session keeps it.
+/// open connection, another local profile or a saved session keeps it, along
+/// with every password saved for it.
 pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Result<(), ApiError> {
     let _write = state.profile_writes.lock().await;
     let still_used = state.client(id).is_some()
@@ -606,13 +626,7 @@ pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Re
         ));
     }
     while pending.join_next().await.is_some() {}
-    state.emoji.forget(id).await;
-    state
-        .storage
-        .write(move |storage| storage.remove(&saved.id))
-        .await
-        .inspect(|()| state.directory_changed())
-        .map_err(super::commands::api_error)
+    forget_saved(state, id, false).await
 }
 
 /// How long removing a server waits for the server to confirm the logout.
