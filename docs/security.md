@@ -454,7 +454,7 @@ channels) closed every other session. Each has a test in
 | Presence activity | ≤ 128 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
-| Group DMs started | ≤ 100 live per account, counted even after the creator leaves |
+| Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves |
 | Group DMs joined | ≤ 200 live per account; leaving frees a slot. Creating or adding fails with `FORBIDDEN` for anyone at the cap |
 | DMs in `Welcome` | the 100 most recently active, halved further if the frame would pass 1 MiB; `ListDms` pages ≤ 100 load the rest |
 | Voice user limit | 0–99 |

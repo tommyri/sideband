@@ -8,6 +8,8 @@
 //! what a member follows, and `waiting` sends webhook posts that waited as a
 //! group. The connection sends
 //! the ack, then the event, and publishes the event for other sessions.
+//! Changes to voice seats and presence publish themselves instead
+//! ([`crate::events`]).
 
 pub mod bots;
 mod channels;

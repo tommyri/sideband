@@ -458,6 +458,7 @@ Two to nine other users always create a new group DM.
 ### `LeaveDm`
 
 Leave a group DM. The caller is removed from the conversation.
+The last member to leave deletes it with its messages and files.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|

@@ -119,6 +119,21 @@ pub async fn delete_for_message(conn: &mut SqliteConnection, message: Id) -> Res
     Ok(())
 }
 
+/// Removes every reaction on the messages in `channel`.
+pub(super) async fn delete_for_channel(
+    conn: &mut SqliteConnection,
+    channel: Id,
+) -> Result<(), Error> {
+    db(sqlx::query(
+        "DELETE FROM message_reactions
+         WHERE message_id IN (SELECT id FROM messages WHERE channel_id = ?)",
+    )
+    .bind(channel)
+    .execute(&mut *conn)
+    .await)?;
+    Ok(())
+}
+
 /// Whether `user` reacted to `message` with `emoji`.
 pub async fn has(
     conn: &mut SqliteConnection,

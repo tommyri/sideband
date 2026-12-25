@@ -20,6 +20,7 @@ export interface Snapshot {
   labels: string[]
   running: boolean
   capturing: boolean
+  // Also true while macOS withholds keys from a running listener.
   suspended: boolean
   captureSupported: boolean
   mouse: boolean

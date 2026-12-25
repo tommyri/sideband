@@ -292,7 +292,6 @@ async fn history_pages_stop_at_cursors() {
         .await;
         sent.push((content, id_from_bytes(&ack_message(&envelope)).unwrap()));
     }
-    sent.sort_by_key(|(_, id)| *id);
     let page = history(&world, &token, &general, None, Some(2)).await;
     assert_eq!(page.status, StatusCode::OK);
     assert_eq!(

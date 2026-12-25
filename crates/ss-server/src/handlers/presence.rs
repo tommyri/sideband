@@ -6,7 +6,7 @@ use ss_core::Id;
 use ss_proto::v1::{self, ack};
 
 use super::{CommandReply, Error};
-use crate::registry::ConnectionRegistry;
+use crate::{events::Cause, registry::ConnectionRegistry};
 
 /// Activity text cap, in Unicode scalar values.
 const MAX_ACTIVITY: usize = 128;
@@ -25,15 +25,21 @@ impl Presence {
     pub fn dispatch(
         &self,
         user: Id,
+        cause: Cause,
         msg: &v1::client_envelope::Msg,
     ) -> Option<Result<CommandReply, Error>> {
         let v1::client_envelope::Msg::SetPresence(command) = msg else {
             return None;
         };
-        Some(self.set(user, command))
+        Some(self.set(user, cause, command))
     }
 
-    fn set(&self, user: Id, command: &v1::SetPresence) -> Result<CommandReply, Error> {
+    fn set(
+        &self,
+        user: Id,
+        cause: Cause,
+        command: &v1::SetPresence,
+    ) -> Result<CommandReply, Error> {
         let status = match v1::PresenceStatus::try_from(command.status) {
             Ok(v1::PresenceStatus::Online | v1::PresenceStatus::Idle | v1::PresenceStatus::Dnd) => {
                 command.status
@@ -47,13 +53,12 @@ impl Presence {
         if command.activity.chars().count() > MAX_ACTIVITY {
             return Err(Error::Invalid("activity must be at most 128 characters"));
         }
-        let event = self
-            .registry
-            .set_status(user, status, command.activity.clone())
+        self.registry
+            .set_status(cause, user, status, command.activity.clone())
             .map_err(Error::Invalid)?;
         Ok(CommandReply {
             ack: ack::Result::Empty(v1::Empty {}),
-            events: event.into_iter().collect(),
+            events: Vec::new(),
         })
     }
 }

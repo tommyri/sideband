@@ -330,7 +330,6 @@ impl Webhooks {
         let mut stored = messages::insert_rows(
             &mut tx,
             NewMessage {
-                id: Id::generate(),
                 channel_id: webhook.channel_id,
                 author_id: None,
                 webhook_id: Some(webhook.id),
@@ -340,10 +339,11 @@ impl Webhooks {
                 mentions: Vec::new(),
                 mentions_everyone: false,
             },
-            None,
-            None,
-            None,
-            &card,
+            self.perms.pool().now(),
+            messages::Extras {
+                card: &card,
+                ..messages::Extras::default()
+            },
         )
         .await?;
         if let Some(group) = group {
