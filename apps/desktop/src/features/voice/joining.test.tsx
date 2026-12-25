@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ActiveVoiceView } from '../../lib/generated/ActiveVoiceView'
+import type { ApiError } from '../../lib/generated/ApiError'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { revisions } from '../../lib/view-revisions'
 import { useAppStore } from '../../store/app-store'
@@ -18,6 +19,7 @@ import {
   showVoiceError,
   useVoiceStore,
   voiceMoved,
+  voiceReason,
 } from './store'
 import { VoiceDock } from './VoiceDock'
 
@@ -364,7 +366,7 @@ describe('switching, moving and choosing again', () => {
   it('keeps the current room when the server refuses the switch at once', async () => {
     page(back)
     await start('back')
-    await act(async () => answers[0]!.fail({ code: 'server_2', message: 'no' }))
+    await act(async () => answers[0]!.fail({ code: 'server_2', message: 'missing connect' }))
     expect(bar()).toHaveTextContent('Green Room')
     expect(button('Leave voice')).toBeEnabled()
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -429,6 +431,28 @@ describe('the last choice', () => {
     expect(bar()).toHaveTextContent('Couldn’t join · Night Shift didn’t answer in time')
   })
 
+  it('keeps a join that was pressed while the start of a move was on its way', async () => {
+    useVoiceStore.setState({ active: seat('green') })
+    page(back)
+    const old = { ...target('green'), error: null }
+    await start('back')
+    act(() => voiceMoved({ ...old, ended: false }))
+    expect(state().joining).toMatchObject({ channelId: 'back', moved: false })
+    // The join ended the move, which is no reason to stop waiting for the join.
+    act(() => voiceMoved({ ...old, ended: true, error: { code: 'voice_cancelled' } as ApiError }))
+    expect(bar()).toHaveTextContent('BackstageJoining voice…')
+    await act(async () => answers[0]!.fail(late))
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t join Backstage.')
+  })
+
+  it('follows a move that comes after the join has arrived', async () => {
+    page(back)
+    await start('back')
+    act(() => useVoiceStore.setState({ active: seat('back') }))
+    act(() => voiceMoved({ ...target('green'), ended: false, error: null }))
+    expect(state().joining).toMatchObject({ channelId: 'green', moved: true })
+  })
+
   it('does not ask twice for the same room', async () => {
     page()
     await start('green')
@@ -476,6 +500,19 @@ describe('other voice messages', () => {
     vi.mocked(voiceControl).mockResolvedValue()
     await press('Mute')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['missing mute members', 'You don’t have permission. Your roles or channel permissions'],
+    ['voice channel is full', 'The room is full.'],
+    ['user cannot be messaged', 'User cannot be messaged.'],
+    ['you are timed out on this server', 'You are timed out on this server.'],
+    ['', 'Please try again.'],
+  ])('gives the server’s own reason for a refusal: %s', (message, reason) => {
+    expect(voiceReason({ code: 'server_2', message })).toContain(reason)
+    expect(voiceReason({ code: 'server_2', message }).includes('permission')).toBe(
+      message.startsWith('missing'),
+    )
   })
 
   it('shows the latest error first, then the notice', async () => {

@@ -2,4 +2,4 @@
 import type { DeviceRoutePayload } from "./DeviceRoutePayload";
 import type { MicrophoneModePayload } from "./MicrophoneModePayload";
 
-export type VoiceDevicePayload = { "kind": "permissionDenied" } | { "kind": "silentInput", permission_denied: boolean, } | { "kind": "lowQualityInput", sample_rate: number, } | { "kind": "appleVoiceProcessing", microphone_mode: MicrophoneModePayload, } | { "kind": "mutedSpeech", active: boolean, } | { "kind": "unavailable", message: string, } | { "kind": "routes", capture: DeviceRoutePayload, playback: DeviceRoutePayload, };
+export type VoiceDevicePayload = { "kind": "permissionDenied" } | { "kind": "silentInput", permission_denied: boolean, } | { "kind": "lowQualityInput", sample_rate: number, } | { "kind": "inputHeard", low_quality: boolean, } | { "kind": "appleVoiceProcessing", microphone_mode: MicrophoneModePayload, } | { "kind": "mutedSpeech", active: boolean, } | { "kind": "unavailable", message: string, } | { "kind": "routes", capture: DeviceRoutePayload, playback: DeviceRoutePayload, };

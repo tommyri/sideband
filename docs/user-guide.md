@@ -376,7 +376,9 @@ while a join waits. The last room you choose is the one you join. If a join
 fails, the voice bar says why and offers **Try again**.
 
 Other voice messages have their own line in the voice bar, below the message
-box. An error stays until you close it or use voice again.
+box. An error stays until you close it or use voice again. A note about a
+microphone or speaker closes by itself when the device works again. A long
+message scrolls inside its line.
 
 When you join, you’ll see the people in the room. A mint outline shows
 who’s speaking. Open **Room chat** to pick up your draft. You can switch

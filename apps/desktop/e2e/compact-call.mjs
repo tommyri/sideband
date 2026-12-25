@@ -46,6 +46,13 @@ import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { checkVoiceMessages, voiceSizes } from './voice-messages.mjs'
+import {
+  checkFullComposer,
+  checkVoiceAtStartup,
+  checkVoicePages,
+  pageSizes,
+  topBars,
+} from './voice-pages.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
@@ -2428,6 +2435,25 @@ for (const { name, ...size } of voiceSizes)
     const url = 'http://127.0.0.1:' + server.httpServer.address().port
     await checkVoiceMessages(page, url, connectRoom, openGeneral)
   })
+
+for (const { name, ...size } of pageSizes)
+  for (const topBar of topBars) {
+    const open = async (t) => {
+      const page = await browser.newPage(size)
+      t.after(() => page.close())
+      page.setDefaultTimeout(6000)
+      return [page, 'http://127.0.0.1:' + server.httpServer.address().port, connectRoom]
+    }
+    const at = `at ${name} with ${topBar}`
+    test(`voice messages keep every page and control free ${at}`, async (t) =>
+      checkVoicePages(...(await open(t)), openGeneral, topBar))
+    test(`voice messages keep the startup page free ${at}`, async (t) =>
+      checkVoiceAtStartup(...(await open(t)), topBar))
+    // Rejoin is offered outside voice, and this one starts in voice.
+    if (topBar !== 'Rejoin')
+      test(`a full message box fits above the longest voice message ${at}`, async (t) =>
+        checkFullComposer(...(await open(t)), openGeneral, topBar))
+  }
 
 test('leave the call while keeping the two-line reply ready to send', async (t) => {
   const { page, dock, input, target, send, leave } = await startReply(t)

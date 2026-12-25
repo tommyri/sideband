@@ -1,4 +1,12 @@
-import { Component, createRef, type PointerEvent, type ReactNode } from 'react'
+import {
+  Component,
+  createRef,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { Ellipsis, Headphones, Info, Mic, MicOff, MonitorUp, TriangleAlert, X } from 'lucide-react'
 import { useAppStore } from '../../store/app-store'
 import {
@@ -162,6 +170,34 @@ export function JoiningBar({ joining }: { joining: Joining }) {
   )
 }
 
+/**
+ * Text that scrolls inside the bar when it is too long, so that the buttons
+ * and the message box always stay in the window. The keyboard reaches it only
+ * then, and hears `label`.
+ */
+function VoiceText({ label, children }: { label: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [long, setLong] = useState(false)
+  useLayoutEffect(() => {
+    const element = box.current!
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    if (!('ResizeObserver' in window)) return
+    const resize = new ResizeObserver(measure)
+    resize.observe(element)
+    return () => resize.disconnect()
+  }, [label])
+  return (
+    <div
+      ref={box}
+      className="voice-text"
+      {...(long && { role: 'group', 'aria-label': label, tabIndex: 0 })}
+    >
+      {children}
+    </div>
+  )
+}
+
 const ended = 'No\u00a0longer\u00a0in\u00a0voice'
 
 /** The same bar after a join that failed, with what to do next. */
@@ -176,12 +212,16 @@ export function FailedBar({ failed }: { failed: FailedJoin }) {
   return (
     <section className="voice-failed" aria-label="Voice controls">
       <TriangleAlert size={24} aria-hidden="true" />
-      <div className="voice-room" aria-hidden="true">
-        <strong title={name}>{name}</strong>
-        <span>
-          {moved ? 'Couldn’t move you here' : 'Couldn’t join'} · {reason.replace(/\.$/, '')}
-          {left && ` · ${ended}`}
-        </span>
+      <div className="voice-room">
+        <strong title={name} aria-hidden="true">
+          {name}
+        </strong>
+        <VoiceText label={failureSentence(failed)}>
+          <span aria-hidden="true">
+            {moved ? 'Couldn’t move you here' : 'Couldn’t join'} · {reason.replace(/\.$/, '')}
+            {left && ` · ${ended}`}
+          </span>
+        </VoiceText>
       </div>
       <span className="sr-only" role="alert">
         {failureSentence(failed)}
@@ -218,9 +258,11 @@ export function VoiceMessage({ text, error }: { text: string; error: boolean }) 
       <Icon size={24} aria-hidden="true" />
       {/* The key makes a new error heard, even in the place of another one.
           VoiceDock says a notice, in a live region that is always there. */}
-      <p key={text} role={error ? 'alert' : undefined} aria-hidden={!error || undefined}>
-        {text}
-      </p>
+      <VoiceText label={text}>
+        <p key={text} role={error ? 'alert' : undefined} aria-hidden={!error || undefined}>
+          {text}
+        </p>
+      </VoiceText>
       <DismissButton />
     </div>
   )

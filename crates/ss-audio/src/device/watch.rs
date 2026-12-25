@@ -116,6 +116,15 @@ pub enum DeviceEvent {
         /// The rate the stream actually opened at.
         sample_rate: u32,
     },
+    /// The open capture stream delivers sound. Sent once per stream. It ends
+    /// [`Self::SilentInput`], and [`Self::LowQualityInput`] about an earlier
+    /// stream unless `low_quality` is set.
+    InputHeard {
+        /// The capture device.
+        id: DeviceId,
+        /// This stream is on a hands-free path itself.
+        low_quality: bool,
+    },
 }
 
 impl DeviceEvent {
