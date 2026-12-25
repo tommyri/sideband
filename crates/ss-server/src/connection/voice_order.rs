@@ -10,6 +10,8 @@
 #[path = "../../tests/common/mod.rs"]
 mod common;
 
+mod access;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -246,7 +248,8 @@ struct Person {
 struct Picture {
     /// Connection to room and server mute.
     seats: BTreeMap<Bytes, (Bytes, bool)>,
-    tracks: BTreeSet<u32>,
+    /// Track to its connection and room.
+    tracks: BTreeMap<u32, (Bytes, Bytes)>,
 }
 
 impl Picture {
@@ -260,25 +263,39 @@ impl Picture {
                     (state.conn_id.clone(), (room, state.server_mute))
                 })
                 .collect(),
-            tracks: snapshot.tracks.iter().map(|track| track.track_id).collect(),
+            tracks: snapshot
+                .tracks
+                .iter()
+                .map(|track| {
+                    let place = (track.conn_id.clone(), track.channel_id.clone());
+                    (track.track_id, place)
+                })
+                .collect(),
         }
     }
 
     fn apply(&mut self, event: &Event) {
         match event {
             Event::VoiceStateUpdated(state) => {
-                let _ = match state.channel_id.clone() {
-                    Some(room) => self
-                        .seats
-                        .insert(state.conn_id.clone(), (room, state.server_mute)),
-                    None => self.seats.remove(&state.conn_id),
-                };
+                if let Some(room) = state.channel_id.clone() {
+                    self.seats
+                        .insert(state.conn_id.clone(), (room, state.server_mute));
+                } else {
+                    self.seats.remove(&state.conn_id);
+                    self.tracks.retain(|_, (conn, _)| *conn != state.conn_id);
+                }
             }
             Event::TrackAdded(track) => {
-                self.tracks.insert(track.track_id);
+                let place = (track.conn_id.clone(), track.channel_id.clone());
+                self.tracks.insert(track.track_id, place);
             }
             Event::TrackRemoved(track) => {
                 self.tracks.remove(&track.track_id);
+            }
+            Event::ChannelDeleted(deleted) => {
+                let gone = &deleted.channel.as_ref().unwrap().id;
+                self.seats.retain(|_, (room, _)| room != gone);
+                self.tracks.retain(|_, (_, room)| room != gone);
             }
             _ => {}
         }
@@ -320,6 +337,18 @@ impl Person {
     async fn command(&mut self, msg: Msg) -> Result<Option<v1::ack::Result>, v1::Error> {
         let request = self.send(msg).await;
         self.reply(request).await
+    }
+
+    /// Reads up to and including the first event that is `what`.
+    async fn until(&mut self, what: impl Fn(&Event) -> bool) {
+        loop {
+            let event = self.frame().await.msg.unwrap();
+            let found = what(&event);
+            self.seen.push(event);
+            if found {
+                return;
+            }
+        }
     }
 
     async fn read_to(&mut self, mark: &str) {
@@ -376,7 +405,9 @@ impl Person {
             match event {
                 Event::VoiceStateUpdated(state) => {
                     voice.retain(|held| held.conn_id != state.conn_id);
-                    if state.channel_id.is_some() {
+                    if state.channel_id.is_none() {
+                        tracks.retain(|held| held.conn_id != state.conn_id);
+                    } else {
                         voice.push(v1::VoiceState {
                             user_id: state.user_id,
                             conn_id: state.conn_id,
@@ -389,8 +420,15 @@ impl Person {
                 }
                 Event::TrackAdded(track) => tracks.push(v1::Track {
                     track_id: track.track_id,
+                    conn_id: track.conn_id,
+                    channel_id: track.channel_id,
                     ..Default::default()
                 }),
+                Event::ChannelDeleted(deleted) => {
+                    let gone = deleted.channel.unwrap().id;
+                    voice.retain(|held| held.channel_id.as_ref() != Some(&gone));
+                    tracks.retain(|held| held.channel_id != gone);
+                }
                 Event::TrackRemoved(track) => {
                     tracks.retain(|held| held.track_id != track.track_id);
                 }

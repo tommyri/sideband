@@ -523,8 +523,9 @@ impl Rooms {
         (states, tracks)
     }
 
-    /// The seats and tracks in `channel`, for a connection about to enter.
-    fn present(&self, channel: Id) -> Vec<Event> {
+    /// The seats and tracks in `channel`, for a connection about to enter or
+    /// to be shown the room.
+    pub(crate) fn present(&self, channel: Id) -> Vec<Event> {
         let Some(members) = self.members(channel) else {
             return Vec::new();
         };

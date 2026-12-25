@@ -259,6 +259,13 @@ impl Voice {
         rooms.change()
     }
 
+    /// Who is in `room` and what they publish, and the last change that
+    /// covers, as for [`Self::fill`]. The caller checks who may see it.
+    pub(crate) fn present(&self, room: Id) -> (Vec<v1::server_envelope::Msg>, u64) {
+        let rooms = self.rooms.read();
+        (rooms.present(room), rooms.change())
+    }
+
     async fn join(&self, cause: Cause, user: Id, command: &v1::JoinVoice) -> Result<(), Error> {
         // Bots do not join voice in v1; their permissions never hold the
         // voice bits either (`perms::BOT_DENIED`).

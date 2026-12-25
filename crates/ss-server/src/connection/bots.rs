@@ -14,13 +14,10 @@
 //! kicked or banned, when its account can no longer sign in, when it falls
 //! behind the bus, or after [`STREAM_LIFETIME`].
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use ss_core::Id;
-use ss_proto::{
-    v1::{self, client_envelope::Msg, server_envelope},
-    validate::id_from_bytes,
-};
+use ss_proto::v1::{self, client_envelope::Msg, server_envelope};
 use tokio::{
     sync::{broadcast, mpsc},
     time::{Instant, timeout},
@@ -34,6 +31,7 @@ use crate::{
     Error, auth,
     events::ServerEvent,
     handlers::bots::{StreamRefused, StreamSlot, revoked_frame},
+    registry::VoiceSeen,
     snapshot,
 };
 
@@ -181,11 +179,7 @@ impl Server {
         #[cfg(test)]
         self.snapshot_gate.pass().await;
         let voice_change = self.voice.fill(&mut snapshot, user);
-        let mut seen: HashSet<Id> = snapshot
-            .voice_states
-            .iter()
-            .filter_map(|state| id_from_bytes(&state.conn_id).ok())
-            .collect();
+        let seen = VoiceSeen::of(&snapshot);
         // Ended while the snapshot was read: the last frame instead of it.
         let last = slot.end.borrow().clone();
         if let Some(last) = last {
@@ -195,6 +189,7 @@ impl Server {
         bot.resume_token.clear();
         let welcome = welcome_envelope(0, &bot, context.conn_id, &identity, None, snapshot);
         let mut view = View::from_welcome(&welcome, voice_change);
+        view.seen = Some(seen);
         send(&outbound, welcome).await?;
         let ends = Instant::now() + STREAM_LIFETIME;
         let mut recheck = tokio::time::interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY);
@@ -227,7 +222,7 @@ impl Server {
                 }
                 event = subscription.recv() => match event {
                     Ok(event) => {
-                        self.forward(&context, &mut view, &mut seen, &filter, &outbound, &event).await?;
+                        self.forward(&context, &mut view, &filter, &outbound, &event).await?;
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         return ended(&outbound, notice("event stream fell behind; reconnect")).await;
@@ -266,7 +261,6 @@ impl Server {
         &self,
         context: &AuthedContext,
         view: &mut View,
-        seen: &mut HashSet<Id>,
         filter: &StreamFilter,
         outbound: &mpsc::Sender<v1::ServerEnvelope>,
         event: &ServerEvent,
@@ -288,13 +282,14 @@ impl Server {
         if let Some(channel) = snapshot::event_channel(msg) {
             announce_channel(self, context, view, outbound, msg, channel).await?;
         }
-        if !snapshot::delivers(&self.perms, context.user_id, msg)
-            || !admit_voice(seen, msg)
-            || !filter.passes(msg)
-        {
+        let change = event.voice.as_ref().map(|news| news.change);
+        if view.shown_with_room(context.conn_id, change, msg) || !filter.passes(msg) {
             return Ok(());
         }
-        send(outbound, event_frame(super::for_viewer(self, context, msg))).await
+        match super::admitted(self, context, view, msg) {
+            Some(frame) => send(outbound, frame).await,
+            None => Ok(()),
+        }
     }
 }
 
@@ -315,23 +310,6 @@ impl StreamFilter {
                 .is_some_and(|message| message.content.starts_with(prefix.as_str())),
             _ => true,
         }
-    }
-}
-
-/// The registry's voice-state gate for a stream: a channel-less
-/// `VoiceStateUpdated` (a leave) only for a connection it was told joined.
-fn admit_voice(seen: &mut HashSet<Id>, msg: &server_envelope::Msg) -> bool {
-    let server_envelope::Msg::VoiceStateUpdated(state) = msg else {
-        return true;
-    };
-    let Ok(conn) = id_from_bytes(&state.conn_id) else {
-        return false;
-    };
-    if state.channel_id.is_some() {
-        seen.insert(conn);
-        true
-    } else {
-        seen.remove(&conn)
     }
 }
 
