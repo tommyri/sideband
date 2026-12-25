@@ -6,10 +6,12 @@ mod graph;
 mod host;
 mod membership;
 mod playback;
+mod speech;
 mod worker;
 
 pub use cue::Cue;
 pub use membership::Membership;
+pub use speech::{Heard, Speech, SpeechTotals};
 pub use worker::released;
 
 use std::{
@@ -824,6 +826,16 @@ impl VoiceSession {
             users.insert(user);
         }
         users.into_iter().collect()
+    }
+
+    /// How long this member and everyone they heard have talked since this
+    /// session started. Unlike [`Self::speaking_users`], a silent open
+    /// microphone or a held talk key does not count.
+    pub fn speech(&self) -> SpeechTotals {
+        self.worker
+            .as_ref()
+            .map(|worker| worker.shared.stats.read().graph.speech.clone())
+            .unwrap_or_default()
     }
 
     /// Stop capture and playback without telling the server; see

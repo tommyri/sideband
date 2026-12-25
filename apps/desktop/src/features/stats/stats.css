@@ -1,0 +1,123 @@
+/* One message at a time. The ones about voice and lost settings come first. */
+.update-return ~ .stats-notice {
+  display: none;
+}
+
+.stats-privacy {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.stats-privacy > h3 {
+  margin-bottom: 8px;
+  scroll-margin-top: 24px;
+}
+.stats-privacy > h3:focus {
+  outline: none;
+}
+.stats-privacy p {
+  margin-top: 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.stats-privacy p[role='alert'],
+.stats-delete-dialog p[role='alert'] {
+  color: var(--alert);
+}
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 36px;
+}
+.stats-row + .stats-row {
+  margin-top: 8px;
+}
+.stats-row > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stats-row > label,
+.stats-delete strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.stats-row > label {
+  cursor: pointer;
+}
+.stats-row .button {
+  min-width: 96px;
+}
+.stats-delete {
+  margin-top: 28px;
+}
+.stats-delete p {
+  margin-top: 2px;
+}
+.stats-privacy .button[aria-disabled='true'],
+.stats-delete-dialog [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.stats-delete-dialog {
+  width: min(484px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: auto;
+  padding: 22px 26px 26px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.stats-delete-dialog::backdrop {
+  background: rgb(6 10 15 / 58%);
+}
+.stats-delete-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.stats-delete-dialog h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+}
+.stats-delete-dialog > header > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--secondary);
+}
+.stats-delete-dialog > p {
+  margin-top: 20px;
+  color: var(--secondary);
+  font-size: 16px;
+  line-height: 24px;
+}
+.stats-delete-dialog > p.stats-delete-detail {
+  font-size: 13px;
+  line-height: 20px;
+}
+.stats-delete-dialog > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 28px;
+}
+.stats-delete-dialog > div .primary {
+  min-width: 158px;
+}
+.stats-delete-dialog > div .secondary {
+  min-width: 92px;
+}

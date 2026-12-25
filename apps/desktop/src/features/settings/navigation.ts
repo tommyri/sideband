@@ -21,6 +21,8 @@ type Route = {
   profileId?: string
   focusProfileName?: boolean
   backupFromChat?: boolean
+  /** Privacy opens at Your stats. */
+  focusStats?: boolean
   audioFocus?: AudioSettingsFocus
   /** Opens notifications at the settings for the current server. */
   atServer?: boolean

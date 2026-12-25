@@ -667,6 +667,8 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
 | GET / PUT / DELETE | `/api/v1/profile-sync/copy` | Read, conditionally replace or delete the signed-in member’s encrypted profile copy. Deletion requires an exact reviewed ETag in `If-Match`. |
+| GET | `/api/v1/profile-sync/stats` | Names and ETags of the member’s encrypted [stats parts](../protocol/profile-identity.md#stats) |
+| GET / PUT / DELETE | `/api/v1/profile-sync/stats/{part}` | Read, conditionally replace or delete one part. 413 when the member’s 8 MiB are used. |
 | GET | `/api/v1/server/icon` | Public raster logo when the operator enables it and a valid icon exists. Otherwise 404 |
 | POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB. Returns iconId for a later profile or Welcome PUT |
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |

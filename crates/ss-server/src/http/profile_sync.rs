@@ -18,6 +18,8 @@ use sqlx::{Connection, SqliteConnection};
 use ss_core::Id;
 use std::sync::Arc;
 
+mod stats;
+
 const MAX_COPY: usize = 512 * 1024;
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ pub fn router(auth: Arc<Auth>, pool: Arc<Pool>) -> Router {
         .route("/api/v1/profile-sync/copy", delete(delete_copy))
         .layer(DefaultBodyLimit::max(MAX_COPY))
         .with_state(relay.clone())
+        .merge(stats::router(relay.clone()))
         .merge(super::pairing::router(relay))
 }
 
@@ -116,8 +119,12 @@ async fn status(State(relay): State<Relay>, headers: HeaderMap) -> Result<Respon
         .into_response())
 }
 
+fn tag(digest: &[u8]) -> String {
+    format!("\"{}\"", URL_SAFE_NO_PAD.encode(digest))
+}
+
 fn etag(bytes: &[u8]) -> String {
-    format!("\"{}\"", URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
+    tag(&Sha256::digest(bytes))
 }
 
 async fn stored(conn: &mut SqliteConnection, user: Id) -> Result<Option<Vec<u8>>, HttpError> {
@@ -154,6 +161,7 @@ async fn read(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response
 
 // Never accept a user id or wildcard. The authenticated account owns the
 // row and If-Match must still identify the copy reviewed on this device.
+// The stats kept next to the copy go with it.
 async fn delete_copy(
     State(relay): State<Relay>,
     headers: HeaderMap,

@@ -798,6 +798,42 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         ),
     ),
     (
+        "http/profile_sync/stats.rs",
+        "get",
+        "/api/v1/profile-sync/stats",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "get",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "put",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize("],
+            "active profile-device session owns these stats parts",
+        ),
+    ),
+    (
+        "http/profile_sync/stats.rs",
+        "delete",
+        "/api/v1/profile-sync/stats/{part}",
+        scoped(
+            &["authenticated(", "authorize(", "header::IF_MATCH"],
+            "active profile-device session owns this exact stats part",
+        ),
+    ),
+    (
         "http/server_settings/welcome.rs",
         "get",
         "/api/v1/server/welcome",

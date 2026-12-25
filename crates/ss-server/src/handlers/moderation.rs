@@ -600,7 +600,7 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
     // Sessions reference profile devices, so they go before the membership.
     let sessions = db::sessions::delete_for_user(&mut tx, user.id).await?;
     for statement in [
-        // Cascades to profile_devices and profile_sync_copies.
+        // Cascades to profile_devices, profile_sync_copies and profile_stats_parts.
         "DELETE FROM profile_memberships WHERE user_id = ?",
         "DELETE FROM user_roles WHERE user_id = ?",
         "DELETE FROM channel_admins WHERE user_id = ?",

@@ -11,7 +11,8 @@ const LEAVE_LIMIT: Duration = Duration::from_millis(1200);
 /// Time for the QUIC endpoints to send their close packets. The process exit
 /// would otherwise drop them, and the server would hold the seat for a resume.
 const FLUSH: Duration = Duration::from_millis(100);
-/// Extra time for the diagnostics history, which a slow disk must not extend.
+/// Extra time for the stats, and again for the diagnostics history. A slow
+/// disk must not extend it.
 const SAVE_LIMIT: Duration = Duration::from_millis(250);
 
 /// Runs on `RunEvent::Exit`, the one event every way of quitting reaches.
@@ -25,6 +26,13 @@ pub fn before_exit(app: &AppHandle) {
         // Missing when setup failed.
         if let Some(state) = task.try_state::<AppState>() {
             leave_servers(&state, end_share(&task)).await;
+        }
+    });
+    // Also when leaving ran out of time. A slow disk must not hold up the exit.
+    let stats = app.try_state::<AppState>().map(|s| s.stats.clone());
+    run_within(SAVE_LIMIT, async move {
+        if let Some(stats) = stats {
+            let _ = tauri::async_runtime::spawn_blocking(move || stats.close()).await;
         }
     });
     // Last, so that it includes leaving voice, and even if that ran out of time.

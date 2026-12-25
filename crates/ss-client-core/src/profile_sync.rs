@@ -6,6 +6,9 @@ use ring::{aead, hmac, signature::KeyPair};
 use ss_net::pins::ServerId;
 use std::time::Duration;
 
+mod stats;
+pub use stats::{ListedPart, STATS_FULL};
+
 const MAX_COPY: usize = 512 * 1024;
 const FORMAT: u8 = 1;
 const PURPOSE: &[u8] = b"Sideband/v1/encrypted-profile-copy\0";
@@ -15,6 +18,7 @@ pub struct RelayKey {
     server: ServerId,
     membership: String,
     key: aead::LessSafeKey,
+    stats: stats::StatsKey,
 }
 
 impl RelayKey {
@@ -27,6 +31,7 @@ impl RelayKey {
         let key = aead::UnboundKey::new(&aead::CHACHA20_POLY1305, mac.sign().as_ref())
             .map_err(|_| Error::Protocol("could not derive the profile encryption key"))?;
         Ok(Self {
+            stats: stats::StatsKey::new(root, &server)?,
             server,
             membership: URL_SAFE_NO_PAD.encode(membership.public_key().as_ref()),
             key: aead::LessSafeKey::new(key),
@@ -170,6 +175,15 @@ impl RelayAccess {
         })
     }
     fn request(&self, key: &RelayKey, method: Method) -> Result<reqwest::RequestBuilder, Error> {
+        self.request_at(key, method, "api/v1/profile-sync/copy")
+    }
+
+    fn request_at(
+        &self,
+        key: &RelayKey,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, Error> {
         if self.server != key.server {
             return Err(Error::Protocol("profile key belongs to a different relay"));
         }
@@ -180,8 +194,8 @@ impl RelayAccess {
                 method,
                 self.session
                     .base
-                    .join("api/v1/profile-sync/copy")
-                    .expect("static relay URL"),
+                    .join(path)
+                    .map_err(|_| Error::Protocol("invalid relay address"))?,
             )
             .bearer_auth(&self.session.token)
             .header("x-sideband-membership", &key.membership)
@@ -197,13 +211,7 @@ impl RelayAccess {
         if response.status() != StatusCode::OK {
             return Err(relay_error(response.status()));
         }
-        let etag = response
-            .headers()
-            .get(header::ETAG)
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| v.len() == 45 && v.starts_with('"') && v.ends_with('"'))
-            .ok_or(Error::Protocol("invalid relay copy revision"))?
-            .to_owned();
+        let etag = revision(&response)?;
         let ciphertext = read_bounded(response, MAX_COPY).await?;
         Ok(Some(RelayCopy { etag, ciphertext }))
     }
@@ -248,6 +256,16 @@ impl RelayAccess {
             Err(relay_error(response.status()))
         }
     }
+}
+
+fn revision(response: &reqwest::Response) -> Result<String, Error> {
+    response
+        .headers()
+        .get(header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .filter(|v| v.len() == 45 && v.starts_with('"') && v.ends_with('"'))
+        .map(str::to_owned)
+        .ok_or(Error::Protocol("invalid relay copy revision"))
 }
 
 /// The relay no longer offers sync to members.

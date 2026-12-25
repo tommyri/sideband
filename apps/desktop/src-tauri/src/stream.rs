@@ -15,6 +15,7 @@ use sources::SourceView;
 use ss_client_core::{
     authority::can_publish,
     media::{ScreenShareError, ScreenShareHandle},
+    stats::Shared,
     v1,
 };
 use ss_core::Id;
@@ -66,6 +67,8 @@ pub struct ShareView {
     encoder: ss_video::EncoderStats,
 }
 struct Active {
+    /// Unlike [`ShareView::id`], the same through pauses and new sources.
+    session: Id,
     stop: watch::Sender<bool>,
     status: Arc<Mutex<ShareView>>,
     privacy: tokio::sync::mpsc::Sender<privacy::Command>,
@@ -104,6 +107,16 @@ impl Picker {
     }
 }
 
+/// See [`Sharing::recorded`].
+pub(crate) struct RecordedShare {
+    pub(crate) session: String,
+    pub(crate) server: String,
+    pub(crate) room: String,
+    pub(crate) live: bool,
+    pub(crate) source: Shared,
+    pub(crate) viewers: u32,
+}
+
 #[derive(Default)]
 pub struct Sharing {
     sources: Mutex<Picker>,
@@ -133,6 +146,25 @@ impl Sharing {
         lock(&self.active)
             .as_ref()
             .is_some_and(|active| lock(&active.status).state != "stopped")
+    }
+
+    /// The share as the member's own stats see it. Never its title.
+    pub(crate) fn recorded(&self) -> Option<RecordedShare> {
+        let active = lock(&self.active);
+        let active = active.as_ref()?;
+        let status = lock(&active.status);
+        (!matches!(status.state.as_str(), "starting" | "stopped")).then(|| RecordedShare {
+            session: active.session.to_string(),
+            server: status.server.clone(),
+            room: status.channel.clone(),
+            live: status.state == "sharing",
+            source: match status.kind {
+                Some(ss_video::SourceKind::Display) => Shared::Screen,
+                Some(ss_video::SourceKind::Window) => Shared::Window,
+                Some(ss_video::SourceKind::Portal) | None => Shared::Unknown,
+            },
+            viewers: status.viewers,
+        })
     }
 
     pub(crate) fn shortcut_target(&self) -> Option<String> {
@@ -545,6 +577,7 @@ pub async fn start_screen_share(
             status: status.clone(),
         };
         *active = Some(Active {
+            session: Id::generate(),
             stop,
             status: status.clone(),
             privacy,
@@ -659,6 +692,7 @@ mod tests {
         assert!(!sharing.broadcasting());
         let status = Arc::new(Mutex::new(ShareView::default()));
         *lock(&sharing.active) = Some(Active {
+            session: Id::generate(),
             stop: watch::channel(false).0,
             status: status.clone(),
             privacy: tokio::sync::mpsc::channel(1).0,
@@ -668,8 +702,16 @@ mod tests {
             lock(&status).state = state.into();
             assert!(sharing.broadcasting(), "{state}");
         }
+        // Pausing gives the preview a new ID. For stats it is one share.
+        lock(&status).state = "sharing".into();
+        let before = sharing.recorded().unwrap();
+        lock(&status).paused(None);
+        let paused = sharing.recorded().unwrap();
+        assert_eq!(before.session, paused.session);
+        assert!(before.live && !paused.live);
         lock(&status).state = "stopped".into();
         assert!(!sharing.broadcasting());
+        assert!(sharing.recorded().is_none());
     }
 
     #[test]
@@ -691,6 +733,7 @@ mod tests {
             ..Default::default()
         };
         *lock(&sharing.active) = Some(Active {
+            session: Id::generate(),
             stop,
             status: Arc::new(Mutex::new(status)),
             privacy: tokio::sync::mpsc::channel(1).0,

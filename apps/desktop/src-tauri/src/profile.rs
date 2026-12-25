@@ -77,6 +77,50 @@ struct Record {
     // A removal cancelled earlier backups; cleared by saving a new one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     backup_after_removal: bool,
+    // Stats from before this Unix millisecond are deleted on every computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stats_cleared: Option<i64>,
+}
+
+/// The later of two marks. A computer with its clock set ahead must not keep
+/// deleting everyone's new stats, so one from the future is dropped.
+fn latest_clear(a: Option<i64>, b: Option<i64>) -> Option<i64> {
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+    let limit = chrono::Utc::now().timestamp_millis().saturating_add(DAY);
+    a.max(b)
+        .filter(|&at| at <= limit)
+        .or_else(|| a.min(b).filter(|&at| at <= limit))
+}
+
+/// What the stats need to know about their profile.
+pub(crate) struct StatsOwner {
+    pub(crate) key_id: String,
+    /// Names this installation of the profile in its parts.
+    pub(crate) computer: String,
+    /// The member deleted every record from before this.
+    pub(crate) cleared: Option<i64>,
+    /// The profile has sync servers.
+    pub(crate) synced: bool,
+}
+
+pub(crate) fn stats_owner(path: &Path) -> Result<Option<StatsOwner>, ApiError> {
+    let Some(record) = record(path)? else {
+        return Ok(None);
+    };
+    Ok(Some(StatsOwner {
+        synced: relay::chosen(path, &record.profile.key_id)?.is_some(),
+        cleared: latest_clear(record.stats_cleared, None),
+        computer: selection::actor(&record.profile.key_id),
+        key_id: record.profile.key_id,
+    }))
+}
+
+/// Note that the member deleted their stats at `now`. The caller holds
+/// `profile_writes`.
+pub(crate) fn clear_stats(path: &Path, now: i64) -> Result<(), ApiError> {
+    let mut record = record(path)?.ok_or_else(catalog::missing)?;
+    record.stats_cleared = record.stats_cleared.max(Some(now));
+    catalog::persist(path, &record)
 }
 
 // Local-only association for a reinstalled profile. It never leaves in a
@@ -222,6 +266,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
             roster: std::collections::BTreeMap::new(),
             relays: None,
             devices: std::collections::BTreeMap::new(),
+            stats_cleared: None,
         },
         backup::Grants::new(),
         None,
@@ -280,6 +325,7 @@ fn install(
         devices: portable.devices,
         removing: std::collections::BTreeMap::new(),
         backup_after_removal: false,
+        stats_cleared: portable.stats_cleared,
     };
     let json = serde_json::to_vec(&descriptor).map_err(storage_error)?;
     let file = safe_write::prepare(path, &json).map_err(storage_error)?;
