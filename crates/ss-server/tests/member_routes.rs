@@ -109,6 +109,7 @@ const ROUTES: &[(&str, &str, Input)] = &[
     ("POST", "/api/v1/webhooks/{id}/preview", Nothing),
     ("POST", "/api/v1/webhooks/{id}/preview/pictures/0", Nothing),
     ("POST", "/api/v1/webhooks/{id}/test", Nothing),
+    ("POST", "/api/v1/webhooks/{id}/groups/{id}/post", Nothing),
 ];
 
 struct World {

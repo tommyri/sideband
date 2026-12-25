@@ -1,4 +1,5 @@
-//! Authenticated webhook metadata only; never tokens, hashes, or executable URLs.
+//! Authenticated webhook metadata and the groups that wait to be posted; never
+//! tokens, hashes, or executable URLs.
 use super::{
     audit::AuditState,
     member::{HttpError, caller},
@@ -60,8 +61,23 @@ async fn page(
     let rows = db::webhooks::page(&mut conn, before, limit)
         .await
         .map_err(|_| HttpError::Internal)?;
+    let mut waiting = db::waiting::by_webhook(&mut conn)
+        .await
+        .map_err(|_| HttpError::Internal)?;
     let b64 = |id: Id| base64::engine::general_purpose::STANDARD.encode(id.as_bytes());
+    let groups = |groups: Vec<db::waiting::Waiting>| -> Vec<Value> {
+        groups
+            .into_iter()
+            .map(|group| {
+                json!({
+                    "id": b64(group.id), "name": group.name, "posts": group.posts,
+                    "postsAt": group.post_at.to_string(),
+                })
+            })
+            .collect()
+    };
     Ok(Json(rows.into_iter().map(|row| json!({
+        "waiting": groups(waiting.remove(&row.id).unwrap_or_default()),
         "id": b64(row.id), "channelId": b64(row.channel_id), "name": row.name,
         "createdBy": b64(row.created_by), "createdAt": row.created_at.as_millis().to_string(),
         "revokedAt": row.revoked_at.map(|t| t.as_millis().to_string()),

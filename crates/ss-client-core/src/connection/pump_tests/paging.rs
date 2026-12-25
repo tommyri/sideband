@@ -220,6 +220,7 @@ fn live_changes(s: &Session, client: &Client, channels: &[Id], other: Id, gone: 
             mentions: vec![user.clone()],
             ..Default::default()
         }),
+        followed: false,
     }));
     s.push(Event::MemberRolesUpdated(v1::MemberRolesUpdated {
         user_id: wire(other),

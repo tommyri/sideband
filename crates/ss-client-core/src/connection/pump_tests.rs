@@ -462,6 +462,7 @@ async fn reconnect_resumes_audio_before_a_slow_resync_and_drains_events() {
                     ..Default::default()
                 }),
                 nonce: None,
+                followed: false,
             })),
         });
     }
@@ -888,6 +889,7 @@ fn catch_up_asks_for_the_displayed_channel_then_the_least_failed() {
             Event::MessageCreated(v1::MessageCreated {
                 message: Some(message),
                 nonce: None,
+                followed: false,
             }),
         ] {
             store.apply(event).unwrap();

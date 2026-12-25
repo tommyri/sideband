@@ -368,7 +368,9 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | `CreateDm` that would open a new conversation | account | burst 10, then 1 per 6 s; reopening an existing 1:1 DM is free | `RATE_LIMITED` + retry |
 | `Typing` | account and channel | 1 per 5 s | `RATE_LIMITED` + retry |
 | `AddReaction` and `RemoveReaction`, together (bot `PUT` and `DELETE` included) | account | burst 20, then 5 per s, on top of the command budget; a repeat or a removal of a missing reaction counts too | `RATE_LIMITED` + retry; `429` + `Retry-After` |
-| Webhook posts, tests from the settings included | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After` |
+| Webhook posts, tests from the settings included | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After`; a group that is ready waits its turn |
+| Webhook posts that join a group | webhook | burst 500, then 5 per s | `429` + `Retry-After` |
+| Groups that wait or are on their way out | webhook | 20 waiting; one more sends the quietest early; never more than 50 stored | `429` + `Retry-After` |
 | Pictures in a webhook preview | account | burst 30, then 1 per 2 s | `429` + `Retry-After` |
 | Bot requests: QUIC commands and HTTPS calls together | bot account | burst 50, then 5 per s, on top of the account's command budget and each command's quota | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | GIF searches | account | burst 6, then 2 per s | `429` + `Retry-After` |
@@ -444,6 +446,8 @@ channels) closed every other session. Each has a test in
 | Bot member page | 1–1000 members (`GET /api/v1/members`) |
 | Message body | 1–4000 after trimming; webhook bodies and posts with a card ≤ 2000 |
 | Card in a bot or webhook post | ≤ 50 parts, 2,000 characters, 5 buttons, 4 pictures, 4 parts in a row; label 1–40 with the name rules; addresses `https://` only, ≤ 2048 |
+| `id`, `topic` and `group` in a post | IDs 1–100 characters; names 1–80 on one line; line shortened to 100; `count` ≤ 40; `wait` 1–30 minutes; 1,000 posts in a group; unknown fields refused |
+| Topics a member follows | ≤ 500 |
 | Mentions per message | ≤ 50 distinct `<@ULID>` |
 | Attachments per message | ≤ 10, each listed once, uploaded by the sender, unused |
 | `SendMessage.nonce` | ≤ 128 |
@@ -765,6 +769,12 @@ cards.
 - The app shows a card's text as written, without Markdown or links. A button
   always shows the site it opens, however long, and the full address on hover
   and keyboard focus.
+- What a member follows is private. The server never tells the sender, a
+  manager or another member, in an answer, an event or the audit log. Losing a
+  channel hides its topics and stops their alerts.
+- Anyone with the webhook's address can add to a group that is waiting in it,
+  as they can post there. **Post now** needs `MANAGE_SERVER` and is in the audit
+  log.
 - Posts from bots and webhooks have a square icon and an **APP** tag, so one
   using a member's name still looks different.
 

@@ -1,8 +1,8 @@
 # Data model
 
 SQLite, WAL mode, `sqlx` with embedded migrations in
-`crates/ss-server/migrations/` (0001 to 0008; the listing below is the schema
-after all of them). All ids are ULIDs stored as 16-byte BLOBs
+`crates/ss-server/migrations/` (the listing below is the schema after
+0008, with later changes marked by their number). All ids are ULIDs stored as 16-byte BLOBs
 (`ss_core::Id`). Timestamps are `INTEGER` Unix milliseconds. Soft deletes only
 where history matters (messages).
 
@@ -37,7 +37,14 @@ messages         (id PK, channel_id FK, author_id FK users NULL, webhook_id FK N
                   mentions_everyone INTEGER DEFAULT 0 /*0002: @everyone in content*/,
                   webhook_name NULL /*0003: name shown for a webhook post*/,
                   card TEXT NULL /*0026: json list of the checked card's parts*/,
-                  is_test INTEGER DEFAULT 0 /*0027: sent by a manager to try a webhook*/)
+                  is_test INTEGER DEFAULT 0 /*0027: sent by a manager to try a webhook*/,
+                  topic_id FK topics NULL /*0028*/,
+                  post_group TEXT NULL /*0028: json count, label and lines*/)
+topics           (id PK, channel_id FK, sender_id /*webhook or bot*/, key TEXT, name,
+                  UNIQUE(channel_id, sender_id, key))  -- 0028
+topic_followers  (user_id FK, topic_id FK, PRIMARY KEY(user_id, topic_id))  -- 0028, private
+message_followers(message_id FK, user_id FK, PRIMARY KEY(message_id, user_id))
+                  -- 0028: who followed the topic when it was posted; counts as a mention
 message_mentions (message_id FK, user_id FK, PRIMARY KEY(message_id,user_id))
 message_nonces   (user_id FK, nonce TEXT, message_id FK, created_at,
                   PRIMARY KEY(user_id, nonce))  -- 0005: SendMessage replay dedupe
@@ -58,6 +65,12 @@ audit_log        (id PK, actor_id FK NULL, action TEXT, target_kind TEXT,
                   target_id BLOB NULL, details TEXT /*json*/, created_at)
 webhooks         (id PK, channel_id FK, name, token_hash UNIQUE, created_by FK,
                   created_at, revoked_at NULL)
+webhook_post_ids (webhook_id FK, post_id TEXT, created_at,
+                  PRIMARY KEY(webhook_id, post_id))  -- 0028: kept 30 days
+waiting_groups   (id PK, webhook_id FK, key TEXT, name, post TEXT /*json: the newest post*/,
+                  posts INTEGER, first_at, post_at, closed INTEGER)  -- 0028
+waiting_lines    (group_id FK, place INTEGER, line TEXT,
+                  PRIMARY KEY(group_id, place))  -- 0028
 bot_tokens       (id PK, bot_id FK users, token_hash UNIQUE /*SHA-256 hex*/,
                   scopes INTEGER /*u64 bitflags*/, created_by FK users NULL
                   /*NULL: operator CLI*/, created_at, revoked_at NULL)

@@ -427,6 +427,12 @@ fn message_json(message: &v1::Message) -> Value {
     if !message.card.is_empty() {
         value.insert("card".into(), json!(message.card));
     }
+    if let Some(topic) = &message.topic {
+        value.insert("topic".into(), json!(topic));
+    }
+    if let Some(group) = &message.group {
+        value.insert("group".into(), json!(group));
+    }
     if let Some(reply) = &message.reply_to {
         value.insert("replyTo".into(), json!(b64(reply)));
     }
