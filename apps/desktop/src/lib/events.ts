@@ -6,6 +6,7 @@ import { messageLink } from '../features/chat/rich-model'
 import { receiveChatEvent } from '../features/chat/api'
 import { receiveNotice } from './notices'
 import { observe, record } from '../features/testing/report'
+import { refreshShortcuts } from '../features/settings/shortcuts/store'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AppEvent } from './bindings'
 import { serversChanged, useAppStore } from '../store/app-store'
@@ -121,6 +122,9 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               ].includes(payload.event.kind)
             )
               scheduleVoiceRefresh(payload.serverId)
+          }),
+          listen('ss://shortcuts', () => {
+            void refreshShortcuts().catch(() => {})
           }),
           listen<string>('ss://test-shortcut', ({ payload }) =>
             record('configured-shortcut', { action: payload }),

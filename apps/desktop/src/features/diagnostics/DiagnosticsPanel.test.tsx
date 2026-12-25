@@ -137,3 +137,24 @@ it('keeps the preview available after a save failure', async () => {
   await screen.findByText(/Could not create the reports folder/)
   expect(screen.getByLabelText('Diagnostics export preview')).toBeVisible()
 })
+
+it('follows a pause of the global shortcuts and never calls it listening', async () => {
+  vi.useFakeTimers()
+  const answer = vi.mocked(invokeBridge).getMockImplementation()!
+  let suspended = false
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+    command === 'input_snapshot'
+      ? { running: true, suspended, backend: 'macOS CGEventTap' }
+      : answer(command, args),
+  )
+  render(<DiagnosticsPanel />)
+  const tick = () => act(() => vi.advanceTimersByTimeAsync(1000))
+  await tick()
+  click('Voice')
+  for (suspended of [false, true, false]) {
+    await tick()
+    const status = suspended ? 'Suspended' : 'Listening'
+    expect(screen.getByText(status + ' · macOS CGEventTap')).toBeVisible()
+    expect(screen.queryAllByText(/Global input listening/)).toHaveLength(suspended ? 0 : 1)
+  }
+})

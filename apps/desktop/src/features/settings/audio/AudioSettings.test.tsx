@@ -591,6 +591,16 @@ describe('audio preferences', () => {
     await screen.findByText('Listening · Hold V to speak')
     expect(useAudioStore.getState().preferences.releaseMs).toBe(280)
   })
+  it('shows push-to-talk as paused while macOS withholds keys, and listening afterwards', async () => {
+    render(<AudioSettings close={() => {}} />)
+    await screen.findByText('Listening · Hold Space to speak')
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
+    expect(screen.getByText('Mic off · Shortcuts paused')).toBeVisible()
+    expect(screen.getByText('Listening resumes after you leave the password field.')).toBeVisible()
+    expect(screen.queryByText(/^Listening ·/)).toBeNull()
+    act(() => useShortcuts.setState({ snapshot }))
+    expect(screen.getByText('Listening · Hold Space to speak')).toBeVisible()
+  })
   it('ignores a capture result that arrives after cancellation', async () => {
     let finish!: (capture: unknown) => void
     render(<AudioSettings close={() => {}} />)
