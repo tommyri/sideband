@@ -10,6 +10,7 @@ mod worker;
 
 pub use cue::Cue;
 pub use membership::Membership;
+pub use worker::released;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -378,6 +379,7 @@ impl VoiceSession {
             opening,
             client.media.clone(),
             client.events.clone(),
+            host::system(),
         )
         .await
         .map_err(Error::Voice)?;
@@ -427,18 +429,27 @@ impl VoiceSession {
     /// The previous session is used up either way, so a failed follow leaves
     /// voice, also when the member was moved again meanwhile: no audio is left
     /// for the seat in any room. Leaving covers this connection only. A seat
-    /// that another device took over stays. Dropping the future leaves too.
-    pub async fn follow(self: Arc<Self>, client: &Client, channel: Id) -> Result<Self, Error> {
-        if !self.commands.same_channel(&client.commands) {
-            return Err(Error::Protocol("follow needs the call's own client"));
+    /// that another device took over stays. Dropping the future leaves too, also
+    /// one that was never polled.
+    pub fn follow(
+        self: Arc<Self>,
+        client: &Client,
+        channel: Id,
+    ) -> impl Future<Output = Result<Self, Error>> + Send {
+        let own = self.commands.same_channel(&client.commands);
+        // Not inside the future, which can be dropped before its first poll.
+        let seat = Seat(own.then_some(client));
+        async move {
+            if !own {
+                return Err(Error::Protocol("follow needs the call's own client"));
+            }
+            let session = self.rebind(client, channel).await;
+            if session.is_err() {
+                release_seat(client).await;
+            }
+            seat.keep();
+            session
         }
-        let seat = Seat(Some(client));
-        let session = self.rebind(client, channel).await;
-        if session.is_err() {
-            release_seat(client).await;
-        }
-        seat.keep();
-        session
     }
 
     /// The steps of [`Self::follow`], which releases the seat if one fails.

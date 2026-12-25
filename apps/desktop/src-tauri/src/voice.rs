@@ -101,19 +101,25 @@ fn disconnected() -> ApiError {
 ///
 /// Needs no lock but `voice`. Call it before removing or replacing a client.
 pub async fn stop(state: &AppState, only_server: Option<&str>) {
-    // First, so that a join that is about to finish sees it, or has published
-    // the session that is taken below.
+    // Before the first wait: a room chosen after this stays. A join that is
+    // about to finish sees it, or has published the session that is taken below.
     state.joins.cancel(only_server);
     // The next join opens the devices after this has closed them. When a join
     // has the turn, that one is ending; do not wait for it.
     let _turn = state.joins.try_turn();
-    end_session(state, only_server).await;
+    let voice = state.voice.lock().await;
+    // Voice can have started to follow a move meanwhile, under this lock.
+    state.joins.cancel_unasked(only_server);
+    end_session(state, voice, only_server).await;
 }
 
 /// The part of [`stop`] that a join uses to leave the room before it.
-async fn end_session(state: &AppState, only_server: Option<&str>) {
+async fn end_session(
+    state: &AppState,
+    mut voice: MutexGuard<'_, Option<ActiveVoice>>,
+    only_server: Option<&str>,
+) {
     let active = {
-        let mut voice = state.voice.lock().await;
         if voice
             .as_ref()
             .is_some_and(|v| only_server.is_some_and(|s| s != v.server.as_str()))
@@ -132,6 +138,7 @@ async fn end_session(state: &AppState, only_server: Option<&str>) {
         if let Some(client) = state.client(&active.server) {
             client.defer_voice_leave();
         }
+        drop(voice);
         active
     };
     state.diagnostics.record(crate::diagnostics::VOICE_LEFT);
@@ -291,8 +298,8 @@ async fn join(
     } else {
         state.joins.begin(&server, channel)
     };
-    // The join before this one has let go of the devices, or never had them.
-    // Holding the turn keeps a new check from opening them.
+    // The session or join before this one has let go of the devices. Holding
+    // the turn keeps a new check from opening them.
     let _turn = join.run(state.joins.turn()).await?;
     join.run(state.audio_test.cancel_and_wait()).await?;
     let mut config = config()?;
@@ -319,7 +326,7 @@ async fn join(
         {
             return Ok(());
         }
-        end_session(state, None).await;
+        end_session(state, state.voice.lock().await, None).await;
         client
     };
     let session = join
@@ -395,7 +402,8 @@ pub async fn leave_voice(state: State<'_, AppState>) -> Result<(), ApiError> {
 /// network command in flight cannot delay it. Muting and deafening close the
 /// gate before the server is told and count as done when the server cannot
 /// be reached (the core corrects the server after reconnecting). Unmuting
-/// waits for the server and fails if it cannot be told.
+/// waits for the server and fails if it cannot be told, unless the session
+/// ended meanwhile: the server refuses a request that a leave has overtaken.
 pub async fn set_self_state(
     state: &AppState,
     deafen: bool,
@@ -420,14 +428,18 @@ pub async fn set_self_state(
     };
     // Await without holding the voice lock, so PTT is never delayed.
     let result = pending.await;
-    if let Some(active) = state.voice.lock().await.as_mut()
-        && Weak::ptr_eq(&session, &Arc::downgrade(&active.session))
-    {
+    let mut voice = state.voice.lock().await;
+    let current = voice
+        .as_mut()
+        .filter(|active| Weak::ptr_eq(&session, &Arc::downgrade(&active.session)));
+    let ended = current.is_none();
+    if let Some(active) = current {
         active.sync_self_state();
     }
+    drop(voice);
     match result {
         Ok(()) => Ok(()),
-        Err(_) if closing => Ok(()),
+        Err(_) if closing || ended => Ok(()),
         Err(error) => Err(api_error(error)),
     }
 }
