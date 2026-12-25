@@ -73,10 +73,14 @@ afterEach(() => {
 })
 
 const memory = () => new Map<string, unknown>()
-const app = (kept: Map<string, unknown>, report: (status: Status) => void = () => {}) => (
+const app = (
+  kept: Map<string, unknown>,
+  report: (status: Status) => void = () => {},
+  connected = true,
+) => (
   <AdminSection value={report}>
     <AdminMemory value={kept}>
-      <WebhookManager server="server" view={view} connected close={() => {}} />
+      <WebhookManager server="server" view={view} connected={connected} close={() => {}} />
     </AdminMemory>
   </AdminSection>
 )
@@ -216,7 +220,7 @@ it('says so when a test wasn’t sent, and when nobody knows', async () => {
   expect(calls('test_webhook_post')).toHaveLength(2)
 })
 
-it('keeps the post and the doubt when the connection takes the window’s content', async () => {
+it('keeps the post and the doubt when its section is left', async () => {
   test = () => new Promise(() => {})
   const kept = memory()
   const first = await open(kept)
@@ -230,16 +234,95 @@ it('keeps the post and the doubt when the connection takes the window’s conten
   expect(calls('test_webhook_post')).toHaveLength(1)
 })
 
+it('keeps the post open and read-only offline, and checks it again before a test', async () => {
+  const kept = memory()
+  const report = vi.fn()
+  const { rerender } = await open(kept, report)
+  type('{"content": "Mine"}')
+  await waitFor(() => expect(send()).toBeEnabled())
+  rerender(app(kept, report, false))
+  expect(field()).toHaveValue('{"content": "Mine"}')
+  expect(field()).toHaveAttribute('readonly')
+  expect(send()).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Use an example' })).toBeDisabled()
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, waiting: true }))
+  let answer!: (value: PostPreview) => void
+  check = () => new Promise((resolve) => (answer = resolve))
+  const before = calls('preview_webhook_post').length
+  rerender(app(kept, report))
+  expect(field()).not.toHaveAttribute('readonly')
+  await waitFor(() => expect(calls('preview_webhook_post')).toHaveLength(before + 1))
+  expect(send()).toBeDisabled()
+  await act(async () => answer(card))
+  expect(send()).toBeEnabled()
+  expect(calls('test_webhook_post')).toEqual([])
+})
+
+it('leaves the window free after a test is interrupted, and ignores its late answer', async () => {
+  let refuse!: (error: unknown) => void
+  test = () => new Promise((_, reject) => (refuse = reject))
+  const kept = memory()
+  const report = vi.fn()
+  const { rerender } = await open(kept, report)
+  type(examplePost)
+  await waitFor(() => expect(send()).toBeEnabled())
+  fireEvent.click(send())
+  rerender(app(kept, report, false))
+  rerender(app(kept, report))
+  expect(screen.getByRole('status')).toHaveTextContent('The test may have been sent.')
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ busy: false }))
+  type(examplePost + '\n')
+  await act(async () => refuse({ code: 'busy', message: 'Too late.' }))
+  expect(screen.getByRole('status')).not.toHaveTextContent('Too late.')
+  expect(calls('test_webhook_post')).toHaveLength(1)
+})
+
+it('removes a new URL behind the preview when the connection drops', async () => {
+  const answers = vi.mocked(invokeBridge).getMockImplementation()!
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+    command === 'create_server_webhook'
+      ? { id: 'new', url: 'https://night.example/one-time' }
+      : answers(command, args),
+  )
+  const kept = memory()
+  const report = vi.fn()
+  const { rerender } = render(app(kept, report))
+  await screen.findByRole('button', { name: 'Preview a card from Jellyfin' })
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Deploys' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
+  await screen.findByDisplayValue('https://night.example/one-time')
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Preview a card from Jellyfin' })).toBeEnabled(),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Preview a card from Jellyfin' }))
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ secret: true }))
+  rerender(app(kept, report, false))
+  expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ secret: false }))
+  await waitFor(() =>
+    expect(screen.queryByDisplayValue('https://night.example/one-time')).toBeNull(),
+  )
+  rerender(app(kept, report))
+  fireEvent.click(screen.getByRole('button', { name: 'Webhooks' }))
+  await screen.findByText('The URL for Deploys is no longer shown.')
+})
+
 it('protects a changed post and returns to the row it came from', async () => {
   const report = vi.fn()
+  const status = (dirty: boolean) => ({
+    dirty,
+    busy: false,
+    secret: false,
+    waiting: false,
+    told: true,
+  })
   await open(memory(), report)
-  expect(report).toHaveBeenLastCalledWith({ dirty: false, busy: false, secret: false })
+  expect(report).toHaveBeenLastCalledWith(status(false))
   type('{"content": "Mine"}')
-  expect(report).toHaveBeenLastCalledWith({ dirty: true, busy: false, secret: false })
+  expect(report).toHaveBeenLastCalledWith(status(true))
   await waitFor(() => expect(send()).toBeEnabled())
   fireEvent.click(send())
   await screen.findByText('Test sent to #general.')
-  expect(report).toHaveBeenLastCalledWith({ dirty: false, busy: false, secret: false })
+  expect(report).toHaveBeenLastCalledWith(status(false))
   fireEvent.click(screen.getByRole('button', { name: 'Webhooks' }))
   const back = await screen.findByRole('button', { name: 'Preview a card from Jellyfin' })
   await waitFor(() => expect(back).toHaveFocus())

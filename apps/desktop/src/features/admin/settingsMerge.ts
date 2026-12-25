@@ -8,6 +8,13 @@ import {
   type Drafts,
   type ReactionLimitKey,
 } from './reactions/model'
+import {
+  fieldValue,
+  limitFields,
+  parseLimit as parseEmojiLimit,
+  type LimitKey,
+} from './emoji/model'
+import type { EmojiLimitsView } from '../emoji/api'
 
 export type StagedIcon = { data: string; preview: string; uploadedId?: string }
 export type SettingsKey = Exclude<keyof ServerSettingsFields, 'revision'>
@@ -180,4 +187,27 @@ export function compareLimits(
     if (selected !== remote) drafts[key] = selected
   }
   return finish({ view: latest, drafts })
+}
+
+/** Emoji limits carry no revision or editor. The values stand in for one. */
+export function compareEmojiLimits(
+  opening: EmojiLimitsView,
+  local: Partial<Record<LimitKey, string>>,
+  latest: EmojiLimitsView,
+  choices?: Choices<LimitKey>,
+) {
+  const revision = limitFields.map(({ key }) => latest[key]).join()
+  const { field: compare, finish } = comparison(revision, undefined, choices)
+  const drafts: Partial<Record<LimitKey, string>> = {}
+  for (const field of limitFields) {
+    const original = fieldValue(field, opening)
+    const remote = fieldValue(field, latest)
+    const same = (a: string, b: string) => {
+      const value = parseEmojiLimit(field, a)
+      return a === b || (value !== null && value === parseEmojiLimit(field, b))
+    }
+    const selected = compare(field.key, original, local[field.key] ?? original, remote, same)
+    if (selected !== remote) drafts[field.key] = selected
+  }
+  return finish(drafts)
 }

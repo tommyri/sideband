@@ -176,6 +176,14 @@
   padding: 0 0 8px;
   border: 0;
 }
+.settings-content .admin-notice {
+  background: var(--panel);
+  margin-bottom: 20px;
+}
+/* Clear of the sticky heading, which reaches over what follows it. */
+.personal-audio-body > .admin-notice {
+  margin-top: 6px;
+}
 .settings-content:has(> .settings-form) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);

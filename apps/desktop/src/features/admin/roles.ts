@@ -2,6 +2,7 @@ import { invokeBridge } from '../../lib/tauri'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { RoleAction } from '../../lib/generated/RoleAction'
+import type { RoleFields } from '../../lib/generated/RoleFields'
 export type Override = { roleId: string; allow: string; deny: string }
 export const roleSnapshot = (serverId: string) =>
   invokeBridge<RoleSnapshot>('role_admin_snapshot', { serverId })
@@ -122,18 +123,82 @@ export function heldPermissions(data: RoleSnapshot, own: string) {
   )
 }
 
+export type Outcome = 'saved' | 'unsaved' | 'changed'
+/** What became of a change whose answer was lost, judged only by the roles the
+ * server has now. */
+export function roleOutcome(
+  action: RoleAction,
+  before: RoleSnapshot,
+  after: RoleSnapshot,
+  overrides: Override[] = [],
+): Outcome {
+  const judge = (saved: boolean, untouched: boolean): Outcome =>
+    saved ? 'saved' : untouched ? 'unsaved' : 'changed'
+  const sameFields = (a: RoleFields, b: RoleFields) =>
+    a.name === b.name && a.color === b.color && a.permissions === b.permissions
+  const sameIds = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((id) => b.includes(id))
+  const ids = (data: RoleSnapshot) => data.roles.map((r) => r.id)
+  switch (action.kind) {
+    case 'create':
+      return judge(
+        after.roles.some((r) => !ids(before).includes(r.id) && sameFields(r, action.fields)),
+        true,
+      )
+    case 'edit': {
+      const role = after.roles.find((r) => r.id === action.role)
+      if (!role) return 'changed'
+      return judge(sameFields(role, action.fields), sameFields(role, action.expected))
+    }
+    case 'delete':
+      return judge(!ids(after).includes(action.role), true)
+    case 'move': {
+      const wanted = ids(before).filter((id) => id !== action.role)
+      const place = action.before === null ? wanted.length : wanted.indexOf(action.before)
+      wanted.splice(place, 0, action.role)
+      // Someone may have added or deleted other roles meanwhile.
+      const shared = (list: string[], other: RoleSnapshot) =>
+        list.filter((id) => ids(other).includes(id)).join()
+      const now = shared(ids(after), before)
+      const untouched = shared(ids(before), after) === now
+      return judge(!untouched && shared(wanted, after) === now, untouched)
+    }
+    case 'assign': {
+      const member = after.members.find((m) => m.id === action.member)
+      if (!member) return 'changed'
+      return judge(sameIds(member.roleIds, action.roles), sameIds(member.roleIds, action.expected))
+    }
+    case 'override': {
+      const row = overrides.find((r) => r.roleId === action.role) ?? { allow: '0', deny: '0' }
+      const matches = (value: { allow: string; deny: string }) =>
+        row.allow === value.allow && row.deny === value.deny
+      return judge(matches(action), matches(action.expected))
+    }
+  }
+}
+
 export type Editor = {
   data: RoleSnapshot
   /** Identifies the read behind `data`. Requests that depend on it are keyed
    * to this, because `data` also follows members' names. */
   snapshot: RoleSnapshot
   busy: boolean
+  /** Offline, or not read again since. Text stays readable, nothing changes. */
+  paused: boolean
+  online: boolean
+  /** The open item changed on the server and has to be reloaded first. */
+  held: boolean
   dirty: boolean
-  failed: string
+  /** Null unless the last change failed; its reason, when there is one. */
+  failed: string | null
+  /** The last change got no answer, and its result isn't known yet. */
+  lost: string
   conflict: boolean
   notice: string
   save: (action: RoleAction, message?: string) => Promise<void>
   updateDirty: (dirty: boolean) => void
+  /** What the open item needs before it can be saved. */
+  report: (needs: { reload: boolean; reading: boolean }) => void
   close: () => void
   reset: () => void
   reload: () => void

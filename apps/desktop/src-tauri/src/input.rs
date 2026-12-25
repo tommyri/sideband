@@ -1,5 +1,9 @@
 //! One native listener, bounded semantic diagnostics, and fail-closed PTT delivery.
-use crate::{state::AppState, types::ApiError};
+use crate::{
+    audio::settings::{PREFERENCES, SHORTCUTS},
+    state::AppState,
+    types::ApiError,
+};
 use serde::{Deserialize, Serialize};
 use ss_client_core::ptt::{PttAction, PttArming};
 use ss_input::{Backend, Binding, CapturedBinding, Handle, PttEvent, ShortcutAction};
@@ -12,7 +16,6 @@ use std::{
     time::Duration,
 };
 use tauri::{Emitter, Manager};
-use tauri_plugin_store::StoreExt;
 
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("input", e.to_string())
@@ -626,23 +629,11 @@ pub async fn input_snapshot(app: tauri::AppHandle) -> Result<Snapshot, ApiError>
     .await
     .map_err(error)?
 }
-// Keep both preferences in one store so Audio can commit a key, mode,
-// devices and release delay in the same write. Read the old store only
-// until the first successful shortcut edit, including an explicit clear.
 fn load_shortcuts(app: &tauri::AppHandle) -> Result<Preferences, ApiError> {
-    let audio = app
-        .store_builder("audio.json")
-        .disable_auto_save()
-        .build()
-        .map_err(error)?;
-    let saved = match audio.get("shortcuts") {
-        Some(value) => Some(value),
-        None => app
-            .store("shortcuts.json")
-            .map_err(error)?
-            .get("preferences"),
-    };
-    let prefs: Preferences = saved
+    let settings = &app.state::<AppState>().audio_settings;
+    let prefs: Preferences = settings
+        .shortcuts()
+        .map_err(error)?
         .map(serde_json::from_value)
         .transpose()
         .map_err(error)?
@@ -668,17 +659,15 @@ pub(crate) async fn apply(
     shortcuts: Option<Preferences>,
     audio: Option<(&crate::audio::AudioPreferences, ss_client_core::AudioConfig)>,
 ) -> Result<Snapshot, ApiError> {
-    let store = app
-        .store_builder("audio.json")
-        .disable_auto_save()
-        .build()
-        .map_err(error)?;
+    let settings = Arc::clone(&app.state::<AppState>().audio_settings);
     let mut updates = Vec::new();
     if let Some(ref prefs) = shortcuts {
-        updates.push(("shortcuts", serde_json::to_value(prefs).map_err(error)?));
+        let value = serde_json::to_value(prefs).map_err(error)?;
+        updates.push((SHORTCUTS, Some(value)));
     }
     if let Some((prefs, _)) = &audio {
-        updates.push(("preferences", serde_json::to_value(prefs).map_err(error)?));
+        let value = serde_json::to_value(prefs).map_err(error)?;
+        updates.push((PREFERENCES, Some(value)));
     }
     let manager = app.state::<InputManager>();
     if shortcuts.is_some() {
@@ -721,16 +710,15 @@ pub(crate) async fn apply(
             return Err(e);
         }
     }
-    let prior = updates
-        .into_iter()
-        .map(|(name, value)| {
-            let old = store.get(name);
-            store.set(name, value);
-            (name, old)
-        })
-        .collect::<Vec<_>>();
+    // A failed save changes nothing, so only the listener needs restoring.
+    let previous = match settings.save(updates).await {
+        Ok(previous) => previous,
+        Err(e) => {
+            restore_listener(app, &mut manager.lock());
+            return Err(error(e));
+        }
+    };
     let result = async {
-        store.save().map_err(error)?;
         if let Some((_, config)) = audio {
             let state = app.state::<AppState>();
             let session = state
@@ -747,15 +735,8 @@ pub(crate) async fn apply(
     }
     .await;
     if let Err(e) = result {
-        for (key, value) in prior {
-            if let Some(value) = value {
-                store.set(key, value);
-            } else {
-                store.delete(key);
-            }
-        }
         restore_listener(app, &mut manager.lock());
-        store.save().map_err(|save| {
+        settings.save(previous).await.map_err(|save| {
             error(format!(
                 "Audio update failed: {}. Restoring preferences failed: {save}",
                 e.message

@@ -17,15 +17,16 @@ export function AdminToolBody({
   tool,
   summary,
   view,
+  connected,
   close,
 }: {
   tool: AdminTool
   summary: ServerSummary
   view: ServerView
+  connected: boolean
   close: () => void
 }) {
   const server = summary.id
-  const connected = summary.status.kind === 'connected'
   return (
     <>
       {tool === 'invites' && (
@@ -37,7 +38,7 @@ export function AdminToolBody({
           close={close}
         />
       )}
-      {tool === 'emoji' && <EmojiAdmin server={summary} view={view} />}
+      {tool === 'emoji' && <EmojiAdmin server={summary} view={view} connected={connected} />}
       {tool === 'members' && (
         <MemberManager
           key={`${server}:${view.ownUserId}`}
@@ -52,6 +53,7 @@ export function AdminToolBody({
           key={server + ':' + view.ownUserId}
           server={summary}
           view={view}
+          connected={connected}
           close={close}
         />
       )}
@@ -65,11 +67,12 @@ export function AdminToolBody({
           close={close}
         />
       )}
-      {tool === 'storage' && connected && (
+      {tool === 'storage' && (
         <StorageDialog
           key={server + ':' + view.ownUserId}
           server={summary}
           view={view}
+          connected={connected}
           close={close}
         />
       )}

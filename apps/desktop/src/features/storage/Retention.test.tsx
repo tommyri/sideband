@@ -45,6 +45,9 @@ function mount(overview = fresh) {
     serverId: 'server',
     overview,
     channelKinds: new Map(),
+    connected: true,
+    waiting: false,
+    recheck: vi.fn(),
     selectTab: vi.fn(),
     close: vi.fn(),
     refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(overview),
@@ -219,3 +222,86 @@ it('does not open a late confirmation after leaving storage', async () => {
   expect(confirmReview).not.toHaveBeenCalled()
   expect(applyUploads).not.toHaveBeenCalled()
 })
+
+it.each([
+  ['saved', { ...forever.policy, period: { value: 9, unit: 'days' as const }, revision: '2' }],
+  ['not saved', fresh.policy],
+  ['changed by someone else', forever.policy],
+])('checks an interrupted save after reconnecting: %s', async (outcome, policy) => {
+  const props = {
+    serverId: 'server',
+    channelKinds: new Map(),
+    recheck: vi.fn(),
+    selectTab: vi.fn(),
+    close: vi.fn(),
+    refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(fresh),
+    confirmReview: vi.fn<StorageProps['confirmReview']>().mockResolvedValue(true),
+    setNotice: vi.fn(),
+  }
+  vi.mocked(applyUploads).mockReturnValue(new Promise(() => {}))
+  const show = (connected: boolean, waiting: boolean, next = fresh.policy) => (
+    <Retention
+      {...props}
+      connected={connected}
+      waiting={waiting}
+      overview={{ ...fresh, policy: next }}
+    />
+  )
+  const ui = render(show(true, false))
+  fireEvent.change(screen.getByLabelText('Retention amount'), { target: { value: '9' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+  await waitFor(() => expect(applyUploads).toHaveBeenCalled())
+  ui.rerender(show(false, true))
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  expect(screen.getByLabelText('Retention amount')).toHaveValue('9')
+  expect(screen.getByLabelText('Retention amount')).toHaveAttribute('readonly')
+  ui.rerender(show(true, false, policy))
+  expect(screen.getByLabelText('Retention amount')).toHaveValue('9')
+  if (outcome === 'saved') {
+    expect(props.setNotice).toHaveBeenLastCalledWith('Changes saved')
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+  } else {
+    expect(props.setNotice).not.toHaveBeenCalledWith('Changes saved')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      outcome === 'not saved' ? 'Couldn’t save. Your changes are still here.' : 'Retention changed',
+    )
+  }
+  expect(applyUploads).toHaveBeenCalledTimes(1)
+})
+
+it.each([true, false])(
+  'stops a review when the connection drops (forever: %s)',
+  async (forever) => {
+    let answer!: (value: typeof review) => void
+    vi.mocked(reviewUploads).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    const props = {
+      serverId: 'server',
+      channelKinds: new Map(),
+      overview: fresh,
+      recheck: vi.fn(),
+      selectTab: vi.fn(),
+      close: vi.fn(),
+      refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(fresh),
+      confirmReview: vi.fn<StorageProps['confirmReview']>().mockResolvedValue(true),
+      setNotice: vi.fn(),
+    }
+    const show = (connected: boolean) => (
+      <Retention {...props} connected={connected} waiting={false} />
+    )
+    const ui = render(show(true))
+    if (forever) fireEvent.click(button('Forever'))
+    else changeAmount('9')
+    const save = () => button(forever ? 'Save retention' : 'Review changes')
+    fireEvent.click(save())
+    ui.rerender(show(false))
+    ui.rerender(show(true))
+    // Not busy with the review that was given up.
+    expect(save()).toBeEnabled()
+    expect(save()).not.toHaveAttribute('aria-disabled')
+    await act(async () => answer(review))
+    expect(props.confirmReview).not.toHaveBeenCalled()
+    expect(applyUploads).not.toHaveBeenCalled()
+    fireEvent.click(save())
+    await waitFor(() => expect(applyUploads).toHaveBeenCalledTimes(1))
+  },
+)

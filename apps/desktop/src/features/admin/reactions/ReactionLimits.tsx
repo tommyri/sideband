@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../../lib/errors'
 import type { ReactionLimitsView } from '../../../lib/generated/ReactionLimitsView'
 import { getReactionLimits, setReactionLimits } from '../../reactions/api'
+import { interrupted, interruption, useWrite } from '../useWrite'
 import { SettingsConflict } from '../SettingsConflict'
 import { compareLimits } from '../settingsMerge'
 import { settingsConflict, useSettingsUpdates } from '../useSettingsUpdates'
 import {
   limitError,
+  parseLimit,
   limitRange,
   limitUpdate,
   reactionLimitFields,
@@ -19,17 +21,21 @@ import './reaction-limits.css'
 
 export function ReactionLimits({
   server,
+  connected = true,
   disabled,
   onDirty,
   onSaving,
+  onReturn,
 }: {
   server: string
+  connected?: boolean
   /** The surrounding dialog is busy or asking to discard. */
   disabled: boolean
   /** Whether there are unsaved edits, for the dialog's discard question. */
   onDirty: (dirty: boolean) => void
   /** Keep the section mounted until the native write settles. */
   onSaving?: (busy: boolean) => void
+  onReturn?: (state: { waiting: boolean; told: boolean }) => void
 }) {
   const inputs = useRef<Partial<Record<ReactionLimitKey, HTMLInputElement | null>>>({})
   const mounted = useRef(false)
@@ -37,7 +43,7 @@ export function ReactionLimits({
   const [loadError, setLoadError] = useState('')
   const [drafts, setDrafts] = useState<Drafts>({})
   const [checked, setChecked] = useState<Partial<Record<ReactionLimitKey, boolean>>>({})
-  const [busy, setBusy] = useState(false)
+  const { send, saving: busy, lost, settle: forget } = useWrite<Drafts>(connected)
   const [outcome, setOutcome] = useState<{ saved: true } | { error: string } | null>(null)
 
   useEffect(() => {
@@ -53,10 +59,11 @@ export function ReactionLimits({
       )
     : []
   const dirty = edited.length > 0
-  const { newer, apply, refresh } = useSettingsUpdates({
+  const { newer, apply, refresh, waiting, recheck } = useSettingsUpdates({
     server,
     kind: 'reactionLimitsChanged',
     read: getReactionLimits,
+    enabled: connected,
     busy,
     dirty,
     revision: view?.revision,
@@ -72,7 +79,26 @@ export function ReactionLimits({
       if (view) setOutcome({ error: errorText(error) })
       else setLoadError(errorText(error))
     },
+    returned: (next) => {
+      setOutcome(null)
+      setLoadError('')
+      if (!lost || !view) return false
+      forget()
+      const keys = Object.keys(lost) as ReactionLimitKey[]
+      if (keys.every((key) => parseLimit(lost[key]!) === next.limits[key])) {
+        apply(next)
+        setOutcome({ saved: true })
+        return true
+      }
+      if (next.revision === view.revision) setOutcome({ error: interrupted.failed })
+      return false
+    },
   })
+  const paused = !connected || waiting || !!lost
+  const told = !!newer || !!outcome
+  useEffect(() => onReturn?.({ waiting: paused, told }), [paused, told, onReturn])
+  useEffect(() => onSaving?.(busy), [busy, onSaving])
+  useEffect(() => () => onReturn?.({ waiting: false, told: false }), [onReturn])
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
 
@@ -110,7 +136,7 @@ export function ReactionLimits({
     })
   }
   async function save() {
-    if (busy || !view || newer || !dirty || disabled) return
+    if (busy || paused || !view || newer || !dirty || disabled) return
     const invalid = reactionLimitFields.filter(({ key }) => errorFor(key))
     if (invalid.length) {
       setChecked(Object.fromEntries(reactionLimitFields.map(({ key }) => [key, true])))
@@ -119,14 +145,16 @@ export function ReactionLimits({
     }
     const sent: Drafts = { ...drafts }
     setOutcome(null)
-    setBusy(true)
-    onSaving?.(true)
     try {
       const input = limitUpdate(server, view, sent)
       if (input) {
-        const saved = await setReactionLimits(input)
+        const saved = await send(sent, () => setReactionLimits(input))
         if (!mounted.current) return
-        setView(saved)
+        if (!saved) {
+          recheck()
+          return
+        }
+        setView(saved.answer)
         setOutcome({ saved: true })
       }
       settle(sent)
@@ -139,9 +167,6 @@ export function ReactionLimits({
           : errorText(error),
       })
       if (conflict) refresh()
-    } finally {
-      onSaving?.(false)
-      if (mounted.current) setBusy(false)
     }
   }
 
@@ -175,6 +200,7 @@ export function ReactionLimits({
                       }}
                       inputMode="numeric"
                       autoComplete="off"
+                      readOnly={paused}
                       value={drafts[field.key] ?? String(view.limits[field.key])}
                       aria-invalid={error ? true : undefined}
                       aria-describedby={`${id}-unit ${id}-help`}
@@ -201,6 +227,7 @@ export function ReactionLimits({
             <SettingsConflict<ReactionLimitKey, { view: ReactionLimitsView; drafts: Drafts }>
               resource="reaction limits"
               change={newer.change}
+              paused={paused}
               compare={(choices) => compareLimits(view, drafts, newer, choices)}
               apply={(draft) => {
                 apply(draft.view)
@@ -213,11 +240,15 @@ export function ReactionLimits({
             <button
               className="button primary"
               aria-disabled={busy || !!newer}
-              disabled={!dirty || !!newer}
+              disabled={paused || !dirty || !!newer}
             >
               {busy ? 'Saving…' : 'Save reaction limits'}
             </button>
-            {outcome && 'error' in outcome ? (
+            {lost ? (
+              <p role="alert" className="reaction-limit-error">
+                {interruption(connected)}
+              </p>
+            ) : outcome && 'error' in outcome ? (
               <p role="alert" className="reaction-limit-error">
                 {outcome.error}
               </p>

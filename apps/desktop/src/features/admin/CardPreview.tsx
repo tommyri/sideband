@@ -29,7 +29,7 @@ import './card-preview.css'
 type Outcome = 'sent' | 'unsure' | null
 /**
  * One webhook's post, kept while the administration window is open. It outlives
- * this component, which goes away when the connection drops.
+ * this component, which goes away with its section.
  */
 export type PostDraft = { row: WebhookView; text: string; saved: string; outcome: Outcome }
 type Shown = Extract<PostPreview, { kind: 'shown' }>
@@ -42,6 +42,7 @@ const CHECK_DELAY_MS = 400
 export function CardPreview({
   server,
   view,
+  connected,
   draft,
   update,
   held,
@@ -50,6 +51,8 @@ export function CardPreview({
 }: {
   server: string
   view: ServerView
+  /** Offline the post stays, read-only. It is checked again after reconnecting. */
+  connected: boolean
   draft: PostDraft
   update: (change: Partial<PostDraft>) => void
   /** What the list of webhooks would lose if the window closed. */
@@ -72,10 +75,15 @@ export function CardPreview({
   const drawn = useRef('')
   const notice = useId()
   const empty = !text.trim()
+  const attempt = useRef(0)
+  // The answer may never come. The outcome already says that the test may have
+  // been sent, and nothing more can be sent before the post is checked again.
+  if (!connected && sending) setSending(false)
+  if (!connected && answer) setAnswer(null)
 
   useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), [])
   useEffect(() => {
-    if (!text.trim()) return
+    if (!connected || !text.trim()) return
     let stale = false
     const timer = window.setTimeout(() => {
       previewPost(server, row.id, text).then(
@@ -96,9 +104,10 @@ export function CardPreview({
       stale = true
       window.clearTimeout(timer)
     }
-  }, [server, row.id, text])
+  }, [server, connected, row.id, text])
 
   const change = (next: string) => {
+    attempt.current++
     update({ text: next, outcome: null })
     setCopied(false)
     setError('')
@@ -120,11 +129,12 @@ export function CardPreview({
     [answer],
   )
   const wrong = result?.kind === 'problems'
-  const ready = answer?.text === text && result?.kind === 'shown' && !sending
+  const ready = connected && answer?.text === text && result?.kind === 'shown' && !sending
   const channel = view.channels.find((item) => item.id === row.channelId)
 
   const send = async () => {
     if (!ready) return
+    const id = ++attempt.current
     setSending(true)
     setCopied(false)
     setError('')
@@ -132,8 +142,11 @@ export function CardPreview({
     // holds if the connection drops and takes this component with it.
     update({ saved: text, outcome: 'unsure' })
     try {
-      update({ outcome: await testPost(server, row.id, text) })
+      const outcome = await testPost(server, row.id, text)
+      if (id !== attempt.current) return
+      update({ outcome })
     } catch (e) {
+      if (id !== attempt.current) return
       update({ outcome: null })
       setError(`The test wasn’t sent. ${errorText(e)}`)
     }
@@ -187,6 +200,8 @@ export function CardPreview({
       busy={sending}
       dirty={held.dirty || (!empty && text !== saved && text !== examplePost)}
       secret={held.secret}
+      waiting={!connected}
+      told
     >
       <button type="button" className="card-preview-link" disabled={sending} onClick={back}>
         <ChevronLeft size={14} aria-hidden="true" />
@@ -214,7 +229,7 @@ export function CardPreview({
             <button
               type="button"
               className="card-preview-link"
-              disabled={sending}
+              disabled={sending || !connected}
               onClick={useExample}
             >
               Use an example
@@ -224,7 +239,7 @@ export function CardPreview({
             field={editor}
             value={text}
             change={change}
-            locked={sending}
+            locked={sending || !connected}
             wrong={wrong ? problems.map(({ line }) => line) : null}
             describedBy={notice}
           />

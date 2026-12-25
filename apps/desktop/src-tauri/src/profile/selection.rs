@@ -37,11 +37,7 @@ fn load(path: &Path) -> Result<DeviceChoices, ApiError> {
     Ok(super::read_file(&primary(path).join("profile-defaults.json"))?.unwrap_or_default())
 }
 fn save(path: &Path, data: &DeviceChoices) -> Result<(), ApiError> {
-    let dir = primary(path);
-    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(storage_error)?;
-    serde_json::to_writer(file.as_file_mut(), data).map_err(storage_error)?;
-    file.as_file().sync_all().map_err(storage_error)?;
-    super::replace_file(file, &dir.join("profile-defaults.json"))
+    super::save_file(&primary(path).join("profile-defaults.json"), data)
 }
 pub(super) fn effective(path: &Path, rec: &Record) -> Result<Preferences, ApiError> {
     Ok(selection::effective(&load(path)?, &rec.profile)?)

@@ -155,6 +155,8 @@ impl World {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK, "event stream refused");
+        // Without it a buffering NGINX in front holds every event back.
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
         Events {
             body: Box::pin(response.into_body().into_data_stream()),
             buffer: String::new(),

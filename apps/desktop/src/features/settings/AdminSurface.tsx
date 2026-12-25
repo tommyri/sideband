@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react'
-import { useAdminEdits, useAdminDialog } from './adminSection'
+import { useAdminEdits, useAdminDialog, type Status } from './adminSection'
 
-type Props = {
+type Props = Partial<Status> & {
   title: string
   className: string
-  busy?: boolean
-  dirty?: boolean
-  secret?: boolean
   header?: ReactNode
   children: ReactNode
   close: () => void
@@ -22,11 +19,13 @@ export function AdminSurface({
   busy = false,
   dirty = false,
   secret = false,
+  waiting = false,
+  told = false,
   header,
   close,
   onEscape,
 }: Props) {
-  const embedded = useAdminEdits(dirty, busy, secret)
+  const embedded = useAdminEdits({ dirty, busy, secret, waiting, told })
   const dialog = useAdminDialog()
   if (embedded)
     return (

@@ -1,6 +1,15 @@
 import { ChevronDown } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { errorText } from '../../lib/errors'
+import { interrupted, interruption, useReviewing, useWrite } from '../admin/useWrite'
 import {
   applyUploads,
   formatBytes,
@@ -8,6 +17,7 @@ import {
   reviewUploads,
   uploadBreakdown,
   type Change,
+  type Review,
   type Rule,
   type Sort,
   type StorageProps,
@@ -20,6 +30,7 @@ type Outcome =
   | { kind: 'none' }
   | { kind: 'stale'; proposal: Proposal }
   | { kind: 'done'; usage: Usage; detail: string }
+type Removal = { proposal: Proposal; before: Review }
 type Props = StorageProps & {
   byRule: boolean
   sort: Sort
@@ -55,8 +66,14 @@ export function Cleanup(props: Props) {
   const nextFocus = useRef<'start' | 'review' | null>(null)
   const formId = useId()
   const [draft, setDraft] = useState(() => newDraft('largerThan'))
-  const [busy, setBusy] = useState(false)
+  const { connected, waiting, recheck } = props
+  const { reviewing, begin } = useReviewing(connected)
+  const { send, saving, lost, settle } = useWrite<Removal>(connected)
+  const busy = connected && (reviewing || saving)
+  const paused = !connected || waiting || !!lost
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  // The result before this removal says that nothing was removed. That isn't known now.
+  if (lost && outcome) setOutcome(null)
 
   // Review actions are disabled while awaiting the dialog. Restore focus
   // after it closes and the destination controls can accept it again.
@@ -76,17 +93,53 @@ export function Cleanup(props: Props) {
     setOutcome(null)
   }
 
+  // The answer to a removal was lost. The same review says whether the files
+  // are still there; it removes nothing.
+  const compare = useEffectEvent((removal: Removal, next: Review | null) => {
+    settle()
+    const { proposal, before } = removal
+    if (next?.token === before.token) return setNotice(interrupted.refused)
+    if (next && !next.usage.files) {
+      reset()
+      setOutcome({ kind: 'done', usage: before.usage, detail: byRule ? proposal.description : '' })
+      return
+    }
+    if (proposal.rule.kind === 'selection') reset()
+    setNotice('The matching files have changed.')
+  })
+  const unread = useEffectEvent((error: unknown) => {
+    settle()
+    setNotice(errorText(error))
+  })
+  useEffect(() => {
+    if (!lost || !connected || waiting) return
+    let active = true
+    reviewUploads(serverId, { kind: 'cleanup', rule: lost.proposal.rule }).then(
+      (next) => {
+        if (active) compare(lost, next)
+      },
+      (error) => {
+        if (!active) return
+        if (isConflict(error)) compare(lost, null)
+        else unread(error)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [lost, connected, waiting, serverId])
+
   async function review(proposal: Proposal) {
-    if (busy) return
+    if (busy || paused) return
     nextFocus.current = 'review'
     const { rule, description } = proposal
     const change: Change = { kind: 'cleanup', rule }
-    setBusy(true)
+    const step = begin()
     setNotice('')
     let confirmed = false
     try {
       const preview = await reviewUploads(serverId, change)
-      if (!content.current || content.current.closest('[hidden]')) return
+      if (!step.live() || !content.current || content.current.closest('[hidden]')) return
       const count = preview.usage.files
       if (!count) {
         setOutcome({ kind: 'none' })
@@ -97,12 +150,16 @@ export function Cleanup(props: Props) {
         description,
         usage: preview.usage,
       })
-      if (!content.current) return
+      if (!step.live() || !content.current) return
       if (!confirmed) {
         if (outcome?.kind === 'stale') setOutcome(null)
         return
       }
-      const { usage } = await applyUploads(serverId, change, preview.token)
+      const reply = await send({ proposal, before: preview }, () =>
+        applyUploads(serverId, change, preview.token),
+      )
+      if (!reply) return recheck()
+      const { usage } = reply.answer
       reset()
       if (rule.kind === 'selection' && usage.files === 1 && props.sort === 'largest') {
         props.selectTab('overview')
@@ -111,9 +168,9 @@ export function Cleanup(props: Props) {
         setOutcome({ kind: 'done', usage, detail: byRule ? description : '' })
       }
       // A read failure after commit must never offer to apply the change again.
-      await refresh().catch((e) => setNotice(errorText(e)))
+      await refresh().catch((e) => step.live() && setNotice(errorText(e)))
     } catch (error) {
-      if (!content.current || content.current.closest('[hidden]')) return
+      if (!step.live() || !content.current || content.current.closest('[hidden]')) return
       if (!isConflict(error)) setNotice(errorText(error))
       else if (!confirmed && rule.kind === 'selection') {
         // The server won't identify a missing or newly hidden file. Reload
@@ -124,7 +181,7 @@ export function Cleanup(props: Props) {
         await refresh().catch((e) => setNotice(errorText(e)))
       } else setOutcome({ kind: 'stale', proposal })
     } finally {
-      setBusy(false)
+      step.end()
     }
   }
 
@@ -175,7 +232,7 @@ export function Cleanup(props: Props) {
               </button>
               <button
                 className="storage-button primary"
-                disabled={busy}
+                disabled={busy || paused}
                 onClick={() => review(outcome.proposal)}
               >
                 Review again
@@ -197,6 +254,11 @@ export function Cleanup(props: Props) {
 
   return (
     <>
+      {lost && (
+        <p role="alert" className="storage-error">
+          {interruption(connected)}
+        </p>
+      )}
       <div
         ref={content}
         inert={busy}
@@ -212,6 +274,7 @@ export function Cleanup(props: Props) {
                   className="storage-choice"
                   disabled={
                     busy ||
+                    paused ||
                     ((kind === 'channel' || kind === 'member') &&
                       props.overview.usage.files === props.overview.usage.privateFiles)
                   }
@@ -232,6 +295,8 @@ export function Cleanup(props: Props) {
               draft={draft}
               edit={setDraft}
               busy={busy}
+              paused={paused}
+              connected={connected}
               review={review}
             />
           </>
@@ -255,7 +320,7 @@ export function Cleanup(props: Props) {
               className="storage-button primary inventory-review"
               form={formId}
               type="submit"
-              disabled={busy}
+              disabled={busy || paused}
             >
               Review removal
             </button>
@@ -264,7 +329,7 @@ export function Cleanup(props: Props) {
           <>
             <button
               className="storage-button inventory-clean inventory-start"
-              disabled={busy || !props.overview.usage.files}
+              disabled={busy || paused || !props.overview.usage.files}
               onClick={() => {
                 setDraft(newDraft('largerThan'))
                 switchEditor(true)
@@ -278,7 +343,7 @@ export function Cleanup(props: Props) {
             <button
               ref={reviewAction}
               className="storage-button primary inventory-review"
-              disabled={busy || !selected}
+              disabled={busy || paused || !selected}
               onClick={() => selected && review(selected)}
             >
               Review removal
@@ -297,17 +362,21 @@ function RuleFields({
   draft,
   edit,
   busy,
+  paused,
+  connected,
   review,
 }: Pick<Props, 'serverId' | 'channelName'> & {
   id: string
   draft: Draft
   edit: (draft: Draft) => void
   busy: boolean
+  paused: boolean
+  connected: boolean
   review: (proposal: Proposal) => void
 }) {
   const { kind, value, serverWide } = draft
   const group = kind === 'member' || kind === 'channel' ? kind : null
-  const { rows, error } = useUploadPages(uploadBreakdown, serverId, group, true)
+  const { rows, error } = useUploadPages(uploadBreakdown, serverId, group, true, connected)
   const option = (row: (typeof rows)[number]) =>
     kind === 'channel' ? channelName(row.id, row.name) : row.name
   const update = (next: string) => edit({ kind, value: next, serverWide: false })
@@ -363,6 +432,7 @@ function RuleFields({
               step="any"
               max={Math.floor(Number.MAX_SAFE_INTEGER / 1024 ** 2)}
               disabled={busy}
+              readOnly={paused}
               value={value}
               onChange={(e) => update(e.target.value)}
             />
@@ -375,6 +445,7 @@ function RuleFields({
             required
             min="1970-01-02"
             disabled={busy}
+            readOnly={paused}
             value={value}
             onChange={(e) => update(e.target.value)}
           />
@@ -383,7 +454,7 @@ function RuleFields({
             <select
               aria-label={labels[kind]}
               required
-              disabled={busy}
+              disabled={busy || paused}
               value={value || rows[0]?.id || ''}
               onChange={(e) => update(e.target.value)}
             >
@@ -406,7 +477,7 @@ function RuleFields({
             className="inventory-check"
             type="checkbox"
             checked={serverWide}
-            disabled={busy}
+            disabled={busy || paused}
             onChange={(e) => edit({ ...draft, serverWide: e.target.checked })}
           />
           <span>

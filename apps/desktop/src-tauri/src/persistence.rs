@@ -134,12 +134,9 @@ impl DesktopStorage {
                 .parent()
                 .ok_or("the storage path has no parent directory")?;
             std::fs::create_dir_all(parent)?;
-            // NamedTempFile is owner-only on Unix; Windows inherits the user's
-            // application-data directory ACL. Never store passwords here.
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            serde_json::to_writer(file.as_file_mut(), &next)?;
-            file.as_file().sync_all()?;
-            file.persist(&self.path)?;
+            // Owner-only on Unix; Windows inherits the user's application-data
+            // directory ACL. Never store passwords here.
+            crate::safe_write::replace(&self.path, &serde_json::to_vec(&next)?)?;
             Ok(())
         };
         write().map_err(|e| Error::Storage(e.to_string()))?;

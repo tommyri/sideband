@@ -17,9 +17,19 @@ import { EmojiPicker } from '../emoji/picker/EmojiPicker'
 import { Dialog } from './Dialog'
 import { webLink } from './model'
 
-function Tool({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
+function Tool({
+  label,
+  icon,
+  onClick,
+  disabled,
+}: {
+  label: string
+  icon: ReactNode
+  onClick: () => void
+  disabled: boolean
+}) {
   return (
-    <button type="button" title={label} aria-label={label} onClick={onClick}>
+    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
       {icon}
     </button>
   )
@@ -27,10 +37,12 @@ function Tool({ label, icon, onClick }: { label: string; icon: ReactNode; onClic
 
 function LinkForm({
   initial,
+  paused,
   cancel,
   insert,
 }: {
   initial: string
+  paused: boolean
   cancel: () => void
   insert: (source: string) => void
 }) {
@@ -59,7 +71,7 @@ function LinkForm({
         </button>
         <button
           className="button primary"
-          disabled={!text.trim() || !target}
+          disabled={paused || !text.trim() || !target}
           onClick={() => {
             insert(
               '[' +
@@ -87,6 +99,7 @@ export function MarkdownField({
   server,
   placeholder,
   resizable = false,
+  readOnly = false,
 }: {
   name: string
   value: string
@@ -94,6 +107,7 @@ export function MarkdownField({
   server: string
   placeholder?: string
   resizable?: boolean
+  readOnly?: boolean
 }) {
   const id = useId()
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -178,6 +192,7 @@ export function MarkdownField({
       <div className="welcome-format">
         <div
           role="toolbar"
+          aria-disabled={readOnly || undefined}
           aria-label={name + ' formatting'}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
@@ -191,6 +206,7 @@ export function MarkdownField({
         >
           <ActionMenu
             label="Headings"
+            disabled={readOnly}
             className="heading-tool"
             actions={[
               { label: 'Heading', onSelect: () => lines('# ') },
@@ -200,15 +216,36 @@ export function MarkdownField({
             H <ChevronDown size={14} />
           </ActionMenu>
           <i />
-          <Tool label="Bold" icon={<Bold />} onClick={() => wrap('**')} />
-          <Tool label="Italic" icon={<Italic />} onClick={() => wrap('*')} />
-          <Tool label="Strikethrough" icon={<Strikethrough />} onClick={() => wrap('~~')} />
-          <i />
-          <Tool label="Bulleted list" icon={<List />} onClick={() => lines('- ')} />
-          <Tool label="Numbered list" icon={<ListOrdered />} onClick={() => lines('1.')} />
-          <Tool label="Quote" icon={<Quote />} onClick={() => lines('> ')} />
-          <Tool label="Inline code" icon={<Code />} onClick={() => wrap(tick)} />
+          <Tool disabled={readOnly} label="Bold" icon={<Bold />} onClick={() => wrap('**')} />
+          <Tool disabled={readOnly} label="Italic" icon={<Italic />} onClick={() => wrap('*')} />
           <Tool
+            disabled={readOnly}
+            label="Strikethrough"
+            icon={<Strikethrough />}
+            onClick={() => wrap('~~')}
+          />
+          <i />
+          <Tool
+            disabled={readOnly}
+            label="Bulleted list"
+            icon={<List />}
+            onClick={() => lines('- ')}
+          />
+          <Tool
+            disabled={readOnly}
+            label="Numbered list"
+            icon={<ListOrdered />}
+            onClick={() => lines('1.')}
+          />
+          <Tool disabled={readOnly} label="Quote" icon={<Quote />} onClick={() => lines('> ')} />
+          <Tool
+            disabled={readOnly}
+            label="Inline code"
+            icon={<Code />}
+            onClick={() => wrap(tick)}
+          />
+          <Tool
+            disabled={readOnly}
             label="Link"
             icon={<Link />}
             onClick={() => {
@@ -218,9 +255,15 @@ export function MarkdownField({
           />
           <span className="welcome-insert-tools">
             <i />
-            <Tool label="Emoji" icon={<Smile />} onClick={() => setPopup('emoji')} />
+            <Tool
+              disabled={readOnly}
+              label="Emoji"
+              icon={<Smile />}
+              onClick={() => setPopup('emoji')}
+            />
             <ActionMenu
               label="More formatting"
+              disabled={readOnly}
               className="more-tool"
               actions={[
                 {
@@ -239,6 +282,7 @@ export function MarkdownField({
             <i />
             <ActionMenu
               label="Personalize"
+              disabled={readOnly}
               className="personal-tool"
               actions={[
                 {
@@ -262,9 +306,10 @@ export function MarkdownField({
           value={value}
           placeholder={placeholder}
           maxLength={4096}
+          readOnly={readOnly}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+            if (!readOnly && (e.ctrlKey || e.metaKey) && !e.altKey) {
               const mark: Record<string, string> = { b: '**', i: '*', e: tick }
               const marker = mark[e.key.toLowerCase()]
               if (marker) {
@@ -300,9 +345,14 @@ export function MarkdownField({
         )}
       </div>
       {popup === 'link' && (
-        <LinkForm initial={linkText} cancel={() => setPopup(null)} insert={insert} />
+        <LinkForm
+          initial={linkText}
+          paused={readOnly}
+          cancel={() => setPopup(null)}
+          insert={insert}
+        />
       )}
-      {popup === 'emoji' && (
+      {popup === 'emoji' && !readOnly && (
         <Dialog title="Emoji" kind="welcome-emoji" close={closeEmoji}>
           <EmojiPicker
             server={server}

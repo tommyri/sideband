@@ -500,9 +500,11 @@ async fn events(
     let mut response = Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
         .into_response();
-    response
-        .headers_mut()
-        .insert("x-sideband-emoji-version", HeaderValue::from_static("2"));
+    let headers = response.headers_mut();
+    headers.insert("x-sideband-emoji-version", HeaderValue::from_static("2"));
+    // NGINX buffers responses by default, and would hold back everything,
+    // the response headers included, until a buffer fills.
+    headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
     response
 }
 

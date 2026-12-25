@@ -50,6 +50,7 @@ export function Registration({
   inputRef,
   password,
   setPassword,
+  paused,
 }: {
   fields: Fields
   initial: Fields
@@ -57,6 +58,7 @@ export function Registration({
   inputRef: RefObject<HTMLSelectElement | null>
   password: string | null
   setPassword: (next: string | null) => void
+  paused: boolean
 }) {
   const mode = fields.registrationMode
   const required = fields.serverPasswordRequired
@@ -69,6 +71,7 @@ export function Registration({
         <select
           ref={inputRef}
           value={mode}
+          disabled={paused}
           onChange={(e) => {
             const registrationMode = e.target.value
             setPassword(null)
@@ -105,6 +108,7 @@ export function Registration({
             <input
               type="checkbox"
               checked={required}
+              disabled={paused}
               onChange={(e) => {
                 update({ ...fields, serverPasswordRequired: e.target.checked })
                 setPassword(e.target.checked && !replacing ? '' : null)
@@ -123,6 +127,7 @@ export function Registration({
                   type="password"
                   autoComplete="new-password"
                   value={password ?? ''}
+                  readOnly={paused}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
@@ -137,7 +142,12 @@ export function Registration({
               </label>
             ) : (
               <div>
-                <button type="button" className="button secondary" onClick={() => setPassword('')}>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={paused}
+                  onClick={() => setPassword('')}
+                >
                   Change password
                 </button>
                 <p>Everyone needs the password each time they connect.</p>

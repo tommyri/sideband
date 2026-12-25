@@ -12,6 +12,7 @@ export function useRoleAccess(
   target?: RoleMember,
   roles?: string[],
   proposed?: Proposal,
+  online = true,
 ): { access?: Access; error?: string } {
   const [result, setResult] = useState<{
     snapshot: RoleSnapshot
@@ -23,7 +24,7 @@ export function useRoleAccess(
   }>()
   const member = target?.id
   useEffect(() => {
-    if (!member || !roles) return
+    if (!online || !member || !roles) return
     let active = true
     const request = { snapshot, member, roles, proposed }
     roleAccess(server, member, roles, proposed)
@@ -36,7 +37,7 @@ export function useRoleAccess(
     return () => {
       active = false
     }
-  }, [server, snapshot, member, roles, proposed])
+  }, [server, snapshot, member, roles, proposed, online])
   return result &&
     result.snapshot === snapshot &&
     result.member === member &&

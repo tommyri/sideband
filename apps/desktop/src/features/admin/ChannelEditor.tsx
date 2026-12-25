@@ -3,13 +3,15 @@ import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelFields } from '../../lib/generated/ChannelFields'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
-import { channelKind, validFields } from './channels'
+import { channelChanged, channelKind, channelStale, validFields } from './channels'
 import { errorText } from '../chat/api'
 export function ChannelEditor({
   original,
   category = false,
   snapshot,
   busy,
+  paused,
+  connected,
   save,
   cancel,
 }: {
@@ -17,6 +19,9 @@ export function ChannelEditor({
   category?: boolean
   snapshot: ChannelAdminSnapshot
   busy: boolean
+  /** Offline, or not read again since. The text can still be selected. */
+  paused: boolean
+  connected: boolean
   save: (action: ChannelAdminAction) => Promise<void>
   cancel: () => void
 }) {
@@ -30,13 +35,7 @@ export function ChannelEditor({
     userLimit: original?.userLimit ?? null,
   })
   const [error, setError] = useState('')
-  const current = snapshot.channels.find((channel) => channel.id === original?.id)
-  const stale =
-    original !== null &&
-    (!current ||
-      ['name', 'topic', 'kind', 'profile', 'bitrate', 'userLimit'].some(
-        (field) => current[field as keyof AdminChannel] !== original[field as keyof AdminChannel],
-      ))
+  const stale = original !== null && channelChanged(original, snapshot)
   const profile = snapshot.profiles.find((p) => p.id === fields.profile)
   const submit = () => {
     try {
@@ -62,12 +61,7 @@ export function ChannelEditor({
   return (
     <section className="channel-editor" aria-label={title}>
       <h3>{title}</h3>
-      {stale && (
-        <p role="alert">
-          This channel changed or was removed on the server. Cancel and reopen the editor to load
-          its latest settings.
-        </p>
-      )}
+      {stale && <p role="alert">{channelStale}</p>}
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -80,6 +74,7 @@ export function ChannelEditor({
             <input
               autoFocus
               value={fields.name}
+              readOnly={paused}
               onChange={(e) => setFields({ ...fields, name: e.target.value })}
             />
           </label>
@@ -87,7 +82,7 @@ export function ChannelEditor({
             Type
             <select
               value={kind}
-              disabled={original !== null}
+              disabled={paused || original !== null}
               onChange={(e) => {
                 setKind(Number(e.target.value))
                 setParent('')
@@ -108,7 +103,11 @@ export function ChannelEditor({
             kind !== 1 && (
               <label>
                 Category
-                <select value={parent} onChange={(e) => setParent(e.target.value)}>
+                <select
+                  value={parent}
+                  disabled={paused}
+                  onChange={(e) => setParent(e.target.value)}
+                >
                   <option value="">Root (no category)</option>
                   {snapshot.channels
                     .filter((c) => c.kind === 1)
@@ -125,6 +124,7 @@ export function ChannelEditor({
             Topic
             <textarea
               value={fields.topic}
+              readOnly={paused}
               onChange={(e) => setFields({ ...fields, topic: e.target.value })}
               rows={3}
             />
@@ -135,6 +135,7 @@ export function ChannelEditor({
                 Voice profile
                 <select
                   value={fields.profile}
+                  disabled={paused}
                   onChange={(e) =>
                     setFields({ ...fields, profile: Number(e.target.value), bitrate: null })
                   }
@@ -150,6 +151,7 @@ export function ChannelEditor({
                 User limit
                 <input
                   type="number"
+                  readOnly={paused}
                   min={0}
                   max={99}
                   step={1}
@@ -170,6 +172,7 @@ export function ChannelEditor({
                     <input
                       type="checkbox"
                       checked={fields.bitrate === null}
+                      disabled={paused}
                       onChange={(e) =>
                         setFields({
                           ...fields,
@@ -188,7 +191,9 @@ export function ChannelEditor({
                       max={profile.maxBitrate}
                       step={1}
                       disabled={
-                        fields.bitrate === null || profile.minBitrate === profile.maxBitrate
+                        paused ||
+                        fields.bitrate === null ||
+                        profile.minBitrate === profile.maxBitrate
                       }
                       value={fields.bitrate ?? profile.defaultBitrate}
                       onChange={(e) => setFields({ ...fields, bitrate: Number(e.target.value) })}
@@ -204,10 +209,15 @@ export function ChannelEditor({
         </fieldset>
         {error && <p role="alert">{error}</p>}
         <div className="channel-tools">
-          <button className="button primary" disabled={busy || stale}>
+          <button className="button primary" disabled={busy || paused || stale}>
             {original ? 'Save changes' : kind === 1 ? 'Create category' : 'Create channel'}
           </button>
-          <button type="button" className="button secondary" disabled={busy} onClick={cancel}>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy || !connected}
+            onClick={cancel}
+          >
             Cancel
           </button>
         </div>
