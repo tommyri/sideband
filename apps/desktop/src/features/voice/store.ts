@@ -51,6 +51,9 @@ export interface FailedJoin extends Pick<
   retry: () => void
 }
 
+/** A device that did not open, or an open microphone that sends nothing or sounds poor. */
+type DeviceProblem = 'failed' | 'silent' | 'handsFree'
+
 interface VoiceStore extends Workspace {
   recovery: InterruptedCall | null
   active: ActiveVoiceView | null
@@ -66,8 +69,8 @@ interface VoiceStore extends Workspace {
   announcement: string
   error: string
   deviceNotice: string
-  /** The notice reports a stream that did not open, so reopening it ends it. */
-  deviceFailed: boolean
+  /** What the notice reports, which says what ends it. */
+  deviceProblem: DeviceProblem | null
   deviceRoute: string
   /** The route text that the member dismissed. */
   routeDismissed: string
@@ -86,7 +89,7 @@ export const useVoiceStore = create<VoiceStore>((set) => ({
   announcement: '',
   error: '',
   deviceNotice: '',
-  deviceFailed: false,
+  deviceProblem: null,
   deviceRoute: '',
   routeDismissed: '',
 }))
@@ -337,13 +340,25 @@ export const deviceRouteChanged = (deviceRoute: string) =>
     routeDismissed: deviceRoute === s.routeDismissed ? deviceRoute : '',
   }))
 
+/** Reports a problem with a device in place of the one before it, or ends it. */
+export const showDeviceNotice = (deviceProblem: DeviceProblem | null = null, deviceNotice = '') =>
+  useVoiceStore.setState({ deviceNotice, deviceProblem })
+
+// The microphone closes with voice, and what it sounded like no longer matters.
+// Between two rooms a join waits, and the next microphone speaks for itself.
+useVoiceStore.subscribe((now, before) => {
+  const problem = now.deviceProblem
+  if (now.active || now.joining || !(before.active || before.joining)) return
+  if (problem === 'silent' || problem === 'handsFree') showDeviceNotice()
+})
+
 /** Closes the message that shows, which is the latest error or the notice. */
 export function dismissVoiceMessage() {
   useVoiceStore.setState((s) =>
     s.error || s.failed
       ? { error: '', failed: null }
       : s.deviceNotice
-        ? { deviceNotice: '', deviceFailed: false }
+        ? { deviceNotice: '', deviceProblem: null }
         : { routeDismissed: s.deviceRoute },
   )
 }
@@ -352,10 +367,10 @@ export function dismissVoiceMessage() {
 export function voiceReason(failure: unknown, serverId?: string) {
   const { code, message = '' } = (failure ?? {}) as Partial<ApiError>
   const server = useAppStore.getState().servers.find((s) => s.id === serverId)
-  if (code === 'server_2')
-    return message === 'voice channel is full'
-      ? 'The room is full.'
-      : 'You don’t have permission. Your roles or channel permissions may have changed.'
+  // The server refuses for many reasons, and only these name a permission.
+  if (code === 'server_2' && message.startsWith('missing '))
+    return 'You don’t have permission. Your roles or channel permissions may have changed.'
+  if (code === 'server_2' && message === 'voice channel is full') return 'The room is full.'
   if (code === 'disconnected') return 'The server is disconnected. Reconnect before trying again.'
   if (code === 'timeout')
     return `${server ? serverName(server) : 'The server'} didn’t answer in time.`
@@ -495,8 +510,9 @@ let leaving: Promise<unknown> | null = null
 
 /**
  * Joins a room, also while another join waits: the last choice wins. `action`
- * replaces the join itself and must stop once `live` is false. `keepPage`
- * leaves the open page and its draft alone.
+ * replaces the join itself and must stop once `live` is false. The shell takes
+ * such a join only while no other one waits, so a waiting one ends first.
+ * `keepPage` leaves the open page and its draft alone.
  */
 export async function joinRoom(
   seat: Seat,
@@ -511,6 +527,13 @@ export async function joinRoom(
   const { busy, joining } = useVoiceStore.getState()
   if (busy || (joining && same(joining, seat))) return
   const { audio, keepPage } = options
+  if (options.action && joining) {
+    const left = leaveVoice().catch(() => {})
+    leaving = left
+    void left.then(() => {
+      if (leaving === left) leaving = null
+    })
+  }
   const live = wait(seat, false, options.name)
   try {
     // A leave that was asked for first must not end this join.
@@ -540,8 +563,14 @@ export async function joinRoom(
 /** Voice follows a moderator's move by itself. The window only shows it. */
 export function voiceMoved({ serverId, channelId, ended, error }: VoiceMove) {
   const seat = { serverId, channelId }
-  if (!ended) return void wait(seat, true)
-  const { joining } = useVoiceStore.getState()
+  const state = useVoiceStore.getState()
+  const { joining } = state
+  if (!ended) {
+    // The shell starts no move beside a join, so this one began before the
+    // join was pressed. The join is the later choice and ends it.
+    if (joining && !joining.moved && waitingJoin(state)) return
+    return void wait(seat, true)
+  }
   // Leaving, or a room chosen meanwhile, counts for more than the move.
   if (!joining?.moved || !same(joining, seat)) return
   if (error) {

@@ -218,7 +218,7 @@
   min-width: min(208px, 100%);
 }
 @media (max-height: 650px) {
-  .app-shell:has(> .update-return) .server-home {
+  .app-shell:has(.update-return) .server-home {
     padding-block: 16px;
   }
 }
@@ -230,9 +230,6 @@
   margin-top: 14px;
   width: fit-content;
   cursor: pointer;
-}
-.app-shell:has(> .update-return) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .update-return {
   display: flex;

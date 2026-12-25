@@ -67,6 +67,74 @@ it('keeps a notice about an open microphone when a route changes', () => {
   expect(notice()).toContain('sending silence')
 })
 
+it('closes the notice about a silent microphone once it is heard', () => {
+  device({ kind: 'silentInput', permission_denied: false })
+  device({ kind: 'inputHeard', low_quality: false })
+  expect(notice()).toBe('')
+})
+
+it('keeps the hands-free notice until a better microphone is heard', () => {
+  device({ kind: 'lowQualityInput', sample_rate: 16_000 })
+  device({ kind: 'inputHeard', low_quality: true })
+  expect(notice()).toContain('hands-free')
+  // Silence is the worse of the two. The mode is still true after it.
+  device({ kind: 'silentInput', permission_denied: false })
+  expect(notice()).toContain('sending silence')
+  device({ kind: 'inputHeard', low_quality: true })
+  expect(notice()).toContain('hands-free')
+  device({ kind: 'inputHeard', low_quality: false })
+  expect(notice()).toBe('')
+})
+
+it('keeps a failure to open a device when the microphone is heard', () => {
+  device({ kind: 'unavailable', message: 'audio device error' })
+  device({ kind: 'inputHeard', low_quality: false })
+  expect(notice()).toBe('audio device error')
+})
+
+it('closes a microphone notice when Apple voice processing takes over', () => {
+  device({ kind: 'silentInput', permission_denied: false })
+  device({ kind: 'appleVoiceProcessing', microphone_mode: 'standard' })
+  expect(notice()).toBe('')
+})
+
+it.each<VoiceDevicePayload>([
+  { kind: 'silentInput', permission_denied: false },
+  { kind: 'lowQualityInput', sample_rate: 8_000 },
+])('closes a $kind notice on leaving voice, not while switching', (state) => {
+  const active = {
+    playbackSession: 'one',
+    serverId: 'a',
+    channelId: 'room',
+    muted: false,
+    deafened: false,
+    ready: true,
+  }
+  useVoiceStore.setState({ active })
+  device(state)
+  const joining = {
+    serverId: 'a',
+    channelId: 'other',
+    name: 'Other',
+    moved: false,
+    left: true,
+    shown: true,
+    slow: false,
+  }
+  useVoiceStore.setState({ joining })
+  useVoiceStore.setState({ active: null })
+  useVoiceStore.setState({ active: { ...active, channelId: 'other' }, joining: null })
+  expect(notice()).not.toBe('')
+  useVoiceStore.setState({ active: null })
+  expect(notice()).toBe('')
+})
+
+it('keeps the reason why no device opened after leaving voice', () => {
+  device({ kind: 'permissionDenied' })
+  useVoiceStore.setState({ joining: null, active: null })
+  expect(notice()).toContain('Microphone access was denied')
+})
+
 it('reads the shortcut state again as soon as a pause begins or ends', async () => {
   const snapshot: Snapshot = {
     preferences: { ...empty, ptt: { trigger: { key: 'KeyV' } } },

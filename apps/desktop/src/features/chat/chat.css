@@ -245,11 +245,30 @@
   padding-top: 4px;
   margin-bottom: 12px;
 }
+/* In a low window the list of files gives way first and then the draft. Both
+   scroll, so the message box always stays inside the window. */
 .chat-composer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.chat-composer > * {
   flex: none;
+  min-width: 0;
+}
+.chat-composer > .chat-upload-list {
+  flex: 0 100 auto;
+  min-height: 0;
+}
+.chat-composer > .chat-editor {
+  flex: 0 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(36px, 1fr);
+  &:has(> .chat-target) {
+    grid-template-rows: auto minmax(36px, 1fr);
+  }
 }
 .chat-editor {
   position: relative;
@@ -306,6 +325,7 @@
   color: var(--text);
 }
 .chat-composer :is(textarea, .chat-draft) {
+  align-self: stretch;
   width: 100%;
   min-width: 0;
   min-height: 40px;

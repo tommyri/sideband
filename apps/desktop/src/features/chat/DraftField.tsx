@@ -216,7 +216,8 @@ export function DraftField({
     }
   }, [inline])
 
-  // Older webviews need explicit height when the plain textarea wraps.
+  // Older webviews need the number of lines when the plain textarea wraps. Lines
+  // rather than a height, so that it can still shrink in a low window.
   useLayoutEffect(() => {
     const field = editor.current
     if (
@@ -225,8 +226,13 @@ export function DraftField({
     )
       return
     const fit = () => {
-      field.style.height = 'auto'
-      field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`
+      const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(field)
+      const padding = parseFloat(paddingTop) + parseFloat(paddingBottom)
+      field.rows = 1
+      field.rows = Math.max(
+        1,
+        Math.round((field.scrollHeight - padding) / parseFloat(lineHeight)) || 1,
+      )
     }
     fit()
     if (typeof ResizeObserver === 'undefined') return

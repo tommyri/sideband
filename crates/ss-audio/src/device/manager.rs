@@ -42,8 +42,8 @@ struct ActiveStream {
     id: DeviceId,
     lost: Arc<AtomicBool>,
     reported: bool,
-    /// Capture only: the stream's counters, when it opened, and whether its
-    /// silence was already reported.
+    /// Capture only: the stream's counters, when it opened, and what was
+    /// already reported about it.
     silence: Option<Silence>,
 }
 
@@ -51,6 +51,8 @@ struct Silence {
     counters: Arc<Counters>,
     opened: Instant,
     reported: bool,
+    heard: bool,
+    low_quality: bool,
 }
 
 #[derive(Default)]
@@ -175,11 +177,12 @@ impl DeviceManager {
         if microphone_access() == MicrophoneAccess::Denied {
             return Err(Error::PermissionDenied);
         }
-        self.note_quality(&name, &stream);
         let silence = Silence {
             counters: stream.shared_counters(),
             opened: Instant::now(),
             reported: false,
+            heard: false,
+            low_quality: self.note_quality(&name, &stream),
         };
         self.watch(
             Direction::Capture,
@@ -234,9 +237,10 @@ impl DeviceManager {
         Ok(streams)
     }
 
-    fn note_quality(&self, name: &str, stream: &CaptureStream) {
+    /// Reports a hands-free path, and says whether it is one.
+    fn note_quality(&self, name: &str, stream: &CaptureStream) -> bool {
         if !is_low_quality_input(name, stream.device_rate()) {
-            return;
+            return false;
         }
         send(
             &self.tx,
@@ -245,6 +249,7 @@ impl DeviceManager {
                 sample_rate: stream.device_rate(),
             },
         );
+        true
     }
 
     fn watch(
@@ -414,6 +419,7 @@ fn poll_loop(stop: &AtomicBool, active: &Mutex<Active>, tx: &SyncSender<DeviceEv
             microphone_access,
             &mut events,
         );
+        note_sound(&mut guard.capture, &mut events);
         drop(guard);
         if !events.is_empty() {
             tracing::debug!(count = events.len(), "audio device inventory changed");
@@ -477,6 +483,25 @@ fn note_silence(
     });
 }
 
+/// Report the first sound from a capture stream. Once per stream, so that it
+/// ends a warning about this stream or about the one it replaced.
+fn note_sound(slot: &mut Option<ActiveStream>, events: &mut Vec<DeviceEvent>) {
+    let Some(stream) = slot else {
+        return;
+    };
+    let Some(silence) = stream.silence.as_mut() else {
+        return;
+    };
+    if silence.heard || stream.lost.load(Ordering::Acquire) || !silence.counters.has_signal() {
+        return;
+    }
+    silence.heard = true;
+    events.push(DeviceEvent::InputHeard {
+        id: stream.id.clone(),
+        low_quality: silence.low_quality,
+    });
+}
+
 fn send(tx: &SyncSender<DeviceEvent>, event: DeviceEvent) {
     match tx.try_send(event) {
         Ok(()) | Err(TrySendError::Disconnected(_)) => {}
@@ -496,7 +521,7 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    use super::{ActiveStream, MicrophoneAccess, SILENCE_GRACE, Silence, note_silence};
+    use super::{ActiveStream, MicrophoneAccess, SILENCE_GRACE, Silence, note_silence, note_sound};
     use crate::device::{Counters, DeviceEvent, DeviceId};
 
     fn capture(opened: Instant) -> (Option<ActiveStream>, Arc<Counters>) {
@@ -509,6 +534,8 @@ mod tests {
                 counters: Arc::clone(&counters),
                 opened,
                 reported: false,
+                heard: false,
+                low_quality: false,
             }),
         };
         (Some(slot), counters)
@@ -569,5 +596,57 @@ mod tests {
             &mut events,
         );
         assert_eq!(events, Vec::new());
+    }
+
+    #[test]
+    fn the_first_sound_after_a_silent_start_is_reported_once() {
+        let opened = Instant::now();
+        let later = opened + SILENCE_GRACE;
+        let (mut stream, counters) = capture(opened);
+        let mut poll = || {
+            let mut events = Vec::new();
+            note_silence(
+                &mut stream,
+                later,
+                || MicrophoneAccess::Granted,
+                &mut events,
+            );
+            note_sound(&mut stream, &mut events);
+            events
+        };
+        counters.callbacks.store(200, Ordering::Relaxed);
+        assert!(matches!(poll()[..], [DeviceEvent::SilentInput { .. }]));
+        assert_eq!(poll(), []);
+        counters.signal.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            poll()[..],
+            [DeviceEvent::InputHeard {
+                low_quality: false,
+                ..
+            }]
+        ));
+        assert_eq!(poll(), [], "reported once");
+    }
+
+    #[test]
+    fn a_hands_free_stream_says_so_with_its_first_sound() {
+        let (mut stream, counters) = capture(Instant::now());
+        stream
+            .as_mut()
+            .unwrap()
+            .silence
+            .as_mut()
+            .unwrap()
+            .low_quality = true;
+        counters.signal.store(true, Ordering::Relaxed);
+        let mut events = Vec::new();
+        note_sound(&mut stream, &mut events);
+        assert!(matches!(
+            events[..],
+            [DeviceEvent::InputHeard {
+                low_quality: true,
+                ..
+            }]
+        ));
     }
 }

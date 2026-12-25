@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { serverName } from '../../lib/serverName'
 import { refreshServers, useAppStore } from '../../store/app-store'
 import { reconnect } from '../onboarding/reconnect'
@@ -15,8 +14,10 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
   const view = useVoiceStore((s) => s.views[serverId])
   const busy = useVoiceStore((s) => s.busy)
   const startup = useLaunch((s) => s.current)
-  const [joining, setJoining] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const here = (seat: { serverId: string; channelId: string } | null) =>
+    seat?.serverId === serverId && seat.channelId === channelId
+  const joining = useVoiceStore((s) => here(s.joining))
+  const failed = useVoiceStore((s) => here(s.failed))
   if (!server || !member || startup?.phase.kind === 'connecting') return null
   const connected = server.status.kind === 'connected'
   if (
@@ -31,13 +32,15 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
   const waiting = ['connecting', 'reconnecting', 'restoring'].includes(server.status.kind)
   async function rejoin() {
     if (!server || busy || joining) return
-    setJoining(true)
-    setFailed(false)
     if (startup) stopLaunch()
     useAppStore.getState().selectServer(serverId)
+    // The voice bar can run this again later, so it reads what is true then.
     const action = async (live: () => boolean) => {
-      if (!connected) {
-        const result = await reconnect(server, {
+      const { servers, selectedServerId } = useAppStore.getState()
+      const current = servers.find((s) => s.id === serverId)
+      if (!current) throw cancelled
+      if (current.status.kind !== 'connected') {
+        const result = await reconnect(current, {
           profileId,
           userId,
           attempt: crypto.randomUUID(),
@@ -46,12 +49,12 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
         await refreshServers()
       }
       if (!live()) return
-      const current = await getServerView(serverId)
+      const latest = await getServerView(serverId)
       const app = useAppStore.getState()
-      if (app.selectedServerId !== serverId || app.connectOpen) throw cancelled
+      if (app.selectedServerId !== selectedServerId || app.connectOpen) throw cancelled
       if (
-        current.ownUserId !== userId ||
-        !current.channels.find((c) => c.id === channelId)?.canJoin
+        latest.ownUserId !== userId ||
+        !latest.channels.find((c) => c.id === channelId)?.canJoin
       ) {
         await refreshVoice(serverId)
         throw cancelled
@@ -67,8 +70,6 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
       if (live()) dismiss()
     }
     await joinRoom({ serverId, channelId }, { action, name })
-    setFailed(!!useVoiceStore.getState().failed)
-    setJoining(false)
   }
   return (
     <section className="update-return" aria-label="Return to voice">

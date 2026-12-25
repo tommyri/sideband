@@ -206,6 +206,11 @@ pub enum VoiceDeviceState {
         /// Granted hardware sample rate.
         sample_rate: u32,
     },
+    /// The microphone that is open delivers sound, so it is no longer silent.
+    InputHeard {
+        /// It is still on a speech-band path.
+        low_quality: bool,
+    },
     /// Apple's voice-processing path is active; the software chain is off.
     AppleVoiceProcessing {
         /// Control Center mode currently effective on this audio route.

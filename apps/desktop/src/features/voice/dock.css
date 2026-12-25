@@ -223,7 +223,7 @@
 /* Below the page, and as tall as what it holds, so it never covers anything. */
 .voice-bar {
   position: relative;
-  grid-row: 2;
+  grid-row: 3;
   min-width: 0;
   margin-left: calc(var(--rail-width, 66px) + var(--channels-width, 256px));
   background: var(--panel);
@@ -330,7 +330,7 @@
 .voice-message {
   min-height: 48px;
   padding: 4px 20px 4px 24px;
-  & > p {
+  & > .voice-text {
     flex: 1;
     min-width: 0;
     margin: 10px 12px 10px 10px;
@@ -338,12 +338,27 @@
     line-height: 20px;
     overflow-wrap: anywhere;
   }
+  & p {
+    margin: 0;
+  }
   & > svg {
     align-self: start;
     margin-top: 8px;
   }
   &[data-error] {
     color: var(--alert);
+  }
+}
+/* Whole lines. A longer text scrolls, so the message box and the buttons stay in the window. */
+.voice-text {
+  max-height: 100px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 4px;
+}
+@media (max-height: 700px) {
+  .voice-text {
+    max-height: 60px;
   }
 }
 .voice-dismiss {
@@ -368,7 +383,7 @@
   .voice-dock-container {
   display: none;
 }
-.app-shell:has([data-in-voice]) .voice-dock-container {
+.app-shell:has([data-in-voice]):not(:has(.server-directory)) .voice-dock-container {
   & .voice-dock {
     grid-template-columns: minmax(0, 1fr) 39px;
   }
@@ -516,11 +531,11 @@
   .voice-message {
     padding-left: 16px;
   }
-  .app-shell:has(.live-workspace[data-channels-open]) {
+  /* Above the voice bar, which takes the full width here. */
+  .app-shell:has(> .voice-bar):has(> .voice-dock-container) {
     --dock-height: 76px;
   }
-  /* Above the voice bar, which takes the full width here. */
-  .app-shell:has(.live-workspace[data-channels-open]) .voice-dock-container {
-    grid-row: 1 / 2;
+  .voice-dock-container {
+    grid-row: 1 / 3;
   }
 }

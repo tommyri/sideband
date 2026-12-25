@@ -13,6 +13,7 @@ import { serversChanged, useAppStore } from '../store/app-store'
 import { isTauri } from './tauri'
 import {
   deviceRouteChanged,
+  showDeviceNotice,
   voiceConnectionChanged,
   voiceMoved,
   scheduleVoiceRefresh,
@@ -24,6 +25,8 @@ import type { VoiceMove } from './generated/VoiceMove'
 import type { ViewEvent } from './generated/ViewEvent'
 import { revisions } from './view-revisions'
 import { receiveViewEvent, recoverViews, watchSessions } from '../store/view-sync'
+
+const handsFree = 'The microphone opened in low-quality hands-free mode.'
 
 let subscription: Promise<UnlistenFn> | undefined
 
@@ -92,24 +95,26 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               if (device.kind === 'routes') {
                 const open = device.capture !== 'missing' && device.playback !== 'missing'
                 deviceRouteChanged(deviceRouteText(device.capture, device.playback))
-                if (open && useVoiceStore.getState().deviceFailed)
-                  useVoiceStore.setState({ deviceNotice: '', deviceFailed: false })
+                if (open && useVoiceStore.getState().deviceProblem === 'failed') showDeviceNotice()
               }
-              const message =
-                device.kind === 'permissionDenied'
-                  ? 'Microphone access was denied. Allow it in system settings and rejoin voice.'
-                  : device.kind === 'unavailable'
-                    ? device.message
-                    : device.kind === 'silentInput'
-                      ? 'The microphone is sending silence. Check permission and your input device.'
-                      : device.kind === 'lowQualityInput'
-                        ? 'The microphone opened in low-quality hands-free mode.'
-                        : ''
-              if (message)
-                useVoiceStore.setState({
-                  deviceNotice: message,
-                  deviceFailed: device.kind === 'unavailable' || device.kind === 'permissionDenied',
-                })
+              if (device.kind === 'permissionDenied')
+                showDeviceNotice(
+                  'failed',
+                  'Microphone access was denied. Allow it in system settings and rejoin voice.',
+                )
+              if (device.kind === 'unavailable') showDeviceNotice('failed', device.message)
+              if (device.kind === 'silentInput')
+                showDeviceNotice(
+                  'silent',
+                  'The microphone is sending silence. Check permission and your input device.',
+                )
+              if (device.kind === 'lowQualityInput') showDeviceNotice('handsFree', handsFree)
+              if (device.kind === 'inputHeard' || device.kind === 'appleVoiceProcessing') {
+                const { deviceProblem } = useVoiceStore.getState()
+                const poor = device.kind === 'inputHeard' && device.low_quality
+                if (poor && deviceProblem === 'silent') showDeviceNotice('handsFree', handsFree)
+                else if (!poor && deviceProblem && deviceProblem !== 'failed') showDeviceNotice()
+              }
             }
             if (
               !scoped &&
