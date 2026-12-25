@@ -806,6 +806,15 @@ impl State {
             Msg::MessageDeleted(event) => return self.message(event.message, true, false),
             Msg::ReadStateUpdated(event) => {
                 let key = id(&event.channel_id)?;
+                // Reads on two devices at once can arrive in either order,
+                // and the cursor only advances.
+                if self
+                    .read_states
+                    .get(&key)
+                    .is_some_and(|held| held.last_read_message_id > event.last_read_message_id)
+                {
+                    return Ok(E::ReadStatesChanged);
+                }
                 self.read_states.insert(
                     key,
                     v1::ReadState {
@@ -1102,6 +1111,32 @@ mod tests {
         assert!(crate::unread::is_unread(&old.read(), dm));
     }
 
+    /// Reads on two devices at once can reach a third in either order.
+    #[test]
+    fn a_late_read_update_does_not_move_the_cursor_back() {
+        let (own, dm) = (Id::generate(), Id::generate());
+        let mut keys: Vec<Id> = (0..3).map(|_| Id::generate()).collect();
+        keys.sort();
+        let store = dm_store(true, own, dm, keys[0]);
+        let read = |key, count| {
+            store
+                .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                    channel_id: wire(dm),
+                    last_read_message_id: wire(key),
+                    mention_count: count,
+                    unread_count: count,
+                }))
+                .unwrap();
+            let read = store.read().read_states[&dm].clone();
+            assert_eq!(read.mention_count, read.unread_count);
+            (read.last_read_message_id, read.unread_count)
+        };
+        assert_eq!(read(keys[2], 1), (wire(keys[2]), 1));
+        assert_eq!(read(keys[1], 2), (wire(keys[2]), 1));
+        // The same position still brings a newer count.
+        assert_eq!(read(keys[2], 0), (wire(keys[2]), 0));
+    }
+
     #[test]
     fn another_device_reading_an_unloaded_dm_invalidates_the_subtotal() {
         let store = dm_store(true, Id::generate(), Id::generate(), Id::generate());
@@ -1183,6 +1218,7 @@ mod tests {
         store
             .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
                 channel_id: wire(announced),
+                last_read_message_id: wire(Id::generate()),
                 unread_count: 3,
                 ..Default::default()
             }))

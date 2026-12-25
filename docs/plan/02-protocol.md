@@ -198,7 +198,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `EditMessage` | `message_id`, `content`, `emoji_bindings?`, `card[]` | Explicit bindings include the base edit timestamp. An empty `card` (tag 4) removes the one the message had |
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
-| `MarkRead` | `channel_id`, `message_id` | |
+| `MarkRead` | `channel_id`, `message_id` | Only advances the read cursor. A cursor already past `message_id` stays, and `ReadStateUpdated` reports it |
 | `SetTopicFollowed` | `topic_id`, `followed` | Follow or stop following a [topic](#groups-and-topics) (tag 66). Repeating it is fine. At most 500 topics. Bots get `FORBIDDEN` |
 | `ListFollowedTopics` | | The topics this member follows in channels they can see (tag 67). Acked with `FollowedTopics` |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
@@ -272,7 +272,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `TrackRemoved` | `track_id` | |
 | `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?`, `followed` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), `topic` and `group` (tags 18 and 19, see [Groups and topics](#groups-and-topics)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `test` (tag 17) marks a post sent from the webhook settings. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
-| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
+| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user with the stored cursor and its counts. Ignore one older than the cursor held: two marks at once can arrive in either order. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `TopicFollowChanged` | `topic_id`, `followed` | To the member's own other connections only, so their devices agree (tag 44) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
