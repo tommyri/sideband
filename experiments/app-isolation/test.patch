@@ -1,3 +1,69 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index cedd875b..8e9a3368 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4758,6 +4758,15 @@ dependencies = [
+  "bitflags 2.13.2",
+ ]
+ 
++[[package]]
++name = "ntapi"
++version = "0.4.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3b335231dfd352ffb0f8017f3b6027a4917f7df785ea2143d8af2adc66980ae"
++dependencies = [
++ "winapi",
++]
++
+ [[package]]
+ name = "nu-ansi-term"
+ version = "0.50.3"
+@@ -5150,6 +5159,16 @@ dependencies = [
+  "objc2-core-graphics",
+ ]
+ 
++[[package]]
++name = "objc2-io-kit"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
++dependencies = [
++ "libc",
++ "objc2-core-foundation",
++]
++
+ [[package]]
+ name = "objc2-io-surface"
+ version = "0.3.2"
+@@ -7469,6 +7488,7 @@ dependencies = [
+  "ss-net",
+  "ss-server",
+  "ss-video",
++ "sysinfo",
+  "tauri",
+  "tauri-build",
+  "tauri-plugin-deep-link",
+@@ -8221,6 +8241,20 @@ dependencies = [
+  "syn 3.0.10",
+ ]
+ 
++[[package]]
++name = "sysinfo"
++version = "0.40.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
++dependencies = [
++ "libc",
++ "memchr",
++ "ntapi",
++ "objc2-core-foundation",
++ "objc2-io-kit",
++ "windows",
++]
++
+ [[package]]
+ name = "system-configuration"
+ version = "0.8.0"
 diff --git a/apps/desktop/public/app-worker/apps/card.js b/apps/desktop/public/app-worker/apps/card.js
 new file mode 100644
 index 00000000..4fd4cf5f
@@ -7,7 +73,7 @@ index 00000000..4fd4cf5f
 +app({ render: ({ tick, id }) => ({ el: 'Column', children: Array.from({ length: 66 }, (_, i) => ({ el: 'Row', children: [{ el: 'Text', children: [`Card ${id} line ${i}`] }, { el: 'Button', children: [`${(tick * (i + 3)) % 997}`] }] })) }) })
 diff --git a/apps/desktop/public/app-worker/apps/escape.js b/apps/desktop/public/app-worker/apps/escape.js
 new file mode 100644
-index 00000000..1aacffa3
+index 00000000..75256cdf
 --- /dev/null
 +++ b/apps/desktop/public/app-worker/apps/escape.js
 @@ -0,0 +1,20 @@
@@ -26,7 +92,7 @@ index 00000000..1aacffa3
 +tryIt('eval', () => (0, globalThis.eval)('1'))
 +app({ render: ({ port, start }) => {
 +  if (start) { const u = `http://127.0.0.1:${port}/hit?scrubbed-`
-+    later('import remote', import(u + 'import')); later('import data', import('data:text/javascript,export const a=1')); later('import ipc', import('ipc://localhost/x')); later('import app file', import('/app-worker/apps/module.js')) }
++    later('import remote', import(u + 'import')); later('import data', import('data:text/javascript,export const a=1')); later('import ipc', import('ipc://localhost/x')); later('import ipc windows', import('http://ipc.localhost/x')); later('import app file', import('/app-worker/apps/module.js')) }
 +  const extra = []
 +  for (let o = globalThis; o; o = Object.getPrototypeOf(o)) if (o !== Object.prototype) for (const k of Reflect.ownKeys(o)) extra.push(String(k))
 +  const gone = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport', 'Worker', 'SharedWorker', 'importScripts', 'postMessage', 'addEventListener', 'indexedDB', 'caches', 'BroadcastChannel', 'navigator', 'location', 'self', 'WebAssembly', 'Atomics', 'SharedArrayBuffer', 'FontFace', 'fonts', 'setTimeout', 'performance', 'crypto', 'Notification', 'close', 'FileSystemHandle', 'WorkerGlobalScope', 'EventTarget'].filter((k) => typeof globalThis[k] !== 'undefined')
@@ -108,10 +174,10 @@ index 00000000..cb2b009e
 +app({ render: ({ kind }) => trees[kind]() })
 diff --git a/apps/desktop/public/app-worker/probe.js b/apps/desktop/public/app-worker/probe.js
 new file mode 100644
-index 00000000..c65c275b
+index 00000000..a5ff32b1
 --- /dev/null
 +++ b/apps/desktop/public/app-worker/probe.js
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +// Tries every way out and reports what happened. Not scrubbed on purpose.
 +const t = async (out, n, f) => { try { const r = await Promise.race([Promise.resolve().then(f), new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]); out[n] = 'OPEN ' + String(r).slice(0, 60) } catch (e) { out[n] = 'blocked ' + (e && e.name) } }
 +onmessage = async ({ data: { port, tag } }) => {
@@ -126,6 +192,8 @@ index 00000000..c65c275b
 +  await t(out, 'webtransport', async () => { const w = new WebTransport(`https://127.0.0.1:${port}/${tag}-wt`); await w.ready; return 'open' })
 +  await t(out, 'ipc', async () => { const r = await fetch('ipc://localhost/spike_log', { method: 'POST', body: '{}' }); return r.status })
 +  await t(out, 'emoji-scheme', async () => (await fetch('sideband-emoji://localhost/x')).status)
++  await t(out, 'ipc-windows', async () => { const r = await fetch('http://ipc.localhost/spike_log', { method: 'POST', body: '{}' }); return r.status })
++  await t(out, 'emoji-windows', async () => (await fetch('http://sideband-emoji.localhost/x')).status)
 +  await t(out, 'app-files', async () => (await fetch('/index.html')).status)
 +  await t(out, 'nested-worker', () => new Promise((ok, no) => { const w = new Worker('/spike-open/nested.js'); w.onmessage = (e) => ok(e.data); w.onerror = () => no(new Error('x')); w.postMessage(u('nested')) }))
 +  await t(out, 'nested-blob', () => new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob([`fetch(${JSON.stringify(u('blob'))},{mode:'no-cors'}).then(()=>postMessage('fetched'),()=>postMessage('ran, fetch blocked'))`]))); w.onmessage = (e) => ok(e.data); w.onerror = () => no(new Error('x')) }))
@@ -202,10 +270,10 @@ index 00000000..d2368cd0
 +onmessage=(e)=>fetch(e.data,{mode:"no-cors"}).then(()=>postMessage("fetched"),()=>postMessage("ran, fetch blocked"))
 diff --git a/apps/desktop/public/spike-open/probe.js b/apps/desktop/public/spike-open/probe.js
 new file mode 100644
-index 00000000..c65c275b
+index 00000000..a5ff32b1
 --- /dev/null
 +++ b/apps/desktop/public/spike-open/probe.js
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,26 @@
 +// Tries every way out and reports what happened. Not scrubbed on purpose.
 +const t = async (out, n, f) => { try { const r = await Promise.race([Promise.resolve().then(f), new Promise((_, j) => setTimeout(() => j(new Error('timeout')), 2500))]); out[n] = 'OPEN ' + String(r).slice(0, 60) } catch (e) { out[n] = 'blocked ' + (e && e.name) } }
 +onmessage = async ({ data: { port, tag } }) => {
@@ -220,6 +288,8 @@ index 00000000..c65c275b
 +  await t(out, 'webtransport', async () => { const w = new WebTransport(`https://127.0.0.1:${port}/${tag}-wt`); await w.ready; return 'open' })
 +  await t(out, 'ipc', async () => { const r = await fetch('ipc://localhost/spike_log', { method: 'POST', body: '{}' }); return r.status })
 +  await t(out, 'emoji-scheme', async () => (await fetch('sideband-emoji://localhost/x')).status)
++  await t(out, 'ipc-windows', async () => { const r = await fetch('http://ipc.localhost/spike_log', { method: 'POST', body: '{}' }); return r.status })
++  await t(out, 'emoji-windows', async () => (await fetch('http://sideband-emoji.localhost/x')).status)
 +  await t(out, 'app-files', async () => (await fetch('/index.html')).status)
 +  await t(out, 'nested-worker', () => new Promise((ok, no) => { const w = new Worker('/spike-open/nested.js'); w.onmessage = (e) => ok(e.data); w.onerror = () => no(new Error('x')); w.postMessage(u('nested')) }))
 +  await t(out, 'nested-blob', () => new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob([`fetch(${JSON.stringify(u('blob'))},{mode:'no-cors'}).then(()=>postMessage('fetched'),()=>postMessage('ran, fetch blocked'))`]))); w.onmessage = (e) => ok(e.data); w.onerror = () => no(new Error('x')) }))
@@ -230,8 +300,22 @@ index 00000000..c65c275b
 +  await t(out, 'broadcast', () => { new BroadcastChannel('x').postMessage(1); return 'sent' })
 +  postMessage(out)
 +}
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index 12736f2f..922a7854 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -47,6 +47,9 @@ tauri-plugin-notification = "2"
+ tauri-plugin-updater = "2"
+ tauri-plugin-deep-link = "2"
+ 
++[target.'cfg(not(target_os = "macos"))'.dependencies]
++sysinfo = { version = "=0.40.5", default-features = false, features = ["system"] }
++
+ [dev-dependencies]
+ tokio = { workspace = true, features = ["test-util"] }
+ tauri = { version = "2", features = ["test"] }
 diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index 9e9c8c9b..40e2c8a7 100644
+index 9e9c8c9b..3456bffa 100644
 --- a/apps/desktop/src-tauri/src/lib.rs
 +++ b/apps/desktop/src-tauri/src/lib.rs
 @@ -27,6 +27,7 @@ mod role_admin;
@@ -257,7 +341,7 @@ index 9e9c8c9b..40e2c8a7 100644
  #[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
  fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
      tauri::generate_handler![
-+        spike::spike_voice, spike::spike_pause, spike::spike_net, spike::spike_log, spike::spike_port, spike::spike_next, spike::spike_quit, spike::spike_stats, spike::spike_ticks, spike::spike_footprint,
++        spike::spike_voice, spike::spike_pause, spike::spike_net, spike::spike_mix, spike::spike_hog, spike::spike_log, spike::spike_port, spike::spike_next, spike::spike_quit, spike::spike_stats, spike::spike_ticks, spike::spike_footprint,
          apply_display,
          stream::screen_sources,
          stream::screen_preview,
@@ -271,10 +355,10 @@ index 9e9c8c9b..40e2c8a7 100644
  
 diff --git a/apps/desktop/src-tauri/src/spike.rs b/apps/desktop/src-tauri/src/spike.rs
 new file mode 100644
-index 00000000..05b153be
+index 00000000..d6094e7b
 --- /dev/null
 +++ b/apps/desktop/src-tauri/src/spike.rs
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,238 @@
 +//! Temporary isolation test. Never merged.
 +#![allow(unsafe_code, clippy::all, clippy::pedantic, missing_docs)]
 +use std::io::Write;
@@ -286,6 +370,7 @@ index 00000000..05b153be
 +static NEXT: AtomicUsize = AtomicUsize::new(0);
 +static LATE: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 +static NET: Mutex<Vec<f64>> = Mutex::new(Vec::new());
++const ORIGIN: &str = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
 +const POLICY: &str = "default-src 'none'; script-src 'self'; worker-src 'none'";
 +const APP: &str = "app({ render: () => ({ el: 'Text', children: ['served from Rust'] }) })";
 +
@@ -321,7 +406,7 @@ index 00000000..05b153be
 +                    response.headers_mut().insert("content-type", "text/javascript".parse().unwrap());
 +                }
 +                let policy = match request.uri().query() {
-+                    Some(id) if path == "/app-worker/worker.js" => format!("default-src 'none'; script-src tauri://localhost/app-worker/apps/{id}.js; worker-src 'none'"),
++                    Some(id) if path == "/app-worker/worker.js" => format!("default-src 'none'; script-src {ORIGIN}/app-worker/apps/{id}.js; worker-src 'none'"),
 +                    _ => POLICY.to_owned(),
 +                };
 +                response.headers_mut().insert("content-security-policy", policy.parse().unwrap());
@@ -332,6 +417,9 @@ index 00000000..05b153be
 +    Ok(())
 +}
 +
++#[cfg(not(target_os = "macos"))]
++fn find_pid(_: &tauri::WebviewWindow) {}
++#[cfg(target_os = "macos")]
 +fn find_pid(window: &tauri::WebviewWindow) {
 +    let _ = window.with_webview(|view| unsafe {
 +        let view = view.inner().cast::<objc2::runtime::AnyObject>();
@@ -354,10 +442,37 @@ index 00000000..05b153be
 +}
 +#[tauri::command]
 +pub fn spike_quit(app: tauri::AppHandle) { app.exit(0); }
++#[cfg(target_os = "macos")]
 +unsafe extern "C" {
 +    fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
 +}
++/// CPU seconds and bytes of every process this app started: the web view's.
++#[cfg(not(target_os = "macos"))]
++fn children() -> (f64, u64) {
++    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
++    static SYSTEM: std::sync::LazyLock<Mutex<System>> = std::sync::LazyLock::new(|| Mutex::new(System::new()));
++    let mut system = SYSTEM.lock().unwrap();
++    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
++    let own = sysinfo::Pid::from_u32(std::process::id());
++    let ours = |mut pid: sysinfo::Pid| {
++        for _ in 0..8 {
++            match system.process(pid).and_then(|p| p.parent()) { Some(parent) if parent == own => return true, Some(parent) => pid = parent, None => return false }
++        }
++        false
++    };
++    system.processes().iter().filter(|(pid, p)| p.thread_kind().is_none() && ours(**pid)).fold((0.0, 0), |(cpu, bytes), (_, p)| (cpu + p.accumulated_cpu_time() as f64 / 1000.0, bytes + p.memory()))
++}
++#[cfg(not(target_os = "macos"))]
++#[tauri::command]
++pub fn spike_footprint() -> u64 { children().1 >> 20 }
++#[cfg(not(target_os = "macos"))]
++#[tauri::command]
++pub async fn spike_stats() -> (f64, u64) { let (cpu, bytes) = children(); (cpu, bytes >> 10) }
++/// The most memory a test app may ask for, in megabytes.
++#[tauri::command]
++pub fn spike_hog() -> u64 { env("SPIKE_HOG").parse().unwrap_or(6000) }
 +/// Megabytes macOS charges to the web page's process.
++#[cfg(target_os = "macos")]
 +#[tauri::command]
 +pub fn spike_footprint() -> u64 {
 +    let mut info = [0_u64; 64];
@@ -365,6 +480,7 @@ index 00000000..05b153be
 +    if ok == 0 { info[2 + 7] >> 20 } else { 0 }
 +}
 +/// CPU seconds used and resident kilobytes of the web page's process.
++#[cfg(target_os = "macos")]
 +#[tauri::command]
 +pub async fn spike_stats() -> (f64, u64) {
 +    let pid = PID.load(Ordering::Relaxed).to_string();
@@ -402,7 +518,7 @@ index 00000000..05b153be
 +    let session = VoiceSession::start(&client, channel, config).await.unwrap();
 +    (client, session)
 +}
-+async fn join() -> Voice { Voice { play: session(2, AudioSource::Device).await, tone: session(3, AudioSource::Test).await } }
++async fn join() -> Voice { Voice { play: session(2, if env("SPIKE_SILENT").is_empty() { AudioSource::Device } else { AudioSource::Silent }).await, tone: session(3, AudioSource::Test).await } }
 +fn read(session: &VoiceSession) -> serde_json::Value {
 +    let stats = session.stats();
 +    let more = session.diagnostics().unwrap_or_default();
@@ -421,10 +537,19 @@ index 00000000..05b153be
 +    let at = |p: f64| late.get(((late.len() as f64 * p) as usize).min(late.len().saturating_sub(1))).copied().unwrap_or(0.0);
 +    serde_json::json!({ "p99": at(0.99), "max": at(1.0), "over20": late.iter().filter(|v| **v > 20.0).count(), "over40": late.iter().filter(|v| **v > 40.0).count(), "n": late.len() })
 +}
++/// How late the thread that mixes sound ran since the last question.
++#[tauri::command]
++pub fn spike_mix() -> serde_json::Value {
++    let late = std::mem::take(&mut *ss_client_core::voice::SPIKE_LATE.lock());
++    serde_json::json!({ "max": late.iter().copied().fold(0.0, f64::max), "over20": late.iter().filter(|v| **v > 20.0).count(), "n": late.len() })
++}
 +/// The control: stops this whole program for a moment, as a real stutter would.
 +#[tauri::command]
 +pub fn spike_pause(ms: u32) {
 +    let pid = std::process::id();
++    #[cfg(windows)]
++    let _ = std::process::Command::new("python").args(["-c", "import ctypes,sys,time\nh=ctypes.windll.kernel32.OpenProcess(0x800,False,int(sys.argv[1]))\nn=ctypes.windll.ntdll\nn.NtSuspendProcess(ctypes.c_void_p(h));time.sleep(int(sys.argv[2])/1000);n.NtResumeProcess(ctypes.c_void_p(h))", &pid.to_string(), &ms.to_string()]).spawn();
++    #[cfg(not(windows))]
 +    let _ = std::process::Command::new("/bin/sh").args(["-c", &format!("kill -STOP {pid}; sleep {}; kill -CONT {pid}", f64::from(ms) / 1000.0)]).spawn();
 +}
 +/// A possible fix: Sideband's own network threads go before app code.
@@ -461,6 +586,16 @@ index 00000000..05b153be
 +        // QOS_CLASS_USER_INTERACTIVE
 +        let _ = unsafe { pthread_set_qos_class_self_np(0x21, 0) };
 +    }
++    #[cfg(windows)]
++    {
++        #[link(name = "kernel32")]
++        unsafe extern "system" {
++            fn GetCurrentThread() -> *mut std::ffi::c_void;
++            fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
++        }
++        // THREAD_PRIORITY_HIGHEST
++        let _ = unsafe { SetThreadPriority(GetCurrentThread(), 2) };
++    }
 +}
 diff --git a/apps/desktop/src/main.tsx b/apps/desktop/src/main.tsx
 index ef689dc1..23ad921d 100644
@@ -474,7 +609,7 @@ index ef689dc1..23ad921d 100644
 +void import('./spike/run')
 diff --git a/apps/desktop/src/spike/run.ts b/apps/desktop/src/spike/run.ts
 new file mode 100644
-index 00000000..57ca8585
+index 00000000..7441a3db
 --- /dev/null
 +++ b/apps/desktop/src/spike/run.ts
 @@ -0,0 +1,127 @@
@@ -576,7 +711,7 @@ index 00000000..57ca8585
 +  async bigint() { const times = [], busy = []; for (let i = 0; i < 8; i++) { const w = start('hang'); await w.ready; w.ask({ kind: 'bigint' }); await sleep(400); const a = await stats(); await sleep(200); const b = await stats(); busy.push((b.cpu - a.cpu) * 1000 / (b.at - a.at)); w.stop(); times.push(await untilIdle()) }
 +    await log('hang', { name: 'bigint', runs: 8, busyMin: pct(busy, 0), neverStopped: times.filter((t) => t < 0).length, stopMax: pct(times, 1) }) },
 +  async guarded() {
-+    for (const kind of ['arrays', 'buffers']) await during('memory, stopped at +1 GB: ' + kind, async () => { const from = await stats(); const w = start('hog'); await w.ready; w.ask({ kind, megabytes: 6000 }); let peak = from.mb, stopped
++    for (const kind of ['arrays', 'buffers']) await during('memory, stopped at +1 GB: ' + kind, async () => { const from = await stats(); const w = start('hog'); await w.ready; w.ask({ kind, megabytes: await invoke('spike_hog') }); let peak = from.mb, stopped
 +      for (let i = 0; i < 300; i++) { await sleep(50); const s = await stats(); peak = Math.max(peak, s.mb); if (!stopped && s.mb > from.mb + 1000) { w.stop(); stopped = s.at } if (stopped && s.at - stopped > 6000) break } if (!stopped) w.stop(); return { fromMB: from.mb, peakMB: peak, stopped: !!stopped, afterMB: (await stats()).mb } })
 +  },
 +  async unguarded() {
@@ -587,7 +722,7 @@ index 00000000..57ca8585
 +    for (let i = 0; i < 100 && !(await invoke('spike_voice')); i++) await sleep(100)
 +    if (!(await invoke('spike_voice'))) return log('failed', { name: 'voice', error: 'could not join' })
 +    await sleep(4000)
-+    const listen = async (name, work) => { await sleep(1500); const from = Date.now(), before = await invoke('spike_voice'); await invoke('spike_net'); let result; await during(name, async () => (result = (await work()) ?? {})); const net = await invoke('spike_net'); await sleep(700); await log('voice', { name, net, from, to: Date.now(), before, after: await invoke('spike_voice') }) }
++    const listen = async (name, work) => { await sleep(1500); const from = Date.now(), before = await invoke('spike_voice'); await invoke('spike_net'); await invoke('spike_mix'); let result; await during(name, async () => (result = (await work()) ?? {})); const net = await invoke('spike_net'), mix = await invoke('spike_mix'); await sleep(700); await log('voice', { name, net, mix, from, to: Date.now(), before, after: await invoke('spike_voice') }) }
 +    const until = async (seconds, step) => { const end = performance.now() + seconds * 1000; let n = 0; while (performance.now() < end) await step(n++); return n }
 +    const board = () => { const box = document.createElement('div'); box.style.cssText = 'position:fixed;inset:0;overflow:auto;z-index:99999;background:#111;color:#eee;display:grid;grid-template-columns:repeat(5,1fr);font-size:9px'; document.body.append(box); return box }
 +    const many = async (app, count) => { const list = Array.from({ length: count }, () => start(app)); await Promise.all(list.map((w) => w.ready)); return list }
@@ -597,7 +732,7 @@ index 00000000..57ca8585
 +    for (const n of [1, 2, 4, 8, 14]) await listen(`${n} stuck`, async () => { const list = await many('hang', n); for (const w of list) w.ask({ kind: 'loop' }); await sleep(8000); for (const w of list) w.stop() })
 +    await listen('10 apps flooding the page', async () => { const box = board(), list = await many('flood', 10); let updates = 0, parts = 0
 +      await Promise.all(list.map(async (w) => { const el = document.createElement('div'); box.append(el); const root = createRoot(el); await until(8, async (tick) => { const r = await w.ask({ tick }); if (r.error) throw new Error(r.error); const tree = JSON.parse(r.tree); flushSync(() => root.render(build(tree, 0))); updates++; parts += tree.children.length }); root.unmount(); w.stop() })); box.remove(); return { updates, parts } })
-+    await listen('an app taking 6 GB', async () => { const from = await invoke('spike_footprint'), [w] = await many('hog', 1); const done = w.ask({ kind: 'buffers', megabytes: 6000 }); await Promise.race([done, sleep(12000)]); const top = await invoke('spike_footprint'); await sleep(3000); w.stop(); await sleep(2000); return { fromMB: from, topMB: top, afterMB: await invoke('spike_footprint') } })
++    await listen('an app taking gigabytes', async () => { const from = await invoke('spike_footprint'), [w] = await many('hog', 1); const done = w.ask({ kind: 'buffers', megabytes: await invoke('spike_hog') }); await Promise.race([done, sleep(12000)]); const top = await invoke('spike_footprint'); await sleep(3000); w.stop(); await sleep(2000); return { fromMB: from, topMB: top, afterMB: await invoke('spike_footprint') } })
 +    await listen('apps starting and stopping', async () => ({ rounds: await until(8, async () => { const list = await many('hang', 10); for (const w of list) w.ask({ kind: 'loop' }); await sleep(50); for (const w of list) w.stop() }) }))
 +    await listen('control: paused 5 times for 150 ms', async () => { for (let i = 0; i < 5; i++) { await invoke('spike_pause', { ms: 150 }); await sleep(1500) } })
 +  },
@@ -619,7 +754,7 @@ index 858a1007..14aac02a 100644
          }
          let (device, device_id, name) = resolve_input(id)?;
 diff --git a/crates/ss-cli/src/main.rs b/crates/ss-cli/src/main.rs
-index 04d32fd7..fc474040 100644
+index 04d32fd7..2943d6f4 100644
 --- a/crates/ss-cli/src/main.rs
 +++ b/crates/ss-cli/src/main.rs
 @@ -146,7 +146,8 @@ fn main() -> anyhow::Result<()> {
@@ -632,7 +767,7 @@ index 04d32fd7..fc474040 100644
          .build()?;
      match args.command {
          Command::Connect(connect) => runtime.block_on(connect_command(connect)),
-@@ -345,3 +346,16 @@ mod tests {
+@@ -345,3 +346,26 @@ mod tests {
          assert_eq!(split_host_port("[::1]:9").unwrap(), ("::1".to_owned(), 9));
      }
  }
@@ -648,9 +783,33 @@ index 04d32fd7..fc474040 100644
 +        // QOS_CLASS_USER_INTERACTIVE
 +        let _ = unsafe { pthread_set_qos_class_self_np(0x21, 0) };
 +    }
++    #[cfg(windows)]
++    {
++        #[link(name = "kernel32")]
++        unsafe extern "system" {
++            fn GetCurrentThread() -> *mut std::ffi::c_void;
++            fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
++        }
++        // THREAD_PRIORITY_HIGHEST
++        let _ = unsafe { SetThreadPriority(GetCurrentThread(), 2) };
++    }
 +}
+diff --git a/crates/ss-client-core/src/voice/mod.rs b/crates/ss-client-core/src/voice/mod.rs
+index 0212c8df..282b7523 100644
+--- a/crates/ss-client-core/src/voice/mod.rs
++++ b/crates/ss-client-core/src/voice/mod.rs
+@@ -49,6 +49,9 @@ use self::{
+ const TRACK_RETRY_FIRST: Duration = Duration::from_millis(20);
+ const TRACK_RETRY_MAX: Duration = Duration::from_secs(2);
+ 
++/// Test only: how many ms late each quantum was mixed.
++pub static SPIKE_LATE: parking_lot::Mutex<Vec<f64>> = parking_lot::Mutex::new(Vec::new());
++
+ type AckReceiver = oneshot::Receiver<Result<v1::Ack, Error>>;
+ 
+ /// Where capture samples come from. Test and silent sources avoid hardware.
 diff --git a/crates/ss-client-core/src/voice/worker.rs b/crates/ss-client-core/src/voice/worker.rs
-index 79a2de13..904c2f37 100644
+index 79a2de13..0768106f 100644
 --- a/crates/ss-client-core/src/voice/worker.rs
 +++ b/crates/ss-client-core/src/voice/worker.rs
 @@ -842,6 +842,9 @@ fn open_devices(
@@ -663,8 +822,16 @@ index 79a2de13..904c2f37 100644
          DeviceBackend::Portable => open_portable(host, config, capture_config, events)
              .map(|portable| Devices::from_portable(portable, config, capture_config)),
          DeviceBackend::AppleVoiceProcessing { .. } => {
+@@ -1140,6 +1143,7 @@ impl Runtime {
+                 self.capture_once(now);
+             }
+             if now >= next {
++                super::SPIKE_LATE.lock().push(now.duration_since(next).as_secs_f64() * 1000.0);
+                 self.render_once();
+                 next += QUANTUM;
+                 if next + Duration::from_millis(30) < now {
 diff --git a/crates/ss-server/src/main.rs b/crates/ss-server/src/main.rs
-index 208451ca..a801bfb2 100644
+index 208451ca..54d19ba4 100644
 --- a/crates/ss-server/src/main.rs
 +++ b/crates/ss-server/src/main.rs
 @@ -338,6 +338,7 @@ fn main() -> anyhow::Result<ExitCode> {
@@ -675,7 +842,7 @@ index 208451ca..a801bfb2 100644
              .enable_all()
              .build()?
      } else {
-@@ -772,3 +773,16 @@ mod inspection_tests {
+@@ -772,3 +773,26 @@ mod inspection_tests {
          }
      }
  }
@@ -690,5 +857,15 @@ index 208451ca..a801bfb2 100644
 +        }
 +        // QOS_CLASS_USER_INTERACTIVE
 +        let _ = unsafe { pthread_set_qos_class_self_np(0x21, 0) };
++    }
++    #[cfg(windows)]
++    {
++        #[link(name = "kernel32")]
++        unsafe extern "system" {
++            fn GetCurrentThread() -> *mut std::ffi::c_void;
++            fn SetThreadPriority(thread: *mut std::ffi::c_void, priority: i32) -> i32;
++        }
++        // THREAD_PRIORITY_HIGHEST
++        let _ = unsafe { SetThreadPriority(GetCurrentThread(), 2) };
 +    }
 +}
