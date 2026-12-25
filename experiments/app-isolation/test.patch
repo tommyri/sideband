@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index cedd875b..8e9a3368 100644
+index 8a144228..5792690e 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -4758,6 +4758,15 @@ dependencies = [
@@ -35,7 +35,7 @@ index cedd875b..8e9a3368 100644
  [[package]]
  name = "objc2-io-surface"
  version = "0.3.2"
-@@ -7469,6 +7488,7 @@ dependencies = [
+@@ -7471,6 +7490,7 @@ dependencies = [
   "ss-net",
   "ss-server",
   "ss-video",
@@ -43,7 +43,7 @@ index cedd875b..8e9a3368 100644
   "tauri",
   "tauri-build",
   "tauri-plugin-deep-link",
-@@ -8221,6 +8241,20 @@ dependencies = [
+@@ -8224,6 +8244,20 @@ dependencies = [
   "syn 3.0.10",
  ]
  
@@ -301,10 +301,10 @@ index 00000000..a5ff32b1
 +  postMessage(out)
 +}
 diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
-index 12736f2f..922a7854 100644
+index 928c3593..a2099b71 100644
 --- a/apps/desktop/src-tauri/Cargo.toml
 +++ b/apps/desktop/src-tauri/Cargo.toml
-@@ -47,6 +47,9 @@ tauri-plugin-notification = "2"
+@@ -48,6 +48,9 @@ tauri-plugin-notification = "2"
  tauri-plugin-updater = "2"
  tauri-plugin-deep-link = "2"
  
@@ -315,29 +315,32 @@ index 12736f2f..922a7854 100644
  tokio = { workspace = true, features = ["test-util"] }
  tauri = { version = "2", features = ["test"] }
 diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index 9e9c8c9b..7c9c0d28 100644
+index dad26a3d..6abfb8f3 100644
 --- a/apps/desktop/src-tauri/src/lib.rs
 +++ b/apps/desktop/src-tauri/src/lib.rs
-@@ -27,6 +27,7 @@ mod role_admin;
+@@ -28,6 +28,7 @@ mod role_admin;
  mod safe_write;
  mod search;
  mod server_settings;
 +mod spike;
  mod state;
+ mod stats;
  mod stream;
- #[cfg(test)]
-@@ -79,6 +80,10 @@ fn show_main_window(app: &tauri::AppHandle) {
+@@ -81,7 +82,12 @@ fn show_main_window(app: &tauri::AppHandle) {
  
  pub fn run() {
      ss_net::tls::install_default_crypto_provider();
+-    network_threads::install().expect("failed to start the network threads");
 +    if spike::peer() {
 +        return;
 +    }
-+    spike::boost();
++    if !spike::boost() {
++        network_threads::install().expect("failed to start the network threads");
++    }
      let mut builder =
          tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
              show_main_window(app);
-@@ -143,6 +148,7 @@ fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
+@@ -146,6 +152,7 @@ fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
  #[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
  fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
      tauri::generate_handler![
@@ -345,7 +348,7 @@ index 9e9c8c9b..7c9c0d28 100644
          apply_display,
          stream::screen_sources,
          stream::screen_preview,
-@@ -396,6 +402,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+@@ -404,6 +411,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
          tray = tray.icon(icon.clone());
      }
      tray.build(app)?;
@@ -355,10 +358,10 @@ index 9e9c8c9b..7c9c0d28 100644
  
 diff --git a/apps/desktop/src-tauri/src/spike.rs b/apps/desktop/src-tauri/src/spike.rs
 new file mode 100644
-index 00000000..4e7e05bf
+index 00000000..77f6ca30
 --- /dev/null
 +++ b/apps/desktop/src-tauri/src/spike.rs
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,269 @@
 +//! Temporary isolation test. Never merged.
 +#![allow(unsafe_code, clippy::all, clippy::pedantic, missing_docs)]
 +use std::io::Write;
@@ -556,13 +559,14 @@ index 00000000..4e7e05bf
 +    #[cfg(not(windows))]
 +    let _ = std::process::Command::new("/bin/sh").args(["-c", &format!("kill -STOP {pid}; sleep {}; kill -CONT {pid}", f64::from(ms) / 1000.0)]).spawn();
 +}
-+/// Possible fixes: Sideband's own network threads go before app code. On
-+/// Windows, `critical` is the highest ordinary priority and `audio` is the
++/// In place of the real fix in `network_threads.rs`: `none` is how it was
++/// before, and the others are what was compared on Windows. There, `critical` is the highest ordinary priority and `audio` is the
 +/// class the sound thread has.
 +fn boosted() {
 +    let mode = env("SPIKE_BOOST");
 +    let mut result = "ok".to_owned();
-+    if mode == "audio" {
++    if mode == "none" {
++    } else if mode == "audio" {
 +        if let Err(error) = ss_audio::device::promote_audio_thread(Duration::from_millis(10)) { result = error; }
 +    } else {
 +        first_in_line();
@@ -582,11 +586,12 @@ index 00000000..4e7e05bf
 +    let priority = 0;
 +    spike_log(serde_json::json!({ "kind": "boost", "mode": mode, "result": result, "priority": priority }).to_string());
 +}
-+pub fn boost() {
-+    if env("SPIKE_BOOST").is_empty() { return }
++pub fn boost() -> bool {
++    if env("SPIKE_BOOST").is_empty() { return false }
 +    let runtime = tokio::runtime::Builder::new_multi_thread().on_thread_start(boosted).enable_all().build().unwrap();
 +    tauri::async_runtime::set(runtime.handle().clone());
 +    std::mem::forget(runtime);
++    true
 +}
 +/// The listener: writes what it heard twice a second until it is stopped.
 +pub fn peer() -> bool {
@@ -826,10 +831,10 @@ index 04d32fd7..2943d6f4 100644
 +    }
 +}
 diff --git a/crates/ss-client-core/src/voice/mod.rs b/crates/ss-client-core/src/voice/mod.rs
-index 0212c8df..282b7523 100644
+index 731b03b3..5b8814fd 100644
 --- a/crates/ss-client-core/src/voice/mod.rs
 +++ b/crates/ss-client-core/src/voice/mod.rs
-@@ -49,6 +49,9 @@ use self::{
+@@ -51,6 +51,9 @@ use self::{
  const TRACK_RETRY_FIRST: Duration = Duration::from_millis(20);
  const TRACK_RETRY_MAX: Duration = Duration::from_secs(2);
  

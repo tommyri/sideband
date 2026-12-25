@@ -160,13 +160,14 @@ on 25 December, with the changes in 4, 6 and 7. These parts are required, not op
 3. Size limits inside the worker, and a check of every view on the page.
 4. A time limit and a memory limit, measured in native code. The system has
    no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
-   3.5 on Linux, and the app keeps taking memory until then, so leave room for
-   that. Never start an app again before the old one is gone.
+   3.5 on Linux, so the limit is 4 seconds everywhere. The app keeps taking
+   memory until then, so leave room for that. Never start an app again before the
+   old one is gone.
 5. The same protection in development mode, which skips it today.
 6. Higher priority for Sideband's own network threads than for app code. Without
    it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
-   by seconds on Windows. Use `USER_INTERACTIVE` on macOS and
-   `THREAD_PRIORITY_TIME_CRITICAL` on Windows. Linux needs nothing.
+   by seconds on Windows. [Built](../design/voice.md#playback-queue) for macOS and
+   Windows. Linux needs nothing.
 7. A limit on how many apps may work at once, from the number of cores that
    native code reports. Leave cores free: on Windows some voice packets are lost
    when every core has a stuck app, even with the higher priority.
