@@ -14,26 +14,25 @@
 //! kicked or banned, when its account can no longer sign in, when it falls
 //! behind the bus, or after [`STREAM_LIFETIME`].
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use ss_core::Id;
-use ss_proto::{
-    v1::{self, client_envelope::Msg, server_envelope},
-    validate::id_from_bytes,
-};
+use ss_proto::v1::{self, client_envelope::Msg, server_envelope};
 use tokio::{
     sync::{broadcast, mpsc},
     time::{Instant, timeout},
 };
 
 use super::{
-    AuthedContext, Server, View, announce_channel, apply_direct, channel_event, direct_channel,
-    event_frame, publish, refreshes_guild, replies, sync_channels, welcome_envelope,
+    AuthedContext, Queue, Server, View, announce_channel, apply_direct, channel_event,
+    direct_channel, event_frame, publish, refreshes_guild, replies, send, sync_channels,
+    welcome_envelope,
 };
 use crate::{
     Error, auth,
     events::ServerEvent,
     handlers::bots::{StreamRefused, StreamSlot, revoked_frame},
+    registry::VoiceSeen,
     snapshot,
 };
 
@@ -165,8 +164,13 @@ impl Server {
         mut bot: auth::Authenticated,
         filter: StreamFilter,
         mut slot: StreamSlot,
-        outbound: mpsc::Sender<v1::ServerEnvelope>,
+        frames: mpsc::Sender<v1::ServerEnvelope>,
     ) -> Result<(), Error> {
+        // A stream that cannot keep up ends rather than skipping a frame.
+        let outbound = Queue {
+            frames,
+            patience: Some(crate::registry::SLOW_CONSUMER_AFTER),
+        };
         let user = bot.user.id;
         let context = AuthedContext::new(&bot, Id::generate());
         let (mut snapshot, identity, mut subscription) =
@@ -180,12 +184,8 @@ impl Server {
             })?;
         #[cfg(test)]
         self.snapshot_gate.pass().await;
-        let voice_change = self.voice.fill(&mut snapshot, user);
-        let mut seen: HashSet<Id> = snapshot
-            .voice_states
-            .iter()
-            .filter_map(|state| id_from_bytes(&state.conn_id).ok())
-            .collect();
+        let voice = self.voice.fill_welcome(&mut snapshot, user);
+        let seen = VoiceSeen::of(&snapshot);
         // Ended while the snapshot was read: the last frame instead of it.
         let last = slot.end.borrow().clone();
         if let Some(last) = last {
@@ -194,23 +194,17 @@ impl Server {
         // The stream does not hand the token back.
         bot.resume_token.clear();
         let welcome = welcome_envelope(0, &bot, context.conn_id, &identity, None, snapshot);
-        let mut view = View::from_welcome(&welcome, voice_change);
+        let mut view = View::from_welcome(&welcome, voice);
+        view.seen = Some(seen);
         send(&outbound, welcome).await?;
         let ends = Instant::now() + STREAM_LIFETIME;
         let mut recheck = tokio::time::interval_at(Instant::now() + RECHECK_EVERY, RECHECK_EVERY);
         loop {
             // A revoke wins over an event that is ready at the same time.
-            tokio::select! {
+            let event = tokio::select! {
                 biased;
-                () = outbound.closed() => return Ok(()),
-                changed = slot.end.changed() => {
-                    let last = slot.end.borrow().clone();
-                    match (changed, last) {
-                        (_, Some(last)) => return ended(&outbound, last).await,
-                        (Err(_), None) => return ended(&outbound, revoked_frame()).await,
-                        (Ok(()), None) => {}
-                    }
-                }
+                () = outbound.frames.closed() => return Ok(()),
+                last = last_frame(&mut slot.end) => return ended(&outbound, last).await,
                 _ = recheck.tick() => {
                     // Fails closed: unconfirmed ends the stream too, but as a
                     // notice, so a bot with a live token reconnects.
@@ -221,22 +215,38 @@ impl Server {
                             return ended(&outbound, notice("could not confirm the bot token; reconnect")).await;
                         }
                     }
+                    continue;
                 }
                 () = tokio::time::sleep_until(ends) => {
-                    return ended(&outbound, notice("event stream lifetime reached; reconnect")).await;
+                    return ended(&outbound, notice(LIFETIME_NOTICE)).await;
                 }
                 event = subscription.recv() => match event {
-                    Ok(event) => {
-                        self.forward(&context, &mut view, &mut seen, &filter, &outbound, &event).await?;
-                    }
+                    Ok(event) => Some(event),
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         return ended(&outbound, notice("event stream fell behind; reconnect")).await;
                     }
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },
-                () = super::due(view.refresh_at) => {
-                    sync_channels(self, &context, &mut view, &outbound).await?;
+                () = super::due(view.refresh_at) => None,
+            };
+            let work = async {
+                match &event {
+                    Some(event) => {
+                        self.forward(&context, &mut view, &filter, &outbound, event)
+                            .await
+                    }
+                    None => sync_channels(self, &context, &mut view, &outbound).await,
                 }
+            };
+            // One event can bring many frames, such as everyone in a room,
+            // and a slow reader must not put off the end of its stream.
+            tokio::select! {
+                biased;
+                last = last_frame(&mut slot.end) => return ended(&outbound, last).await,
+                () = tokio::time::sleep_until(ends) => {
+                    return ended(&outbound, notice(LIFETIME_NOTICE)).await;
+                }
+                done = work => done?,
             }
         }
     }
@@ -266,9 +276,8 @@ impl Server {
         &self,
         context: &AuthedContext,
         view: &mut View,
-        seen: &mut HashSet<Id>,
         filter: &StreamFilter,
-        outbound: &mpsc::Sender<v1::ServerEnvelope>,
+        outbound: &Queue,
         event: &ServerEvent,
     ) -> Result<(), Error> {
         if view.covers(event) {
@@ -288,13 +297,14 @@ impl Server {
         if let Some(channel) = snapshot::event_channel(msg) {
             announce_channel(self, context, view, outbound, msg, channel).await?;
         }
-        if !snapshot::delivers(&self.perms, context.user_id, msg)
-            || !admit_voice(seen, msg)
-            || !filter.passes(msg)
-        {
+        let change = event.voice.as_ref().map(|news| news.change);
+        if view.shown_with_room(context.conn_id, change, msg) || !filter.passes(msg) {
             return Ok(());
         }
-        send(outbound, event_frame(super::for_viewer(self, context, msg))).await
+        match super::admitted(self, context, view, msg) {
+            Some(frame) => send(outbound, frame).await,
+            None => Ok(()),
+        }
     }
 }
 
@@ -318,40 +328,20 @@ impl StreamFilter {
     }
 }
 
-/// The registry's voice-state gate for a stream: a channel-less
-/// `VoiceStateUpdated` (a leave) only for a connection it was told joined.
-fn admit_voice(seen: &mut HashSet<Id>, msg: &server_envelope::Msg) -> bool {
-    let server_envelope::Msg::VoiceStateUpdated(state) = msg else {
-        return true;
-    };
-    let Ok(conn) = id_from_bytes(&state.conn_id) else {
-        return false;
-    };
-    if state.channel_id.is_some() {
-        seen.insert(conn);
-        true
-    } else {
-        seen.remove(&conn)
-    }
+const LIFETIME_NOTICE: &str = "event stream lifetime reached; reconnect";
+
+/// Waits until the stream must end, for its last frame.
+async fn last_frame(
+    end: &mut tokio::sync::watch::Receiver<Option<v1::ServerEnvelope>>,
+) -> v1::ServerEnvelope {
+    let last = end.wait_for(Option::is_some).await;
+    last.ok()
+        .and_then(|last| last.clone())
+        .unwrap_or_else(revoked_frame)
 }
 
-/// Waits for room, but not past the slow-consumer grace: a stream that
-/// cannot keep up ends rather than skipping a frame.
-async fn send(
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
-    frame: v1::ServerEnvelope,
-) -> Result<(), Error> {
-    match timeout(crate::registry::SLOW_CONSUMER_AFTER, outbound.send(frame)).await {
-        Ok(Ok(())) => Ok(()),
-        _ => Err(Error::Protocol),
-    }
-}
-
-async fn ended(
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
-    last: v1::ServerEnvelope,
-) -> Result<(), Error> {
-    let _ = timeout(Duration::from_secs(1), outbound.send(last)).await;
+async fn ended(outbound: &Queue, last: v1::ServerEnvelope) -> Result<(), Error> {
+    let _ = timeout(Duration::from_secs(1), outbound.frames.send(last)).await;
     Ok(())
 }
 
@@ -372,7 +362,7 @@ mod tests {
     use ss_core::Permissions;
     use tower::ServiceExt;
 
-    use super::Server;
+    use super::{STREAM_QUEUE, Server, StreamFilter, notice, server_envelope};
     use crate::{
         db,
         handlers::bots::{create_account, revoke_token},
@@ -430,6 +420,45 @@ mod tests {
             StatusCode::UNAUTHORIZED,
             "a stream opened on a dead token"
         );
+    }
+
+    /// A reader that stops must not keep a revoked token's stream open.
+    #[tokio::test]
+    async fn a_revoke_ends_a_stream_that_is_waiting_for_its_reader() {
+        let (_dir, pool, server) = server().await;
+        let (_, _, token) = create_account(&pool, None, "stuck", "", Permissions::VIEW_CHANNEL)
+            .await
+            .unwrap();
+        let bot = server.bot_caller(&token).await.unwrap();
+        let session = bot.session_id;
+        let Ok(mut stream) = server.bot_events(bot, StreamFilter::default()).await else {
+            panic!("stream refused");
+        };
+        let welcome = stream.recv().await.unwrap();
+        assert!(matches!(
+            welcome.msg,
+            Some(server_envelope::Msg::Welcome(_))
+        ));
+        let closed = async |within| {
+            tokio::time::timeout(within, async {
+                while !stream.is_closed() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .is_ok()
+        };
+        for _ in 0..STREAM_QUEUE + 10 {
+            server.bus.publish(None, notice("news").msg.unwrap());
+        }
+        assert!(
+            !closed(Duration::from_millis(300)).await,
+            "still in its grace"
+        );
+        assert_eq!(stream.len(), STREAM_QUEUE);
+        server.bots.end(session);
+        // Well within the grace for a slow reader.
+        assert!(closed(Duration::from_secs(5)).await);
     }
 
     #[tokio::test]

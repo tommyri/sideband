@@ -16,6 +16,8 @@ export type FileRequest = {
   transfer: string
   server: string
   channel?: string
+  /** Whose upload it is. The shell refuses it while another account is signed in. */
+  account?: string
   attachment?: string
   filename: string
   data?: string

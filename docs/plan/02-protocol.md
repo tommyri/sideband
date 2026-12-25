@@ -318,7 +318,8 @@ Servers supporting `room-administration` include the recipient’s `Channel.can_
 `TrackAdded` and `VoiceStateUpdated` reach only sessions that may view the
 named channel; `TrackRemoved` carries only the opaque track id. A
 `VoiceStateUpdated` without a channel (a leave) reaches only sessions that were
-told that connection was in a channel. The actor's own command reply is
+told that connection was in a channel and still have that channel, and always
+the connection that left. The actor's own command reply is
 filtered the same way. A member who loses `VIEW_CHANNEL` or `CONNECT` is removed
 from voice with the usual leave events.
 
@@ -413,6 +414,15 @@ after role, grant, override and guild channel changes covers guild channels
 only and runs at most once per 100 ms per session for a burst. A guild channel
 the session was not sent yet does not wait for that: `ChannelCreated` comes
 before the first event in it.
+
+After the `ChannelCreated` of a voice room come a `TrackAdded` for each voice
+and screen share in it and a `VoiceStateUpdated` for each member, as in a
+`Welcome`. They show the room as it is then: what happened before is not sent
+as news afterwards. They leave out the receiver's own seat, whose events
+follow the command that made it. The same list is sent, without a new
+`ChannelCreated`, when access was gone so briefly that the client kept the
+room but missed someone's arrival, or was sent a `Welcome` that lists the room
+without the people in it.
 
 ### Delivery
 

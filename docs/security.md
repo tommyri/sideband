@@ -268,7 +268,7 @@ T-090 closed the gaps a later review found, each with a test that failed first:
   in a hidden voice channel returned that channel's id; replies now pass the
   same filter. A leave (`VoiceStateUpdated` without a channel) went to every
   session; the registry now sends it only to connections that were told about
-  the arrival. `MoveUser` needs the actor to see both channels. The audit-log
+  the arrival, and forgets that arrival when the member loses the room. `MoveUser` needs the actor to see both channels. The audit-log
   API no longer returns `dm.*` rows.
 - *Invites.* A ban left the member's invites usable, and `CREATE_INVITES` is
   in the default role. A ban, from the command or the CLI, now revokes them.
