@@ -274,7 +274,7 @@ impl ConnectionRegistry {
     /// [`VoiceSeen::forget`] for `conn`.
     pub(crate) fn forget_voice(&self, conn: Id, room: Id) {
         if let Some(peer) = self.inner.lock().peers.get_mut(&conn) {
-            peer.voice_seen.forget(room, conn);
+            peer.voice_seen.forget(room);
         }
     }
 
@@ -284,13 +284,15 @@ impl ConnectionRegistry {
     /// A `VoiceStateUpdated` naming a channel is remembered and passes. One
     /// naming no channel passes only once for a voice connection `conn` was
     /// told about, so a leave from a channel `conn` cannot see stays quiet.
+    /// The one of `conn` itself always passes: it can lose a seat before it
+    /// was told of it.
     /// Other frames pass. [`Self::enqueue`] applies this itself.
     pub(crate) fn admit_voice(&self, conn: Id, frame: &v1::ServerEnvelope) -> bool {
         self.inner
             .lock()
             .peers
             .get_mut(&conn)
-            .is_some_and(|peer| peer.voice_seen.admit(frame))
+            .is_some_and(|peer| peer.voice_seen.admit(conn, frame))
     }
 
     /// Drops the connection. A user's last one announces them offline.
@@ -379,7 +381,7 @@ impl ConnectionRegistry {
             let Some(peer) = inner.peers.get_mut(&conn) else {
                 return;
             };
-            if !peer.voice_seen.admit(&frame) {
+            if !peer.voice_seen.admit(conn, &frame) {
                 return;
             }
             (!peer.direct.push(frame, slow_after)).then(|| peer.kick_pair())
@@ -600,8 +602,9 @@ impl VoiceSeen {
         Self(snapshot.voice_states.iter().filter_map(seat).collect())
     }
 
-    /// See [`ConnectionRegistry::admit_voice`].
-    pub(crate) fn admit(&mut self, frame: &v1::ServerEnvelope) -> bool {
+    /// See [`ConnectionRegistry::admit_voice`]. `own` is the connection the
+    /// frame is for.
+    pub(crate) fn admit(&mut self, own: Id, frame: &v1::ServerEnvelope) -> bool {
         let Some(v1::server_envelope::Msg::VoiceStateUpdated(state)) = &frame.msg else {
             return true;
         };
@@ -609,7 +612,7 @@ impl VoiceSeen {
             return false;
         };
         let Some(room) = &state.channel_id else {
-            return self.0.remove(&conn).is_some();
+            return self.0.remove(&conn).is_some() || conn == own;
         };
         let Ok(room) = id_from_bytes(room) else {
             return false;
@@ -619,9 +622,9 @@ impl VoiceSeen {
     }
 
     /// Forgets everyone in `room`, which the client no longer has. It is not
-    /// told when they leave, except for its own seat `own`.
-    pub(crate) fn forget(&mut self, room: Id, own: Id) {
-        self.0.retain(|conn, held| *held != room || *conn == own);
+    /// told when they leave.
+    pub(crate) fn forget(&mut self, room: Id) {
+        self.0.retain(|_, held| *held != room);
     }
 }
 
@@ -643,13 +646,13 @@ mod tests {
         let [own, there, elsewhere, lost, kept] = [(); 5].map(|()| Id::generate());
         let mut seen = VoiceSeen::default();
         for (conn, room) in [(own, lost), (there, lost), (elsewhere, kept)] {
-            assert!(seen.admit(&frame(state(conn, Some(room)))));
+            assert!(seen.admit(own, &frame(state(conn, Some(room)))));
         }
-        seen.forget(lost, own);
-        assert!(seen.admit(&frame(state(own, None))));
-        assert!(!seen.admit(&frame(state(there, None))));
-        assert!(seen.admit(&frame(state(elsewhere, None))));
-        assert!(!seen.admit(&frame(state(elsewhere, None))), "once");
+        seen.forget(lost);
+        assert!(seen.admit(own, &frame(state(own, None))));
+        assert!(!seen.admit(own, &frame(state(there, None))));
+        assert!(seen.admit(own, &frame(state(elsewhere, None))));
+        assert!(!seen.admit(own, &frame(state(elsewhere, None))), "once");
     }
 
     #[test]

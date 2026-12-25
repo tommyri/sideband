@@ -7,7 +7,11 @@
 //! and an action that did not happen leaves no row. The transaction holds
 //! the database writer, never the rooms, while it waits.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use parking_lot::Mutex;
 use sqlx::Connection as _;
@@ -32,6 +36,16 @@ pub struct Voice {
     /// Holds a moderator's change between taking effect and being recorded.
     #[cfg(test)]
     pub(crate) gate: crate::handlers::bots::Gate,
+}
+
+/// What [`Voice::fill`] filled in.
+pub(crate) struct Filled {
+    /// The last change ([`crate::events::VoiceNews::change`]) it covers: an
+    /// event up to it is older than the snapshot.
+    pub change: u64,
+    /// The rooms with people in them that were left out because the viewer
+    /// may not see them.
+    pub hidden: HashSet<Id>,
 }
 
 #[derive(Clone, Copy)]
@@ -249,14 +263,40 @@ impl Voice {
     }
 
     /// Fills in who is in voice and what they publish, as `viewer` may see
-    /// it. Returns the last change ([`crate::events::VoiceNews::change`])
-    /// this covers: an event up to it is older than the snapshot.
-    pub(crate) fn fill(&self, snapshot: &mut v1::Snapshot, viewer: Id) -> u64 {
+    /// it.
+    pub(crate) fn fill(&self, snapshot: &mut v1::Snapshot, viewer: Id) -> Filled {
+        self.fill_rooms(snapshot, viewer, |_| true)
+    }
+
+    /// [`Self::fill`] for a `Welcome`, which names only the rooms it lists:
+    /// access can come or go since its channels were read.
+    pub(crate) fn fill_welcome(&self, snapshot: &mut v1::Snapshot, viewer: Id) -> Filled {
+        let listed: HashSet<Id> = snapshot
+            .channels
+            .iter()
+            .filter_map(|channel| id_from_bytes(&channel.id).ok())
+            .collect();
+        self.fill_rooms(snapshot, viewer, |room| listed.contains(&room))
+    }
+
+    fn fill_rooms(
+        &self,
+        snapshot: &mut v1::Snapshot,
+        viewer: Id,
+        listed: impl Fn(Id) -> bool,
+    ) -> Filled {
         let rooms = self.rooms.read();
-        let (states, tracks) = rooms.snapshot(|channel| self.sees(viewer, channel));
+        let (visible, hidden): (HashSet<Id>, HashSet<Id>) = rooms
+            .occupied()
+            .filter(|room| listed(*room))
+            .partition(|room| self.sees(viewer, *room));
+        let (states, tracks) = rooms.snapshot(|room| visible.contains(&room));
         snapshot.voice_states = states;
         snapshot.tracks = tracks;
-        rooms.change()
+        Filled {
+            change: rooms.change(),
+            hidden,
+        }
     }
 
     /// Who is in `room` and what they publish, and the last change that

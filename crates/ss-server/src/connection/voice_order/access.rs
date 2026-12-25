@@ -357,6 +357,108 @@ async fn a_member_who_loses_the_room_they_are_in_is_told_they_left() {
     assert_eq!(cyd.rooms(&cyd.conn), [None]);
 }
 
+/// Access goes, and the seat with it, after the member's own join and before
+/// they were told of their seat.
+#[tokio::test]
+async fn a_member_hears_of_losing_a_seat_they_were_not_told_of() {
+    let mut closed = Closed::new().await;
+    closed.admit(true).await;
+    closed.settle().await;
+    let (reached, release) = closed.world.server.reply_gate.arm();
+    let joining = closed.cast.cyd.send(join(&closed.cast.stage)).await;
+    reached.await.unwrap();
+    let take = closed.roles(closed.cast.cyd.user, false);
+    closed.cast.ada.command(take).await.unwrap();
+    release.send(()).unwrap();
+    closed.cast.cyd.reply(joining).await.unwrap();
+    let stage = closed.cast.stage.clone();
+    closed.cast.cyd.until(|event| deleted(event, &stage)).await;
+    closed.world.settle(&mut closed.cast).await;
+    let cyd = &closed.cast.cyd;
+    assert_eq!(cyd.rooms(&cyd.conn), [None]);
+}
+
+/// Access can go again between the room and the people in it.
+#[tokio::test]
+async fn nobody_is_shown_once_access_is_gone_again() {
+    let mut closed = Closed::new().await;
+    let (reached, release) = closed.world.server.room_gate.arm();
+    let give = closed.roles(closed.cast.cyd.user, true);
+    closed.cast.ada.command(give).await.unwrap();
+    reached.await.unwrap();
+    let take = closed.roles(closed.cast.cyd.user, false);
+    closed.cast.ada.command(take).await.unwrap();
+    release.send(()).unwrap();
+    let stage = closed.cast.stage.clone();
+    closed.cast.cyd.until(|event| deleted(event, &stage)).await;
+    closed.world.settle(&mut closed.cast).await;
+    assert_eq!(voice_news(&closed.cast.cyd), Vec::<&Event>::new());
+    closed.admit(true).await;
+    closed.world.settle(&mut closed.cast).await;
+    assert_eq!(closed.cast.cyd.picture().seats.len(), 1);
+}
+
+/// Signs Cyd in on another device. `before` runs between the list of
+/// channels in the `Welcome` and the list of who is in voice.
+async fn sign_in_during(world: &World, before: impl Future<Output = ()>) -> Person {
+    let (reached, release) = world.server.snapshot_gate.arm();
+    let mut signing_in = Box::pin(world.sign_in("cyd", ""));
+    tokio::select! {
+        reached = reached => reached.unwrap(),
+        _ = &mut signing_in => panic!("signed in past the gate"),
+    }
+    before.await;
+    release.send(()).unwrap();
+    signing_in.await
+}
+
+/// The `Welcome` lists the room and not the people in it, and access is back
+/// before the session could take the room away.
+#[tokio::test]
+async fn signing_in_while_access_is_briefly_gone_still_shows_who_is_there() {
+    let mut closed = Closed::new().await;
+    closed.admit(true).await;
+    closed.settle().await;
+    let user = closed.cast.cyd.user;
+    let (take, give) = (closed.roles(user, false), closed.roles(user, true));
+    let mut phone = closed.world.sign_in("ada", "").await;
+    let (reached, release) = closed.world.server.effect_gate.arm();
+    let ada = &mut closed.cast.ada;
+    let mut taking = 0;
+    let mut late = sign_in_during(&closed.world, async {
+        taking = ada.send(take).await;
+        reached.await.unwrap();
+    })
+    .await;
+    assert_eq!(late.picture(), Picture::default());
+    phone.command(give).await.unwrap();
+    let there = closed.cast.bea.conn.clone();
+    late.until(|event| matches!(event, Event::VoiceStateUpdated(state) if state.conn_id == there))
+        .await;
+    closed.world.agree(&mut [&mut late]).await;
+    release.send(()).unwrap();
+    closed.cast.ada.reply(taking).await.unwrap();
+    closed.world.agree(&mut [&mut late]).await;
+}
+
+/// The other way round: the `Welcome` says nothing of people in a room it
+/// does not list.
+#[tokio::test]
+async fn signing_in_while_access_comes_shows_the_room_first() {
+    let mut closed = Closed::new().await;
+    let give = closed.roles(closed.cast.cyd.user, true);
+    let ada = &mut closed.cast.ada;
+    let mut late = sign_in_during(&closed.world, async {
+        ada.command(give).await.unwrap();
+    })
+    .await;
+    assert_eq!(late.picture(), Picture::default());
+    let stage = closed.cast.stage.clone();
+    late.until(|event| shown(event, &stage)).await;
+    closed.world.agree(&mut [&mut late]).await;
+    assert_eq!(late.picture().seats.len(), 1);
+}
+
 /// Access comes and goes at full speed while people move about.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_picture_is_right_after_access_and_people_change_at_once() {

@@ -421,7 +421,8 @@ and screen share in it and a `VoiceStateUpdated` for each member, as in a
 as news afterwards. They leave out the receiver's own seat, whose events
 follow the command that made it. The same list is sent, without a new
 `ChannelCreated`, when access was gone so briefly that the client kept the
-room but missed someone's arrival.
+room but missed someone's arrival, or was sent a `Welcome` that lists the room
+without the people in it.
 
 ### Delivery
 

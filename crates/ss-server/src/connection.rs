@@ -34,7 +34,7 @@ use crate::{
     perms::PermissionService,
     registry::{self, ClientInfo, ConnectionRegistry, Kick, Registration},
     snapshot, storage,
-    voice::Voice,
+    voice::{Filled, Voice},
 };
 use prost::Message;
 use ss_core::{Id, Permissions, Timestamp};
@@ -510,7 +510,7 @@ impl Server {
             )
             .await
         {
-            Ok((welcome, voice_change, mut subscription)) => {
+            Ok((welcome, voice, mut subscription)) => {
                 self.pump(
                     &context,
                     stream,
@@ -520,7 +520,7 @@ impl Server {
                         direct,
                         kicks: kick_rx,
                         quic: quic.clone(),
-                        voice_change,
+                        voice,
                     },
                     &mut subscription,
                     request_id,
@@ -647,7 +647,7 @@ impl Server {
         conn_id: Id,
         request_id: u32,
         paged: bool,
-    ) -> Result<(v1::ServerEnvelope, u64, broadcast::Receiver<ServerEvent>), Error> {
+    ) -> Result<(v1::ServerEnvelope, Filled, broadcast::Receiver<ServerEvent>), Error> {
         let built = snapshot::initial(&self.perms, &self.bus, authed.user.id, paged, |id| {
             self.registry.presence(id)
         })
@@ -670,7 +670,7 @@ impl Server {
         // made outside this process (the operator CLI). Seats are otherwise
         // rechecked only after role, override and channel commands.
         self.voice.refresh_seats(None);
-        let voice_change = self.voice.fill(&mut snapshot, authed.user.id);
+        let voice = self.voice.fill_welcome(&mut snapshot, authed.user.id);
         let generation = self.auth.profile_grant_generation(authed.session_id).await;
         let mut welcome =
             welcome_envelope(request_id, authed, conn_id, &identity, generation, snapshot);
@@ -716,7 +716,7 @@ impl Server {
         }
         self.admit_again(connection, stream, authed, request_id)
             .await?;
-        Ok((welcome, voice_change, subscription))
+        Ok((welcome, voice, subscription))
     }
 
     /// Checks again, once the snapshot is built, what `Hello` checked: the
@@ -804,7 +804,7 @@ impl Server {
         let video_conn = pump.quic.clone();
         let video = self.voice.streams();
         // Boxed to keep the future of a session small.
-        let view = Box::new(View::from_welcome(&welcome, pump.voice_change));
+        let view = Box::new(View::from_welcome(&welcome, pump.voice));
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
         {
@@ -824,7 +824,10 @@ impl Server {
             self,
             context,
             receiver,
-            pump.outbound,
+            Queue {
+                frames: pump.outbound,
+                patience: None,
+            },
             subscription,
             request_id,
             view,
@@ -868,8 +871,8 @@ struct Pump {
     direct: Arc<registry::DirectQueue>,
     kicks: mpsc::Receiver<Kick>,
     quic: quinn::Connection,
-    /// The last voice change the `Welcome` covers.
-    voice_change: u64,
+    /// What the `Welcome` says about voice.
+    voice: Filled,
 }
 
 /// Assemble the authenticated, untrimmed sign-in reply. This may exceed the
@@ -997,13 +1000,13 @@ fn voice_conn(msg: &server_envelope::Msg) -> Option<Id> {
 }
 
 impl View {
-    fn from_welcome(welcome: &v1::ServerEnvelope, voice_change: u64) -> Self {
+    fn from_welcome(welcome: &v1::ServerEnvelope, voice: Filled) -> Self {
         let mut view = Self {
             pager: None,
             guild: BTreeMap::new(),
             direct: HashSet::new(),
             refresh_at: None,
-            voice_change,
+            voice_change: voice.change,
             shown: Vec::new(),
             missed: HashSet::new(),
             seen: None,
@@ -1024,7 +1027,29 @@ impl View {
                     .filter_map(|channel| id_from_bytes(&channel.id).ok()),
             );
         }
+        view.miss_rooms(voice.hidden);
         view
+    }
+
+    /// Takes the pager back after a command.
+    fn set_pager(&mut self, mut pager: Option<paging::Pager>) {
+        if let Some(pager) = &mut pager {
+            self.miss_rooms(std::mem::take(&mut pager.hidden));
+        }
+        self.pager = pager;
+    }
+
+    /// Notes voice rooms whose people were left out for lack of access. The
+    /// next diff takes the room from the client, or shows them after all.
+    fn miss_rooms(&mut self, rooms: HashSet<Id>) {
+        let before = self.missed.len();
+        let guild = &self.guild;
+        self.missed
+            .extend(rooms.into_iter().filter(|room| guild.contains_key(room)));
+        if self.missed.len() > before {
+            self.refresh_at
+                .get_or_insert_with(|| Instant::now() + REFRESH_DEBOUNCE);
+        }
     }
 
     /// Whether the `Welcome` already showed what `event` announces.
@@ -1105,14 +1130,21 @@ async fn due(at: Option<Instant>) {
     }
 }
 
-async fn send(
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
-    frame: v1::ServerEnvelope,
-) -> Result<(), Error> {
-    outbound
-        .send(frame)
-        .await
-        .map_err(|_| Error::Control(ControlError::Closed))
+async fn send(outbound: &Queue, frame: v1::ServerEnvelope) -> Result<(), Error> {
+    let sent = outbound.frames.send(frame);
+    let sent = match outbound.patience {
+        Some(patience) => timeout(patience, sent).await.map_err(|_| Error::Timeout)?,
+        None => sent.await,
+    };
+    sent.map_err(|_| Error::Control(ControlError::Closed))
+}
+
+/// Frames for one client, in order. A full queue makes the sender wait.
+struct Queue {
+    frames: mpsc::Sender<v1::ServerEnvelope>,
+    /// How long one frame may wait for room. `None` for a connection, whose
+    /// writer closes it when the client stops reading.
+    patience: Option<Duration>,
 }
 
 fn event_frame(msg: server_envelope::Msg) -> v1::ServerEnvelope {
@@ -1126,7 +1158,7 @@ async fn read_inbound(
     server: &Arc<Server>,
     context: &AuthedContext,
     mut receiver: ss_net::control::ControlReceiver<v1::ClientEnvelope>,
-    outbound: mpsc::Sender<v1::ServerEnvelope>,
+    outbound: Queue,
     subscription: &mut broadcast::Receiver<ServerEvent>,
     mut last_request: u32,
     mut view: Box<View>,
@@ -1136,7 +1168,7 @@ async fn read_inbound(
         tokio::select! {
             (answer, pager) = answered(&mut inflight) => {
                 inflight = None;
-                view.pager = pager;
+                view.set_pager(pager);
                 finish(server, context, &mut view, &outbound, subscription, answer, None).await?;
             }
             inbound = receiver.recv(), if inflight.is_none() => {
@@ -1191,7 +1223,7 @@ async fn read_inbound(
                     }) => {
                         let (answer, pager) = answered(&mut inflight).await;
                         inflight = None;
-                        view.pager = pager;
+                        view.set_pager(pager);
                         finish(
                             server, context, &mut view, &outbound, subscription, answer, Some(event),
                         )
@@ -1227,7 +1259,7 @@ async fn finish(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     subscription: &mut broadcast::Receiver<ServerEvent>,
     answer: Answer,
     caused: Option<ServerEvent>,
@@ -1325,7 +1357,7 @@ async fn on_event(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     event: &ServerEvent,
 ) -> Result<(), Error> {
     if event.origin == Some(context.conn_id) || view.covers(event) {
@@ -1351,7 +1383,7 @@ async fn on_message(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
     change: Option<u64>,
 ) -> Result<(), Error> {
@@ -1400,7 +1432,7 @@ async fn announce_channel(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
     channel: Id,
 ) -> Result<(), Error> {
@@ -1423,7 +1455,7 @@ async fn announce_direct(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     channel: Id,
 ) -> Result<(), Error> {
     if view.direct.contains(&channel)
@@ -1460,7 +1492,7 @@ async fn apply_direct(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
 ) -> Result<(), Error> {
     let Some(channel) = direct_channel(msg) else {
@@ -1554,7 +1586,7 @@ async fn sync_channels(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
 ) -> Result<(), Error> {
     view.refresh_at = None;
     let current = show_channels(server, context, view, outbound).await?;
@@ -1562,7 +1594,7 @@ async fn sync_channels(
         if !view.guild.contains_key(&id) {
             view.missed.remove(&id);
             match &mut view.seen {
-                Some(seen) => seen.forget(id, context.conn_id),
+                Some(seen) => seen.forget(id),
                 None => server.registry.forget_voice(context.conn_id, id),
             }
             send(
@@ -1585,7 +1617,7 @@ async fn show_channels(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
 ) -> Result<BTreeMap<Id, v1::Channel>, Error> {
     server
         .channel_views
@@ -1632,7 +1664,7 @@ async fn show_people(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     room: Id,
 ) -> Result<(), Error> {
     #[cfg(test)]
@@ -1700,7 +1732,7 @@ fn admitted(
     }
     let frame = event_frame(for_viewer(server, context, msg));
     let admitted = match &mut view.seen {
-        Some(seen) => seen.admit(&frame),
+        Some(seen) => seen.admit(context.conn_id, &frame),
         None => server.registry.admit_voice(context.conn_id, &frame),
     };
     admitted.then_some(frame)

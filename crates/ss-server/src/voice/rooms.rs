@@ -487,6 +487,11 @@ impl Rooms {
         }
     }
 
+    /// The channels someone has a seat in.
+    pub(crate) fn occupied(&self) -> impl Iterator<Item = Id> {
+        self.channels.keys().copied()
+    }
+
     pub(crate) fn channel_conns(&self, channel: Id) -> Vec<Id> {
         self.members(channel)
             .map(|members| members.iter().copied().collect())

@@ -156,10 +156,12 @@ impl World {
         let Some(Event::Welcome(welcome)) = frame.msg else {
             panic!("expected Welcome, got {frame:?}");
         };
+        let snapshot = welcome.snapshot.unwrap();
         Person {
+            start: Picture::of(&snapshot),
             user: id_from_bytes(&welcome.user.unwrap().id).unwrap(),
             conn: welcome.conn_id,
-            welcome: welcome.snapshot.unwrap(),
+            welcome: snapshot,
             requests: 1,
             seen: Vec::new(),
             stream,
@@ -236,6 +238,8 @@ struct Person {
     user: Id,
     conn: Bytes,
     welcome: v1::Snapshot,
+    /// The picture before the first event in `seen`.
+    start: Picture,
     requests: u32,
     /// Every event since the `Welcome` or [`Self::forget`], in order.
     seen: Vec<Event>,
@@ -244,12 +248,19 @@ struct Person {
 }
 
 /// Who is in voice and which tracks exist, as one client has it.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Picture {
-    /// Connection to room and server mute.
-    seats: BTreeMap<Bytes, (Bytes, bool)>,
-    /// Track to its connection and room.
-    tracks: BTreeMap<u32, (Bytes, Bytes)>,
+    seats: BTreeMap<Bytes, Seat>,
+    /// Track to its connection, room and media.
+    tracks: BTreeMap<u32, (Bytes, Bytes, u32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seat {
+    room: Bytes,
+    self_mute: bool,
+    self_deaf: bool,
+    server_mute: bool,
 }
 
 impl Picture {
@@ -259,15 +270,21 @@ impl Picture {
                 .voice_states
                 .iter()
                 .map(|state| {
-                    let room = state.channel_id.clone().unwrap();
-                    (state.conn_id.clone(), (room, state.server_mute))
+                    let seat = Seat {
+                        room: state.channel_id.clone().unwrap(),
+                        self_mute: state.self_mute,
+                        self_deaf: state.self_deaf,
+                        server_mute: state.server_mute,
+                    };
+                    (state.conn_id.clone(), seat)
                 })
                 .collect(),
             tracks: snapshot
                 .tracks
                 .iter()
                 .map(|track| {
-                    let place = (track.conn_id.clone(), track.channel_id.clone());
+                    let conn = track.conn_id.clone();
+                    let place = (conn, track.channel_id.clone(), track.media_id);
                     (track.track_id, place)
                 })
                 .collect(),
@@ -278,15 +295,21 @@ impl Picture {
         match event {
             Event::VoiceStateUpdated(state) => {
                 if let Some(room) = state.channel_id.clone() {
-                    self.seats
-                        .insert(state.conn_id.clone(), (room, state.server_mute));
+                    let seat = Seat {
+                        room,
+                        self_mute: state.self_mute,
+                        self_deaf: state.self_deaf,
+                        server_mute: state.server_mute,
+                    };
+                    self.seats.insert(state.conn_id.clone(), seat);
                 } else {
                     self.seats.remove(&state.conn_id);
-                    self.tracks.retain(|_, (conn, _)| *conn != state.conn_id);
+                    self.tracks.retain(|_, (conn, ..)| *conn != state.conn_id);
                 }
             }
             Event::TrackAdded(track) => {
-                let place = (track.conn_id.clone(), track.channel_id.clone());
+                let conn = track.conn_id.clone();
+                let place = (conn, track.channel_id.clone(), track.media_id);
                 self.tracks.insert(track.track_id, place);
             }
             Event::TrackRemoved(track) => {
@@ -294,8 +317,8 @@ impl Picture {
             }
             Event::ChannelDeleted(deleted) => {
                 let gone = &deleted.channel.as_ref().unwrap().id;
-                self.seats.retain(|_, (room, _)| room != gone);
-                self.tracks.retain(|_, (_, room)| room != gone);
+                self.seats.retain(|_, seat| seat.room != gone);
+                self.tracks.retain(|_, (_, room, _)| room != gone);
             }
             _ => {}
         }
@@ -361,7 +384,7 @@ impl Person {
     }
 
     fn picture(&self) -> Picture {
-        let mut picture = Picture::of(&self.welcome);
+        let mut picture = self.start.clone();
         for event in &self.seen {
             picture.apply(event);
         }
@@ -392,6 +415,8 @@ impl Person {
         for event in &self.seen {
             follow_channels(&mut known, event);
         }
+        self.start = self.picture();
+        self.seen.clear();
         self.welcome.channels = known
             .into_iter()
             .map(|id| v1::Channel {
@@ -399,44 +424,6 @@ impl Person {
                 ..Default::default()
             })
             .collect();
-        let mut voice = std::mem::take(&mut self.welcome.voice_states);
-        let mut tracks = std::mem::take(&mut self.welcome.tracks);
-        for event in self.seen.drain(..) {
-            match event {
-                Event::VoiceStateUpdated(state) => {
-                    voice.retain(|held| held.conn_id != state.conn_id);
-                    if state.channel_id.is_none() {
-                        tracks.retain(|held| held.conn_id != state.conn_id);
-                    } else {
-                        voice.push(v1::VoiceState {
-                            user_id: state.user_id,
-                            conn_id: state.conn_id,
-                            channel_id: state.channel_id,
-                            self_mute: state.self_mute,
-                            self_deaf: state.self_deaf,
-                            server_mute: state.server_mute,
-                        });
-                    }
-                }
-                Event::TrackAdded(track) => tracks.push(v1::Track {
-                    track_id: track.track_id,
-                    conn_id: track.conn_id,
-                    channel_id: track.channel_id,
-                    ..Default::default()
-                }),
-                Event::ChannelDeleted(deleted) => {
-                    let gone = deleted.channel.unwrap().id;
-                    voice.retain(|held| held.channel_id.as_ref() != Some(&gone));
-                    tracks.retain(|held| held.channel_id != gone);
-                }
-                Event::TrackRemoved(track) => {
-                    tracks.retain(|held| held.track_id != track.track_id);
-                }
-                _ => {}
-            }
-        }
-        self.welcome.voice_states = voice;
-        self.welcome.tracks = tracks;
     }
 
     fn rooms(&self, conn: &Bytes) -> Vec<Option<Bytes>> {
@@ -650,7 +637,11 @@ async fn a_moderator_action_the_audit_log_refuses_does_not_happen() {
         world.settle(&mut cast).await;
         assert_eq!(
             cast.cyd.picture().seats.get(&cast.bea.conn),
-            Some(&(cast.general.clone(), false))
+            Some(&Seat {
+                room: cast.general.clone(),
+                server_mute: false,
+                ..Seat::default()
+            })
         );
     }
     world.sql(HEAL).await;
@@ -677,7 +668,13 @@ async fn a_change_whose_audit_commit_fails_is_still_announced() {
     }
     assert_eq!(
         cast.cyd.picture().seats.get(&cast.bea.conn),
-        Some(&(cast.stage.clone(), true)),
+        Some(&Seat {
+            room: cast.stage.clone(),
+            server_mute: true,
+            // A move closes the microphone.
+            self_mute: true,
+            ..Seat::default()
+        }),
         "the change took effect and everyone was told"
     );
     assert_eq!(world.audited("user.move").await, 0);
