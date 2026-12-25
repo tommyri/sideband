@@ -38,9 +38,12 @@ type Transfer = {
   channel: string
   filename: string
   resolve: (id: string) => void
-  reject: (error: Error) => void
+  reject: (error: unknown) => void
 }
 let transfers: Transfer[] = []
+// Whether the shell has a connection. It can notice an outage, and its end,
+// before the window hears of it.
+let online = true
 const transfer = (name: string) => transfers.filter((item) => item.filename === name).at(-1)!
 const started = () => transfers.map((item) => item.filename)
 const cancelled = () =>
@@ -80,6 +83,7 @@ const setView = (next: ServerView) =>
 beforeEach(() => {
   server = `up${++count}`
   transfers = []
+  online = true
   useAppStore.setState({ servers: [summary()] })
   useVoiceStore.setState({ views: { [server]: view() } })
   vi.mocked(sendMessage).mockClear()
@@ -87,6 +91,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (command, args) => {
       if (command !== 'attachment_transfer') return undefined
+      if (!online) throw { code: 'disconnected', message: 'client is disconnected' }
       const request = args!.request as Omit<Transfer, 'resolve' | 'reject'>
       return new Promise((resolve, reject) => transfers.push({ ...request, resolve, reject }))
     })
@@ -238,22 +243,58 @@ it('keeps uploads of an older direct message that is not listed yet after a reco
   expect(hasUploadDraft(key('dm'))).toBe(false)
 })
 
-it('keeps uploading through a reconnect and offers Retry once the connection has failed', async () => {
+const setConnection = (kind: 'connected' | 'reconnecting' | 'failed') => {
+  online = kind === 'connected'
+  setServers(summary({ status: { kind, attempt: 1, delayMs: 1, message: '' } as never }))
+}
+async function attachThree() {
   const shown = open('general')
-  act(() => shown.result.current.add([file('one.txt'), file('two.txt')]))
+  act(() => shown.result.current.add([file('one.txt'), file('two.txt'), file('three.txt')]))
   await waitFor(() => expect(started()).toEqual(['one.txt']))
+  return shown
+}
+
+it('holds waiting files until a reconnect is over, also when a running upload fails', async () => {
+  const shown = await attachThree()
   shown.unmount()
-  setServers(summary({ status: { kind: 'reconnecting', attempt: 1, delayMs: 1000 } }))
+  setConnection('reconnecting')
+  expect(cancelled()).toEqual([])
+  await act(async () => transfer('one.txt').reject(new Error('The transfer failed.')))
+  const back = open('general')
+  const states = () => back.result.current.items.map((item) => item.status)
+  expect(states()).toEqual(['error', 'reading', 'reading'])
+  setConnection('connected')
+  await waitFor(() => expect(started()).toEqual(['one.txt', 'two.txt']))
+  await act(async () => transfer('two.txt').resolve('id-two'))
+  await waitFor(() => expect(states()).toEqual(['error', 'ready', 'uploading']))
+})
+
+it('waits when the shell refuses an upload before the window hears of the outage', async () => {
+  const { result } = await attachThree()
+  online = false
+  await act(async () => transfer('one.txt').resolve('id-one'))
+  const calls = () =>
+    vi.mocked(invokeBridge).mock.calls.filter(([c]) => c === 'attachment_transfer').length
+  await waitFor(() => expect(calls()).toBe(2))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(calls()).toBe(2)
+  expect(result.current.items.map((item) => item.status)).toEqual(['ready', 'reading', 'reading'])
+  setConnection('reconnecting')
+  setConnection('connected')
+  await waitFor(() => expect(started()).toEqual(['one.txt', 'two.txt']))
+})
+
+it('offers Retry for unfinished uploads once the connection has failed', async () => {
+  const { result } = await attachThree()
   await act(async () => transfer('one.txt').resolve('id-one'))
   await waitFor(() => expect(started()).toEqual(['one.txt', 'two.txt']))
-  expect(cancelled()).toEqual([])
-  setServers(summary({ status: { kind: 'failed', message: 'No answer.' } }))
+  setConnection('failed')
   expect(cancelled()).toEqual(['two.txt'])
-  setServers(summary())
-  const back = open('general')
-  expect(back.result.current.items).toMatchObject([
+  const interrupted = { status: 'error', error: 'Upload interrupted. Retry to continue.' }
+  expect(result.current.items).toMatchObject([
     { status: 'ready', id: 'id-one' },
-    { status: 'error', error: 'Upload interrupted. Retry to continue.' },
+    interrupted,
+    interrupted,
   ])
 })
 
@@ -280,46 +321,111 @@ it('runs a few uploads at once and starts the open channel before the others', a
   await waitFor(() => expect(started()).toEqual([...five, 'f1', 'a2']))
 })
 
-it('lets go of the files left longest ago when they add up to more than 500 MiB', async () => {
-  const ten = (name: string) => Array.from({ length: 10 }, (_, i) => file(name + i, 25 * MiB))
-  await leaveUploading('general', ...ten('general'))
-  await leaveUploading('music', ...ten('music'))
-  // Coming back makes the first channel the most recent one.
-  open('general').unmount()
+it('never drops a file because of how much is attached in other channels', async () => {
+  const names = Array.from({ length: 25 }, (_, i) => `c${i}`)
+  setView(view({ channels: names.map((id) => ({ id, kind: 2, name: id })) }))
+  for (const name of names) {
+    const shown = open(name)
+    act(() =>
+      shown.result.current.add(Array.from({ length: 10 }, (_, i) => file(name + i, 25 * MiB))),
+    )
+    shown.unmount()
+  }
+  await waitFor(() => expect(started()).toHaveLength(5))
   expect(cancelled()).toEqual([])
-  await leaveUploading('maps', file())
-  expect(hasUploadDraft(key('music'))).toBe(false)
-  expect(cancelled()).toEqual(['music0'])
-  expect(hasUploadDraft(key('general'))).toBe(true)
-  expect(hasUploadDraft(key('maps'))).toBe(true)
+  for (const name of names) expect(open(name).result.current.items).toHaveLength(10)
 })
 
-it('keeps the unsent files of at most 20 channels nobody looks at', () => {
-  const names = Array.from({ length: 22 }, (_, i) => `c${i}`)
-  setView(view({ channels: names.map((id) => ({ id, kind: 2, name: id })) }))
-  const shown = open('c0')
-  act(() => shown.result.current.add([file()]))
-  for (const name of names.slice(1)) {
-    const other = open(name)
-    act(() => other.result.current.add([file()]))
-    other.unmount()
-  }
-  // The one on screen does not count.
-  expect(names.filter((name) => !hasUploadDraft(key(name)))).toEqual(['c1'])
-})
+const later = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000)
+const send = () => fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+const sentWith = () =>
+  vi.mocked(sendMessage).mock.calls.map(([sent]) => [sent.attachmentIds, sent.nonce])
+const refusal = { code: 'server_3', message: 'unknown attachment' }
+async function attachReady(id = 'first') {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const shown = render(composer('general'))
+  attach(file())
+  await waitFor(() => expect(started()).toHaveLength(1))
+  await act(async () => transfer('notes.txt').resolve(id))
+  return shown
+}
 
 it('uploads a file again when the server no longer keeps the unsent copy', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   await leaveUploading('general', file())
   await act(async () => transfer('notes.txt').resolve('first'))
-  vi.setSystemTime(Date.now() + 50 * 60_000)
+  later(50)
   const soon = open('general')
   expect(soon.result.current.items).toMatchObject([{ status: 'ready', id: 'first' }])
   soon.unmount()
-  vi.setSystemTime(Date.now() + 10 * 60_000)
+  later(10)
   const late = open('general')
   expect(late.result.current.ready).toBe(false)
   await waitFor(() => expect(started()).toHaveLength(2))
   await act(async () => transfer('notes.txt').resolve('second'))
   expect(late.result.current.items).toMatchObject([{ status: 'ready', id: 'second' }])
+})
+
+it('uploads a file that expired in the open channel again before it is sent', async () => {
+  await attachReady()
+  later(60)
+  send()
+  await waitFor(() => expect(started()).toHaveLength(2))
+  expect(sendMessage).not.toHaveBeenCalled()
+  expect(screen.getByText('Uploading…')).toBeInTheDocument()
+  await act(async () => transfer('notes.txt').resolve('second'))
+  await waitFor(() => expect(screen.queryByText(/notes.txt/)).toBeNull())
+  expect(sentWith().map(([ids]) => ids)).toEqual([['second']])
+})
+
+it('sends nothing and offers Retry when an expired file cannot be uploaded again', async () => {
+  await attachReady()
+  later(60)
+  send()
+  await waitFor(() => expect(started()).toHaveLength(2))
+  await act(async () => transfer('notes.txt').reject(new Error('Too many transfers.')))
+  expect(await screen.findByRole('button', { name: 'Retry upload' })).toBeEnabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('Too many transfers.')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  expect(sendMessage).not.toHaveBeenCalled()
+})
+
+it('uploads a file again when the server says that it is gone', async () => {
+  await attachReady()
+  vi.mocked(sendMessage).mockRejectedValueOnce(refusal)
+  send()
+  await waitFor(() => expect(started()).toHaveLength(2))
+  await act(async () => transfer('notes.txt').resolve('second'))
+  await waitFor(() => expect(screen.queryByText(/notes.txt/)).toBeNull())
+  const [first, second] = sentWith()
+  expect([first![0], second![0]]).toEqual([['first'], ['second']])
+  // The same post, so the server still recognizes it if it did arrive.
+  expect(second![1]).toBe(first![1])
+})
+
+// The server recognizes a repeated post for five minutes only. After that, the
+// file it already took is what keeps the message from being posted twice.
+it('asks about a post whose answer was lost before uploading its file again', async () => {
+  const { rerender } = await attachReady()
+  vi.mocked(sendMessage).mockRejectedValueOnce({ code: 'disconnected', message: 'Lost.' })
+  send()
+  await screen.findByText(/Lost\./)
+  rerender(composer('music'))
+  later(60)
+  rerender(composer('general'))
+  expect(started()).toHaveLength(1)
+  vi.mocked(sendMessage).mockRejectedValueOnce({
+    code: 'server_4',
+    message: 'attachment is already used',
+  })
+  send()
+  await screen.findByText(/attachment is already used/)
+  expect(started()).toHaveLength(1)
+  vi.mocked(sendMessage).mockRejectedValueOnce(refusal)
+  send()
+  await waitFor(() => expect(started()).toHaveLength(2))
+  await act(async () => transfer('notes.txt').resolve('second'))
+  await waitFor(() => expect(screen.queryByText(/notes.txt/)).toBeNull())
+  expect(sentWith().map(([ids]) => ids)).toEqual([['first'], ['first'], ['first'], ['second']])
+  expect(new Set(sentWith().map(([, nonce]) => nonce)).size).toBe(1)
 })

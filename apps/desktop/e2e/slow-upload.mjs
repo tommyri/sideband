@@ -6,6 +6,13 @@ function holdUploads() {
   const bridge = window.__TAURI_INTERNALS__
   const { invoke } = bridge
   const held = new Map()
+  // Like the shell, which takes a new upload only while it is connected.
+  let connected = true
+  const { roomConnection } = window
+  window.roomConnection = (kind, voice) => {
+    connected = kind === 'connected'
+    roomConnection(kind, voice)
+  }
   window.uploads = []
   window.cancelledUploads = []
   window.endUpload = (filename, error) => {
@@ -25,6 +32,8 @@ function holdUploads() {
       return Promise.resolve()
     }
     if (command !== 'attachment_transfer' || !args.request.channel) return invoke(command, args)
+    if (!connected)
+      return Promise.reject({ code: 'disconnected', message: 'client is disconnected' })
     const { transfer, channel, filename } = args.request
     window.uploads.push({ transfer, channel, filename })
     return new Promise((resolve, reject) => held.set(filename, { transfer, resolve, reject }))
@@ -108,17 +117,41 @@ export async function checkSlowUpload(page, url, openGeneral) {
     'music',
   ])
 
+  const sent = () => page.evaluate(() => window.compactCall.messagesSent)
+  const ids = (...indexes) =>
+    page.evaluate((all) => all.map((i) => 'staged-' + window.uploads[i].transfer), indexes)
   await button('Send').click()
   await staged.waitFor({ state: 'detached' })
-  const [sent, uploads] = await page.evaluate(() => [
-    window.compactCall.messagesSent,
-    window.uploads,
-  ])
-  assert.equal(sent.length, 1)
-  assert.equal(sent[0].channelId, 'general')
-  assert.deepEqual(sent[0].attachmentIds, [
-    'staged-' + uploads[0].transfer,
-    'staged-' + uploads[2].transfer,
-  ])
+  assert.equal((await sent()).length, 1)
+  assert.equal((await sent())[0].channelId, 'general')
+  assert.deepEqual((await sent())[0].attachmentIds, await ids(0, 2))
+
+  // Files that wait for their turn also wait for the connection.
+  await attach('First.txt', 'Second.txt')
+  await started(5)
+  await page.evaluate(() => window.roomConnection('reconnecting', 'ended'))
+  await page.evaluate(() => window.endUpload('First.txt'))
+  await button('Remove', row('First.txt')).waitFor()
+  await row('Second.txt').getByText('Preparing…').waitFor()
+  assert.equal(await page.evaluate(() => window.uploads.length), 5)
+  await page.evaluate(() => window.roomConnection('connected', 'ended'))
+  await started(6)
+  await page.evaluate(() => window.endUpload('Second.txt'))
+  await button('Remove', row('Second.txt')).waitFor()
+
+  // The server deletes unsent files after an hour: Send uploads them again first.
+  await page.evaluate(() => {
+    const now = Date.now
+    Date.now = () => now() + 60 * 60_000
+  })
+  await button('Send').click()
+  await started(7)
+  assert.equal((await sent()).length, 1)
+  await page.evaluate(() => window.endUpload('First.txt'))
+  await started(8)
+  await page.evaluate(() => window.endUpload('Second.txt'))
+  await staged.waitFor({ state: 'detached' })
+  assert.equal((await sent()).length, 2)
+  assert.deepEqual((await sent())[1].attachmentIds, await ids(6, 7))
   assert.deepEqual(errors, [])
 }
