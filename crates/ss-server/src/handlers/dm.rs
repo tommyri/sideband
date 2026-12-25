@@ -149,7 +149,7 @@ impl DirectMessages {
 
     /// Removes the caller from a group DM. The last member to leave deletes
     /// the group and its messages in the same transaction, and the upload
-    /// cleanup then removes its files.
+    /// cleanup then removes its files. Deleted accounts do not keep a group.
     async fn leave(&self, actor: Id, command: &v1::LeaveDm) -> Result<CommandReply, Error> {
         let id = required_id(&command.channel_id)?;
         let (channel, members, last, deleted) = {
@@ -162,7 +162,11 @@ impl DirectMessages {
             channels::remove_member(&mut tx, id, actor).await?;
             audit(&mut tx, actor, "dm.leave", id).await?;
             let deleted = channels::delete_empty_group(&mut tx, id, Timestamp::now()).await?;
-            let members = channels::members(&mut tx, id).await?;
+            let members = if deleted {
+                Vec::new()
+            } else {
+                channels::members(&mut tx, id).await?
+            };
             let last = messages::latest_id(&mut tx, id).await?;
             tx.commit().await.map_err(db::Error::from)?;
             self.perms.set_direct(id, channel.kind, &members);
