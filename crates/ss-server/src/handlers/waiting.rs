@@ -137,6 +137,7 @@ impl Webhooks {
                     card,
                     topic: newest.topic,
                     group: Some(together),
+                    post_id: None,
                     tester: None,
                 },
             )

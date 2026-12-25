@@ -7,7 +7,7 @@ use super::{
     parse_server_id, record, servers, storage_error, unlock_relay_key, vault, verified_copy,
 };
 use crate::{
-    profile::{Vault, backup, devices, roster, selection},
+    profile::{Vault, backup, devices, roster, selection, server_password},
     state::lock,
 };
 use ss_client_core::{ServerAddr, profile_sync::RelayAccess};
@@ -32,13 +32,23 @@ pub(crate) struct ProfileSync {
     relays: Mutex<BTreeMap<(std::path::PathBuf, String), RelayReach>>,
     // The credential store refused to sign a grant.
     locked: AtomicBool,
+    // The credential store refused to delete a removed server's password.
+    passwords_refused: AtomicBool,
 }
 impl ProfileSync {
     /// Sync soon after a local membership change instead of at the next poll.
     /// The change followed an unlock, so signing may be retried.
     pub(crate) fn nudge(&self) {
         self.locked.store(false, Ordering::Relaxed);
+        self.passwords_refused.store(false, Ordering::Relaxed);
         self.nudge.notify_one();
+    }
+    pub(crate) fn passwords_refused(&self) -> bool {
+        self.passwords_refused.load(Ordering::Relaxed)
+    }
+    /// Do not ask the credential store again until the next local change.
+    pub(crate) fn refuse_passwords(&self) {
+        self.passwords_refused.store(true, Ordering::Relaxed);
     }
     pub(crate) fn reached(&self) -> Option<bool> {
         lock(&self.last).map(|(reached, _)| reached)
@@ -546,9 +556,24 @@ pub(super) async fn sync_relays(
     Ok(total)
 }
 
+/// Forget the servers another device removed, with their saved passwords.
+async fn forget_removed(
+    state: &AppState,
+    removed: &[ServerId],
+    vault: impl Vault + Send + 'static,
+) {
+    for id in removed {
+        let _ = crate::onboarding::forget_removed_server(state, id).await;
+    }
+    server_password::clear_forgotten(state, vault).await;
+}
+
 pub(crate) async fn watch(app: tauri::AppHandle) {
     loop {
         let state = app.state::<AppState>();
+        // Passwords of servers removed on this computer, and any the
+        // credential store kept earlier.
+        server_password::clear_forgotten(&state, vault::System).await;
         let mut reached = false;
         let mut again = false;
         if let Ok(slots) = selection::paths(&state.profile_path) {
@@ -583,9 +608,7 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
                 }
                 let Ok(synced) = result else { continue };
                 again |= synced.relays_changed;
-                for id in &synced.removed {
-                    let _ = crate::onboarding::forget_removed_server(&state, id).await;
-                }
+                forget_removed(&state, &synced.removed, vault::System).await;
                 if synced.photo_revision.is_some_and(|revision| revision > 0) {
                     let servers: Vec<_> =
                         state.clients().iter().map(|(id, _)| id.clone()).collect();

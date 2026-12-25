@@ -257,6 +257,18 @@ export function scheduleVoiceRefresh(server: string) {
   )
 }
 /**
+ * Leaves voice at once, also while another action waits for its server. That
+ * action still ends by itself and reports its own result.
+ */
+export async function leaveNow(leave: () => Promise<void>) {
+  if (!useVoiceStore.getState().busy) return runVoice(leave)
+  await leave().catch((error: Partial<ApiError> | undefined) =>
+    useVoiceStore.setState({
+      error: error?.message ?? 'The voice action failed. Please try again.',
+    }),
+  )
+}
+/**
  * Runs one voice action at a time and shows its failure in the dock.
  * `explain` turns a failure into the whole message, for actions whose server
  * reasons are worth showing (moving a member).
@@ -280,6 +292,8 @@ export async function runVoice(
     }
   } catch (error) {
     const failure = (error ?? {}) as Partial<ApiError>
+    // The member left or chose another room while this was waiting.
+    if (failure.code === 'voice_cancelled') return
     const reason =
       failure.code === 'server_2' && failure.message === 'voice channel is full'
         ? 'The room is full.'

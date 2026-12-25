@@ -12,6 +12,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 const FRAME: Duration = Duration::from_millis(20);
 const WAIT: Duration = Duration::from_secs(8);
 
+mod leaving;
 mod paging;
 
 /// One accepted, welcomed connection as the scripted server sees it.
@@ -1143,30 +1144,24 @@ async fn authenticated_resume_accepts_a_reply_before_voice_is_ready() {
     until_connected(&client, &mut events).await;
 }
 
-/// More events than the channel holds arrive while a join waits for its own
-/// track. The join looks at the state again instead of failing.
-#[tokio::test]
-async fn a_voice_join_survives_lagging_behind_the_events() {
-    let mut peer = Peer::new(Duration::ZERO, 1).await;
-    let client = peer.client().await;
-    let mut session = peer.session().await;
-    let mut events = client.subscribe();
+/// Announce a voice room the client may join, and wait until it knows it.
+async fn voice_room(client: &Client, session: &Session) -> ss_core::Id {
     let room = ss_core::Id::generate();
-    let event = |msg| v1::ServerEnvelope {
-        request_id: 0,
-        msg: Some(msg),
-    };
+    let mut events = client.subscribe();
     session
         .events
-        .send(event(Event::ChannelCreated(v1::ChannelCreated {
-            channel: Some(v1::Channel {
-                id: room.as_bytes().to_vec().into(),
-                kind: v1::ChannelKind::Voice.into(),
-                name: "room".into(),
-                effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
-                ..Default::default()
-            }),
-        })))
+        .send(v1::ServerEnvelope {
+            request_id: 0,
+            msg: Some(Event::ChannelCreated(v1::ChannelCreated {
+                channel: Some(v1::Channel {
+                    id: room.as_bytes().to_vec().into(),
+                    kind: v1::ChannelKind::Voice.into(),
+                    name: "room".into(),
+                    effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
+                    ..Default::default()
+                }),
+            })),
+        })
         .unwrap();
     timeout(WAIT, async {
         while !client.state().read().channels.contains_key(&room) {
@@ -1175,6 +1170,21 @@ async fn a_voice_join_survives_lagging_behind_the_events() {
     })
     .await
     .unwrap();
+    room
+}
+
+/// More events than the channel holds arrive while a join waits for its own
+/// track. The join looks at the state again instead of failing.
+#[tokio::test]
+async fn a_voice_join_survives_lagging_behind_the_events() {
+    let mut peer = Peer::new(Duration::ZERO, 1).await;
+    let client = peer.client().await;
+    let mut session = peer.session().await;
+    let room = voice_room(&client, &session).await;
+    let event = |msg| v1::ServerEnvelope {
+        request_id: 0,
+        msg: Some(msg),
+    };
     let joining = crate::VoiceSession::start(
         &client,
         room,

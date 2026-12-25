@@ -311,6 +311,8 @@ pub async fn save_audio(
     mut preferences: AudioPreferences,
     ptt: Option<crate::input::PttChange>,
 ) -> Result<crate::input::Snapshot, ApiError> {
+    // A join that is starting must not miss the new settings.
+    let _turn = state.joins.turn().await;
     let _op = state.operations.lock().await;
     if state.audio_test.in_progress().await {
         return Err(error("Stop the local audio test before applying settings"));
@@ -401,12 +403,13 @@ async fn run_test(
     state: &AppState,
     check: impl FnOnce(&watch::Receiver<bool>) -> Result<f32, ApiError> + Send + 'static,
 ) -> Result<f32, ApiError> {
-    // Register before waiting. A voice join may already own operations
+    // Register before waiting. A voice join may already have the devices
     // while waiting for this check to release its reservation.
     let mut stop = state.audio_test.begin().await?;
     let in_voice = tokio::select! {
         _ = stop.changed() => return Err(test_stopped()),
         active = async {
+            let _turn = state.joins.turn().await;
             let _op = state.operations.lock().await;
             state.voice.lock().await.is_some()
         } => active,

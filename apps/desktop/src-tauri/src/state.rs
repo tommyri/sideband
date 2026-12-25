@@ -21,12 +21,15 @@ pub struct AppState {
     pub(crate) profile_sync: crate::profile::relay::ProfileSync,
     pub relay_selection: Mutex<()>,
     pub pins: Arc<JsonPinStore>,
-    /// Serializes changes to the live session: which clients are connected,
-    /// who owns the voice seat, and the audio devices.
+    /// Serializes changes to the live session: which clients are connected
+    /// and what a join starts from.
     ///
-    /// Leaving voice, disconnecting and the speaking indicators wait for it.
-    /// Never hold it for a connection attempt or the credential store.
+    /// Disconnecting and the speaking indicators wait for it, but leaving
+    /// voice does not. Never hold it while a server has yet to answer, for a
+    /// connection attempt or for the credential store.
     pub operations: Mutex<()>,
+    /// Joins in flight, and whose turn it is to use the audio devices.
+    pub(crate) joins: crate::voice::Joins,
     /// Serializes read-modify-write of the saved profiles and servers. It may
     /// be held while the person answers a credential store prompt, so take it
     /// before `operations`, never after.
@@ -61,6 +64,7 @@ impl AppState {
             relay_selection: Mutex::new(()),
             pins: Arc::new(JsonPinStore::open(path.join("pins.json"))?),
             operations: Mutex::new(()),
+            joins: crate::voice::Joins::default(),
             profile_writes: Mutex::new(()),
             attempts: crate::connecting::Attempts::default(),
             voice: Mutex::new(None),

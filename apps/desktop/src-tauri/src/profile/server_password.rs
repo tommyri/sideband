@@ -130,24 +130,33 @@ fn forget(
     Ok(())
 }
 
-pub(crate) async fn clear(
-    state: &AppState,
-    server: ServerId,
-    profile: Option<String>,
-) -> Result<(), ApiError> {
+/// Delete the vault items that removed servers left behind. An item the vault
+/// refuses to delete stays listed, also across restarts, and is tried again
+/// after the next local change or at the next start.
+pub(super) async fn clear_forgotten(state: &AppState, vault: impl Vault + Send + 'static) {
+    if state.storage.forgotten_passwords().is_empty() {
+        return;
+    }
+    // Sign-in saves a password under this lock. Without it, a password saved
+    // again between the check and the deletion would be lost.
+    let _write = state.profile_writes.lock().await;
+    if state.profile_sync.passwords_refused() {
+        return;
+    }
     let storage = state.storage.clone();
-    tokio::task::spawn_blocking(move || {
-        if let Some(id) = profile {
-            forget(&storage, &server, &id, &System)?;
-        } else {
-            for id in storage.password_profiles(&server) {
-                forget(&storage, &server, &id, &System)?;
-            }
+    let cleared = tokio::task::spawn_blocking(move || {
+        let mut cleared = true;
+        for item in storage.forgotten_passwords() {
+            // Never let a damaged file name another credential, such as a profile key.
+            let deleted = !item.starts_with(PREFIX) || vault.remove(&item).is_ok();
+            cleared &= deleted && storage.password_cleared(&item).is_ok();
         }
-        Ok(())
+        cleared
     })
-    .await
-    .map_err(|_| unavailable())?
+    .await;
+    if !matches!(cleared, Ok(true)) {
+        state.profile_sync.refuse_passwords();
+    }
 }
 
 #[tauri::command]
@@ -158,10 +167,33 @@ pub async fn forget_server_password(
 ) -> Result<(), ApiError> {
     let _operation = state.profile_writes.lock().await;
     let server = crate::commands::parse_server_id(&server_id)?;
-    clear(&state, server, Some(profile_id)).await?;
+    let storage = state.storage.clone();
+    tokio::task::spawn_blocking(move || forget(&storage, &server, &profile_id, &System))
+        .await
+        .map_err(|_| unavailable())??;
     state.directory_changed();
     Ok(())
 }
+
+/// Remember a server password for the profile in `slot`, as a sign-in to a
+/// protected server does.
+#[cfg(test)]
+pub(super) fn remember(
+    state: &AppState,
+    slot: &str,
+    server: &ServerId,
+    secret: &str,
+    vault: &impl Vault,
+) -> Result<String, ApiError> {
+    let path = super::selection::path_for(&state.profile_path, slot)?;
+    let password = Password::new(&path, slot, server, Some(secret.into()), true)?;
+    password.challenge(&state.storage, server, false, vault);
+    password.finish(&state.storage, server, vault)?;
+    Ok(password.item)
+}
+
+#[cfg(test)]
+mod removal_tests;
 
 #[cfg(test)]
 mod tests {
@@ -220,7 +252,7 @@ mod tests {
         }
         forget(&storage, &server, "primary", &vault).unwrap();
         assert!(vault.read(&p.item).is_err());
-        assert_eq!(storage.password_profiles(&server), Vec::<String>::new());
+        assert!(storage.password_item(&server, "primary").is_none());
         let once = password("primary", "local", Some("one time"), false);
         assert!(once.challenge(&storage, &server, false, &vault).is_some());
         once.finish(&storage, &server, &vault).unwrap();

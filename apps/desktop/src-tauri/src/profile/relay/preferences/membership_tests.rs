@@ -5,7 +5,7 @@ use crate::{
     persistence::ProfileSession,
     profile::{self, SignIn, loopback_relay::LoopbackRelay, tests::MemoryVault},
 };
-use ss_client_core::Client;
+use ss_client_core::{Client, storage::Storage as _};
 use ss_net::pins::TrustPolicy;
 
 struct Pair {
@@ -361,6 +361,52 @@ async fn concurrent_joins_merge_and_a_replayed_copy_cannot_restore_a_removal() {
         assert!(member_of(dev, &tape_id).is_none());
         assert_eq!(catalog::memberships(&dev.profile_path).unwrap().len(), 2);
     }
+}
+
+#[tokio::test]
+async fn a_server_removed_on_the_mac_loses_its_saved_password_on_windows() {
+    let relay = LoopbackRelay::new().await;
+    let pair = Pair::on(&relay).await;
+    let tape = offline_membership("tape.example");
+    let tape_id = tape.server_id().unwrap();
+    catalog::remember(&pair.mac.profile_path, tape).unwrap();
+    pair.sync_mac().await.unwrap();
+    pair.sync_pc().await.unwrap();
+    // Windows enters both servers and remembers their passwords.
+    let pc = &pair.pc;
+    let relay_id = relay.address.id().unwrap();
+    let address = ServerAddr::new("tape.example", 443).unwrap();
+    pc.storage.save_last_server(&address).unwrap();
+    let remember =
+        |id| profile::server_password::remember(pc, "primary", id, "windows only", &pair.vault);
+    let removed_item = remember(&tape_id).unwrap();
+    let kept_item = remember(&relay_id).unwrap();
+
+    // Leaving and joining again between two syncs is not a removal.
+    let member = member_of(&pair.mac, &tape_id).unwrap();
+    catalog::forget(&pair.mac.profile_path, &tape_id).unwrap();
+    catalog::remember(&pair.mac.profile_path, member).unwrap();
+    pair.sync_mac().await.unwrap();
+    let synced = pair.sync_pc().await.unwrap();
+    assert_eq!(synced.removed, []);
+    forget_removed(pc, &synced.removed, pair.vault.clone()).await;
+    assert!(pair.vault.read(&removed_item).is_ok());
+
+    catalog::forget(&pair.mac.profile_path, &tape_id).unwrap();
+    pair.sync_mac().await.unwrap();
+    let synced = pair.sync_pc().await.unwrap();
+    assert_eq!(synced.removed, std::slice::from_ref(&tape_id));
+    forget_removed(pc, &synced.removed, pair.vault.clone()).await;
+
+    assert!(
+        !pc.storage
+            .servers()
+            .iter()
+            .any(|s| s.id == tape_id.as_str())
+    );
+    assert!(pc.storage.password_item(&tape_id, "primary").is_none());
+    assert!(pair.vault.read(&removed_item).is_err());
+    assert_eq!(&**pair.vault.read(&kept_item).unwrap(), b"windows only");
 }
 
 #[tokio::test]
