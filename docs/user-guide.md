@@ -367,7 +367,16 @@ skin tone for each server in the emoji picker.
 Select a voice room once to read its chat. To talk, choose **Join voice**
 in the header. When Channels stays open beside the conversation, you can
 also double-click the room. In the compact Channels drawer, use the header
-after opening the room. Joining another room moves your call.
+after opening the room. Joining another room moves your voice there.
+
+If the server is slow to answer, the voice bar shows the room and
+**Cancel**. When you switch rooms, or a moderator moves you, **Leave voice**
+stays in its place and stops the join too. You can also choose another room
+while a join waits. The last room you choose is the one you join. If a join
+fails, the voice bar says why and offers **Try again**.
+
+Other voice messages have their own line in the voice bar, below the message
+box. An error stays until you close it or use voice again.
 
 When you join, you’ll see the people in the room. A mint outline shows
 who’s speaking. Open **Room chat** to pick up your draft. You can switch
@@ -377,13 +386,13 @@ divider focused, use the arrow keys. Sideband remembers each width on
 this computer. Compact windows use drawers instead.
 
 Read any conversation while talking. Select your connected room or its
-name in the call bar to return to the people or screen share with the
+name in the voice bar to return to the people or screen share with the
 last panel restored. Leaving and joining again starts with chat closed.
-**Leave voice** ends the call and keeps your current conversation open.
+**Leave voice** ends voice and keeps your current conversation open.
 
 Move the pointer, tap in the room or Tab to its controls for microphone,
 deafen, sharing, more actions and leaving. The toolbar fades after three
-idle seconds. The dock and compact call bar stay available. You can set
+idle seconds. The account bar and the voice bar stay available. You can set
 mute or deafen before joining from the account bar in Channels.
 
 You can also drag your own name in the channel list onto another voice room to

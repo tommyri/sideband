@@ -4,7 +4,7 @@
 use super::*;
 use crate::{commands::disconnect, onboarding::remove_server, test_support::World};
 use ss_client_core::AudioSource;
-use tauri::test::MockRuntime;
+use tauri::{Listener, test::MockRuntime};
 
 type App = tauri::App<MockRuntime>;
 
@@ -482,6 +482,37 @@ async fn a_choice_made_while_following_a_move_stays() {
             }
         });
         moved.ends_in(rejoin.then_some(world.voice)).await;
+    }
+}
+
+/// The window shows a move while voice follows it, so it hears of every one
+/// when it starts and when it is over, with the reason if it failed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_window_hears_when_a_move_starts_and_how_it_ends() {
+    for fails in [false, true] {
+        let moved = moved().await;
+        let state = moved.app.state::<AppState>();
+        let (heard, events) = std::sync::mpsc::channel();
+        moved.app.listen_any("ss://voice-move", move |event| {
+            let event: serde_json::Value = serde_json::from_str(event.payload()).unwrap();
+            heard.send(event).unwrap();
+        });
+        // The move is known, and then the connection is gone. The client stays
+        // alive, or voice would end instead of following.
+        let _lost = fails.then(|| state.clients().remove(&moved.world.key));
+        let operation = state.operations.try_lock().unwrap();
+        observe(moved.app.handle(), &state, operation).await;
+        let next = || events.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (started, ended) = (next(), next());
+        assert_eq!(started["serverId"], moved.world.key.as_str());
+        assert_eq!(started["channelId"], moved.second.to_string());
+        assert_eq!(started["ended"], false);
+        assert_eq!(ended["channelId"], started["channelId"]);
+        assert_eq!(ended["ended"], true);
+        assert_eq!(ended["error"].is_null(), !fails);
+        if fails {
+            assert_eq!(ended["error"]["code"], "disconnected");
+        }
     }
 }
 

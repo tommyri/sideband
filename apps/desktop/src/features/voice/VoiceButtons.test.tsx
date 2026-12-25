@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invokeBridge } from '../../lib/tauri'
 import { joinVoice } from './api'
 import { useJoinAudio } from './joinAudio'
-import { runVoice, useVoiceStore } from './store'
+import { joinRoom, runVoice, useVoiceStore } from './store'
 import { LeaveButton, MicrophoneButtons } from './VoiceButtons'
 
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -85,7 +85,7 @@ describe('leaving while another voice action waits for its server', () => {
 
   it('leaves at once and still reports a moderator action', async () => {
     const answers = waiting()
-    const moving = runVoice(() => invokeBridge<void>('member_action'))
+    const moving = runVoice(() => invokeBridge<void>('member_action'), 'Couldn’t kick Mina')
     expect(button('Leave voice')).toBeEnabled()
     fireEvent.click(button('Leave voice'))
     expect(invokeBridge).toHaveBeenLastCalledWith('leave_voice')
@@ -98,7 +98,7 @@ describe('leaving while another voice action waits for its server', () => {
     })
     expect(useVoiceStore.getState()).toMatchObject({
       busy: false,
-      error: 'The server did not answer.',
+      error: 'Couldn’t kick Mina. The server didn’t answer in time.',
     })
   })
 
@@ -106,9 +106,9 @@ describe('leaving while another voice action waits for its server', () => {
     const answers = waiting()
     const select = vi.fn()
     useVoiceStore.setState({ select })
-    const joining = runVoice(() => joinVoice('club', 'studio'), {
-      serverId: 'club',
-      channelId: 'studio',
+    let joining!: Promise<void>
+    await act(async () => {
+      joining = joinRoom({ serverId: 'club', channelId: 'studio' })
     })
     fireEvent.click(button('Leave voice'))
     await act(async () => {

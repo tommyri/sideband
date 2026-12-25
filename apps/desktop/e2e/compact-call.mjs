@@ -45,6 +45,7 @@ import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
+import { checkVoiceMessages, voiceSizes } from './voice-messages.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
@@ -2419,6 +2420,15 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   assert.ok(await input.evaluate((el) => el === document.activeElement))
 })
 
+for (const { name, ...size } of voiceSizes)
+  test(`voice messages never cover the message box at ${name}`, async (t) => {
+    const page = await browser.newPage(size)
+    t.after(() => page.close())
+    page.setDefaultTimeout(6000)
+    const url = 'http://127.0.0.1:' + server.httpServer.address().port
+    await checkVoiceMessages(page, url, connectRoom, openGeneral)
+  })
+
 test('leave the call while keeping the two-line reply ready to send', async (t) => {
   const { page, dock, input, target, send, leave } = await startReply(t)
   await leave.click()
@@ -4462,7 +4472,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
   await page.mouse.up()
   await page
     .getByText(
-      'Could not move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
+      'Couldn’t move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
     )
     .waitFor()
   assert.equal(await page.locator('#channel-tree .drop-room').count(), 0, 'The drag ended')

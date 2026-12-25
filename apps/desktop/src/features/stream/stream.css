@@ -358,10 +358,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.stream-controls > p {
-  color: var(--alert);
-  font-size: 12px;
-}
 
 /* A single focus stop covers the adjacent badge and Watch label. */
 .live-member.has-share {
