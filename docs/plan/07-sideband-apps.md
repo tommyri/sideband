@@ -151,19 +151,30 @@ our components.
 ### Running app code
 
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
-packaged build on one Mac on 22 December. The test code isn't on `main` yet. These parts are required, not optional:
+packaged build on one Mac on 22 December. It passed [during voice](../../experiments/app-isolation/README.md#results-during-voice--25-december-2026)
+and [on Windows, Linux, macOS 15 and macOS 26](../../experiments/app-isolation/README.md#results-on-other-systems--25-december-2026)
+on 25 December, with the changes in 4, 6 and 7. These parts are required, not optional:
 
 1. A worker for each app, with a policy that allows only that app's own script.
 2. A starter script that removes everything but plain JavaScript first.
 3. Size limits inside the worker, and a check of every view on the page.
 4. A time limit and a memory limit, measured in native code. The system has
-   no memory limit of its own.
+   no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
+   3.5 on Linux, and the app keeps taking memory until then, so leave room for
+   that. Never start an app again before the old one is gone.
 5. The same protection in development mode, which skips it today.
+6. Higher priority for Sideband's own network threads than for app code. Without
+   it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
+   by seconds on Windows. Use `USER_INTERACTIVE` on macOS and
+   `THREAD_PRIORITY_TIME_CRITICAL` on Windows. Linux needs nothing.
+7. A limit on how many apps may work at once, from the number of cores that
+   native code reports. Leave cores free: on Windows some voice packets are lost
+   when every core has a stuck app, even with the higher priority.
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
-Test it during a real voice session, and on Windows, Linux and macOS 13, before
-anyone outside the project installs an app. If any of these fails, move app code
+Test it on an ordinary Windows 11 computer and on macOS 13, and with an open
+microphone, before anyone outside the project installs an app. If any of these fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 

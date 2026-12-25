@@ -1,0 +1,224 @@
+# App isolation test
+
+Throwaway test for [the app direction](../../docs/plan/notes/app-platform-direction.md#prove-these-first).
+Can Sideband run app code written by anyone, inside the real packaged desktop
+app, without that code getting out, hanging the app or eating its memory?
+
+This is not product code. It is a patch that is applied, measured and removed.
+
+**In short:** app code never got out on macOS, Windows or Linux. Voice needs
+higher priority for Sideband's own network threads on macOS and Windows, and a
+limit on how many apps work at once. Stopping an app can take 2 to 3.5 seconds.
+
+## Results · 22 December 2026
+
+macOS 27.0.1, 14 cores, 48 GB, Tauri 2.12.7. One Mac, one day.
+
+| Question | Result |
+|---|---|
+| Can app code reach the network, Sideband's commands or its files? | **No.** Every attempt was blocked and a listener saw no request |
+| Would we notice if it could? | **Yes.** The same attempts without protection reached the listener eight ways |
+| Can app code get removed features back? | **No.** Only plain JavaScript was left |
+| Do harmful layouts get through? | **No.** 16 of 16 refused in 5 ms or less, and the good one was accepted |
+| Does a stuck app stop? | **Yes.** 76 of 76, slowest 1.3 s, usually 0.2 s |
+| Does a stuck app disturb the others? | **No.** Another app still answered in about 1 ms |
+| Are 20 live cards smooth? | **Yes.** About 60 frames a second, updates about 1 ms, 174 MB extra |
+| Can an app animate? | **Yes, up to 400 shapes** at 60 pictures a second, sending a new picture every frame. 1,000 shapes hit this test's own size limit, so more wasn't measured |
+| Does memory come back? | **Yes,** within 1.5 s of stopping, six times in a row |
+| Is there a built-in memory limit? | **No.** An app took 6 GB unchallenged. Sideband must set one |
+
+The stuck apps were endless loops, caught errors, a slow text pattern, sorting,
+huge numbers, large text output, endless promises and runaway recursion.
+
+### What made it safe
+
+Both layers are needed. The policy alone still allowed local storage and
+messages to other windows.
+
+1. **A policy on the worker's own file.** It allows that app's one script and
+   nothing else: `default-src 'none'; script-src <that file>; worker-src 'none'`.
+   Tauri doesn't add this. `on_web_resource_request` can, and it can also serve
+   app code from memory, so apps don't need to be part of the build.
+2. **A small starter script** that removes everything except the language, then
+   loads the app. It also copies and limits what the app returns.
+
+The page then checks each layout against a list of known elements.
+
+### What to watch
+
+- **Development mode has no policy.** Files come from Vite, so Tauri's hook never
+  runs. Vite must send the same header, or authors get a different sandbox from
+  their users.
+- **Allow one file, not `'self'`.** With `'self'`, an app could load other
+  scripts that ship inside Sideband.
+- **Measure memory two ways.** The number that `ps` reports stayed high after an
+  app stopped, while macOS's charged figure fell at once. The charged figure
+  also missed some repeated hogs, so a limit can't rely on either alone.
+- **A covered or locked window slows apps down.** macOS pauses page timers, so
+  deadlines must be measured in Sideband's native code.
+
+### Not tested
+
+- **Voice.** Tested on 25 December. [See below](#results-during-voice--25-december-2026).
+- macOS 13 and 14, and Intel Macs. macOS 15 and 26, Windows and Linux were tested
+  [on 25 December](#results-on-other-systems--25-december-2026). WebKit changes with macOS, and
+  [an open WebKit report](https://bugs.webkit.org/show_bug.cgi?id=328618)
+  describes stuck JavaScript that doesn't stop in Safari 27.0.1. We didn't
+  see that here.
+- A deliberate attack on the browser engine itself. A worker shares a process
+  with Sideband's page, so an engine flaw could cross over.
+- A signed release build. This one used faster compile settings.
+- WebTransport, anywhere, and remote fonts except on Windows. They failed even
+  without protection, so that result proves nothing. The starter script removes both.
+- Speed and stuck apps under the final one-file policy. Those runs used the
+  slightly wider `'self'` policy.
+
+## Results during voice · 25 December 2026
+
+Same Mac, in a real voice room with six people talking. Sideband played them
+through the speakers and sent a tone out at the same time.
+
+| While running | Playback stutters | Latest that Sideband's network threads ran |
+|---|---|---|
+| Nothing | 0 | 9 to 12 ms |
+| 20 live cards | 0 | 5 to 13 ms |
+| 1, 2 or 4 stuck apps | 0 | 25 ms |
+| 8 stuck apps | 0 | 22 ms |
+| **14 stuck apps, one for every core** | 0 | **144 to 169 ms** |
+| 14 stuck apps, with the fix below | 0 | 3 ms |
+| 10 apps flooding the page with the largest views | 0 | 6 ms |
+| An app taking 6 GB | 0 | 9 ms |
+| 10 stuck apps starting and stopping, over and over | 0 | 14 to 45 ms |
+| Control: Sideband paused 5 times for 150 ms | **5** | 161 to 167 ms |
+
+The slowest moment in each of two runs as Sideband ships, and in one run with
+the fix. Voice buffers 40 ms here, so a longer wait can be heard.
+
+- **Playing and mixing sound never suffered.** That thread has real-time
+  priority, and the system runs it before app code.
+- **The threads that carry voice packets can starve.** They have normal
+  priority, the same as app code. One stuck app is harmless. One on every core
+  is not.
+- **The fix is small.** On macOS, give Sideband's own network threads the
+  `USER_INTERACTIVE` class when they start. [Windows needs its own way](#protecting-voice-on-windows),
+  and Linux needed nothing.
+- **Also limit how many apps may work at once.** It protects older computers
+  with fewer cores. `navigator.hardwareConcurrency` can't set that limit: it
+  said 8 on this Mac with 14 cores. Read the number in native code.
+
+What this doesn't show:
+
+- **The microphone.** It stayed closed, so recording wasn't tested.
+- **Lost packets with 8 or more stuck apps.** The test users ran on the same Mac
+  and fell behind too, so the "lost" columns prove nothing there. A second
+  computer would settle it.
+- A signed release build.
+
+A run with silent audio showed no delay on this Mac, for reasons we don't know.
+Two later runs with the speakers did, at 80 and 90 ms, and one with the fix
+stayed at 4 ms.
+
+## Results on other systems · 25 December 2026
+
+GitHub's test computers, with silent audio because they have no speakers. macOS
+has 3 cores there, Windows Server 2025 and Ubuntu 24.04 have 4.
+
+| Question | macOS 15 and 26 | Windows | Linux |
+|---|---|---|---|
+| Can app code get out? | **No** | **No** | **No** |
+| Without protection, how many ways out? | 8 | 8 | 8 |
+| Do harmful layouts get through? | **No**, 16 of 16 refused | **No**, 16 of 16 refused | **No**, 16 of 16 refused |
+| Does a stuck app stop? | **Yes**, 76 of 76 on each | **Yes**, 76 of 76 | **Yes**, 76 of 76 |
+| How long does stopping take? | Usually 0.2 to 0.6 s, slowest 2.0 s | **2.2 to 3.0 s** | Usually 0.2 to 0.8 s, slowest 3.4 s |
+| Longest freeze of the page with 20 live cards | 0.03 s on 15, 0.32 s on 26 | 0.02 s | 0.14 s |
+| Does memory come back? | Not measured well, see below | **Yes** | **Yes** |
+| Latest network thread, with a stuck app on every core or more | 51 to 90 ms | **Up to 6.6 s** | 8 ms |
+| The same with the fix | 3 to 11 ms | 18 ms | Not needed |
+
+- **Windows waits 2 seconds before it stops an app.** Its web view is Chromium,
+  which [waits that long](https://source.chromium.org/chromium/chromium/src/+/main:third_party/blink/renderer/core/workers/worker_thread.cc)
+  before it forces a worker to end. The goal was 2 seconds in all, so Windows
+  misses it. Linux and macOS 15 miss it for runaway recursion only.
+- **An app keeps taking memory while it is being stopped.** On Windows, an app
+  stopped at 1 GB extra reached 2.8 GB. The limit must leave room for that.
+- **Apps that restart in a loop pile up on Windows**, because each one runs for
+  2 more seconds. Sideband must not start an app again before the old one is gone.
+- **Two names are left over on Windows,** `TEMPORARY` and `PERSISTENT`. They are
+  the numbers 0 and 1 and can't be removed. They give an app nothing.
+
+### Protecting voice on Windows
+
+Three runs of each, mixed together, with a longer wait between cases. These are
+the latest that Sideband's network threads ran, in milliseconds.
+
+| Sideband's network threads have | 4 stuck | 8 stuck | 14 stuck | 10 stuck, restarting |
+|---|---|---|---|---|
+| Normal priority, as today | 29 to 32 | 30 to 1,549 | 37 to 6,635 | 2,062 to 2,076 |
+| `THREAD_PRIORITY_HIGHEST` | 29 to 30 | 29 to 61 | 27 to 5,481 | 35 to 392 |
+| **`THREAD_PRIORITY_TIME_CRITICAL`** | 14 to 17 | 15 to 16 | 15 to 18 | 15 to 16 |
+| The audio class, "Pro Audio" | 15 | 14 to 17 | 16 | 15 to 16 |
+
+Use `THREAD_PRIORITY_TIME_CRITICAL`. It did as well as the audio class, and it
+leaves that class to the threads that play and record sound.
+
+**Some voice packets are still lost.** With 4 or more stuck apps on 4 cores,
+Sideband missed 36 packets or more in each case, with or without the fix, even
+when the separate listener missed none. We don't know why. With 1 or 2 stuck
+apps it missed none, so the limit on working apps matters as much as the fix.
+
+What this doesn't show:
+
+- **An ordinary Windows computer.** Windows Server shares out time between
+  programs differently from Windows 11.
+- **Memory on macOS 15 and 26.** The test app was set too small there, so one of
+  the two memory checks never reached its limit.
+- Real speakers and an open microphone on any of these systems.
+
+## Run it again on a Mac
+
+It uses its own identity and data folder, so a real Sideband profile is
+untouched. Keep the screen unlocked, or the drawing numbers mean nothing.
+Start from the repository root, with a clean `apps/desktop`.
+
+```bash
+git apply experiments/app-isolation/test.patch
+```
+
+```bash
+cd apps/desktop && pnpm install && pnpm tauri build --bundles app --config ../../experiments/app-isolation/tauri.isolation.json
+```
+
+```bash
+python3 experiments/app-isolation/drive.py results.jsonl probes,trees,load 120
+```
+
+The voice test also needs a server and test users. It takes about two minutes for
+each round. Add `boost` to try the fix.
+
+```bash
+cargo build --release -p ss-server -p ss-cli
+```
+
+```bash
+python3 experiments/app-isolation/voice.py /tmp/app-voice 1
+```
+
+Other phases are `frames`, `hang`, `bigint`, `guarded`, `unguarded` and `repeat`. `hang`
+takes about three minutes. The `bigint` case replaces one that didn't work in
+the first `hang` run.
+
+### On Windows and Linux
+
+Build with `--no-bundle` in place of `--bundles app`. Set `SPIKE_SILENT=1` if the
+computer has no speakers. On Linux without a screen, put
+`dbus-run-session -- xvfb-run -a` in front of `python3`.
+
+`SPIKE_SHORT=1` runs only the voice cases that matter for the fix. On Windows,
+`boost=critical` and `boost=audio` try the two stronger fixes. The CI setup is in
+commit `3b17ceac`, in `.github/workflows/app-isolation.yml`.
+
+### Undo it
+
+```bash
+git apply -R experiments/app-isolation/test.patch
+```

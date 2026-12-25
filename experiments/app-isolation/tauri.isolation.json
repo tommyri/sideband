@@ -1,0 +1,35 @@
+{
+  "productName": "Sideband Isolation Test",
+  "identifier": "com.socialspeak.isolationtest",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Sideband isolation test",
+        "width": 900,
+        "height": 700,
+        "minWidth": 760,
+        "minHeight": 600,
+        "center": true,
+        "visible": false,
+        "decorations": true,
+        "transparent": false,
+        "dragDropEnabled": false,
+        "create": false,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "focus": false,
+        "backgroundThrottling": "disabled"
+      }
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "sideband-isolation"
+        ]
+      }
+    }
+  }
+}
