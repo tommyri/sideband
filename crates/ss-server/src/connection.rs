@@ -72,7 +72,8 @@ const NOTICE_TIMEOUT: Duration = Duration::from_secs(1);
 const NOTICE_GRACE: Duration = Duration::from_millis(100);
 /// How long a session waits after a role, override or guild channel change
 /// before it diffs its channel view, so a burst of changes costs one diff.
-/// An event that names a channel flushes a pending diff first.
+/// An event that names a channel flushes a pending diff first
+/// ([`announce_channel`]).
 pub const REFRESH_DEBOUNCE: Duration = Duration::from_millis(100);
 
 /// Identity and permission cache for one accepted control stream.
@@ -134,6 +135,12 @@ pub struct Server {
     /// Holds a sign-in between its subscription and its list of voice seats.
     #[cfg(test)]
     snapshot_gate: crate::handlers::bots::Gate,
+    /// Holds a command that took effect before anyone is told.
+    #[cfg(test)]
+    effect_gate: crate::handlers::bots::Gate,
+    /// Holds a session that is about to send a command's reply.
+    #[cfg(test)]
+    reply_gate: crate::handlers::bots::Gate,
 }
 
 struct Answer {
@@ -221,6 +228,10 @@ impl Server {
             channel_views: std::sync::atomic::AtomicU64::new(0),
             #[cfg(test)]
             snapshot_gate: crate::handlers::bots::Gate::default(),
+            #[cfg(test)]
+            effect_gate: crate::handlers::bots::Gate::default(),
+            #[cfg(test)]
+            reply_gate: crate::handlers::bots::Gate::default(),
         })
     }
 
@@ -1154,6 +1165,8 @@ async fn finish(
     answer: Answer,
     caused: Option<ServerEvent>,
 ) -> Result<(), Error> {
+    #[cfg(test)]
+    server.reply_gate.pass().await;
     let refresh = answer.events.iter().any(refreshes_guild);
     for frame in answer.frames {
         if frame.msg.as_ref().is_some_and(channel_event) {
@@ -1161,6 +1174,12 @@ async fn finish(
         }
         if !reply_visible(server, context, &frame) {
             continue;
+        }
+        if frame.request_id == 0
+            && let Some(msg) = &frame.msg
+            && let Some(channel) = snapshot::event_channel(msg)
+        {
+            announce_channel(server, context, view, outbound, msg, channel).await?;
         }
         if let Some(server_envelope::Msg::Ack(v1::Ack {
             result: Some(v1::ack::Result::DmPage(page)),
@@ -1277,11 +1296,7 @@ async fn on_message(
         return Ok(());
     }
     if let Some(channel) = snapshot::event_channel(msg) {
-        // A channel that just became visible is announced before its events.
-        if view.refresh_at.is_some() {
-            sync_channels(server, context, view, outbound).await?;
-        }
-        announce_direct(server, context, view, outbound, channel).await?;
+        announce_channel(server, context, view, outbound, msg, channel).await?;
     }
     deliver(server, context, outbound, msg).await
 }
@@ -1298,6 +1313,32 @@ fn followed(event: &ServerEvent, user: Id) -> Option<server_envelope::Msg> {
             ..created.clone()
         })
     })
+}
+
+/// Makes sure the client has `channel` before `msg`, an event in it: clients
+/// drop what happens in a channel they do not know. Flushes a pending diff.
+/// Permissions change before anyone is told of it, so the first event in a
+/// new channel can also arrive with no diff pending, even ahead of the reply
+/// to the command that made the channel visible.
+async fn announce_channel(
+    server: &Server,
+    context: &AuthedContext,
+    view: &mut View,
+    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    msg: &server_envelope::Msg,
+    channel: Id,
+) -> Result<(), Error> {
+    if view.refresh_at.is_some() {
+        sync_channels(server, context, view, outbound).await?;
+    }
+    announce_direct(server, context, view, outbound, channel).await?;
+    if !view.guild.contains_key(&channel)
+        && !view.direct.contains(&channel)
+        && snapshot::delivers(&server.perms, context.user_id, msg)
+    {
+        show_channels(server, context, view, outbound).await?;
+    }
+    Ok(())
 }
 
 /// Sends a DM the client was never told about (it was past the `Welcome`
@@ -1432,6 +1473,7 @@ fn refreshes_guild(event: &server_envelope::Msg) -> bool {
         )
 }
 
+/// Brings the client's guild channels up to date.
 async fn sync_channels(
     server: &Server,
     context: &AuthedContext,
@@ -1439,6 +1481,31 @@ async fn sync_channels(
     outbound: &mpsc::Sender<v1::ServerEnvelope>,
 ) -> Result<(), Error> {
     view.refresh_at = None;
+    let current = show_channels(server, context, view, outbound).await?;
+    for (id, old) in std::mem::replace(&mut view.guild, current) {
+        if !view.guild.contains_key(&id) {
+            send(
+                outbound,
+                event_frame(server_envelope::Msg::ChannelDeleted(v1::ChannelDeleted {
+                    channel: Some(old),
+                })),
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Sends the guild channels that are new or changed, and returns all the
+/// member sees now. Channels that are gone stay until [`sync_channels`]:
+/// with no diff pending, the events that empty a deleted room are still to
+/// come.
+async fn show_channels(
+    server: &Server,
+    context: &AuthedContext,
+    view: &mut View,
+    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+) -> Result<BTreeMap<Id, v1::Channel>, Error> {
     server
         .channel_views
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1448,17 +1515,6 @@ async fn sync_channels(
             tracing::debug!(%error, "channel view failed");
             Error::Protocol
         })?;
-    for (id, old) in &view.guild {
-        if !current.contains_key(id) {
-            send(
-                outbound,
-                event_frame(server_envelope::Msg::ChannelDeleted(v1::ChannelDeleted {
-                    channel: Some(old.clone()),
-                })),
-            )
-            .await?;
-        }
-    }
     for (id, channel) in &current {
         let msg = match view.guild.get(id) {
             None => server_envelope::Msg::ChannelCreated(v1::ChannelCreated {
@@ -1472,9 +1528,9 @@ async fn sync_channels(
             _ => continue,
         };
         send(outbound, event_frame(msg)).await?;
+        view.guild.insert(*id, channel.clone());
     }
-    view.guild = current;
-    Ok(())
+    Ok(current)
 }
 
 /// Whether an event frame on the actor's own reply may be sent. The ack and
@@ -1759,6 +1815,8 @@ async fn replies(
     };
     match result {
         Ok(reply) => {
+            #[cfg(test)]
+            server.effect_gate.pass().await;
             let events = reply.events;
             // Only a role, grant, override or guild channel change can cost
             // a seat or the speak bit; a chat message must not recheck every

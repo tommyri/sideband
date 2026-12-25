@@ -410,7 +410,9 @@ DM channel events reach only that conversation's members: a member sees
 `ChannelCreated` the first time and `ChannelUpdated` after; a session that
 knew the conversation and is no longer in it sees `ChannelDeleted`. The diff
 after role, grant, override and guild channel changes covers guild channels
-only and runs at most once per 100 ms per session for a burst.
+only and runs at most once per 100 ms per session for a burst. A guild channel
+the session was not sent yet does not wait for that: `ChannelCreated` comes
+before the first event in it.
 
 ### Delivery
 
