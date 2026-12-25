@@ -32,7 +32,6 @@ jobs:
       matrix:
         include:
           - { os: windows-2025, cache: windows-test-x64, hog: '3000' }
-          - { os: ubuntu-24.04, cache: app-isolation-linux, hog: '3000' }
     env:
       SPIKE_HOG: ${{ matrix.hog }}
     steps:
@@ -74,31 +73,20 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then echo 'RUN=dbus-run-session -- xvfb-run -a python3' >> "$GITHUB_ENV"
           elif [ "$RUNNER_OS" = Windows ]; then echo 'RUN=python' >> "$GITHUB_ENV"
           else echo 'RUN=python3' >> "$GITHUB_ENV"; fi
-      - name: Can app code get out, and do bad views get through?
+      - name: Which voice fix works?
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
-        timeout-minutes: 4
-        run: $RUN experiments/app-isolation/drive.py results/probes.jsonl probes,trees 150
-      - name: Do stuck apps stop?
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 12
-        run: $RUN experiments/app-isolation/drive.py results/hang.jsonl hang 660
-      - name: Speed and memory
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 8
-        run: $RUN experiments/app-isolation/drive.py results/load.jsonl load,guarded 420
-      - name: Voice
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 8
-        run: $RUN experiments/app-isolation/voice.py results/voice 1
-      - name: Voice with the fix
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: bash
-        timeout-minutes: 8
-        run: $RUN experiments/app-isolation/voice.py results/voice-fix 1 boost
+        timeout-minutes: 32
+        env:
+          SPIKE_SHORT: '1'
+        run: |
+          for round in 1 2 3; do
+            for fix in none high critical audio; do
+              echo "### $fix, round $round"
+              extra=(); if [ "$fix" != none ]; then extra=("boost=$fix"); fi
+              $RUN experiments/app-isolation/voice.py "results/voice-$fix-$round" 1 "${extra[@]}"
+            done
+          done
       # Never the test server's folder: it holds the test users' tokens.
       - if: '!cancelled()'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

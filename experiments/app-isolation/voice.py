@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs hostile apps in the packaged test app while it is in a real voice room.
 
-usage: voice.py OUT_DIR [ROUNDS] [boost]    from the repository root
+usage: voice.py OUT_DIR [ROUNDS] [boost[=high|critical|audio]]    from the repository root
 
 Starts a throwaway server, six talking test users and a separate listener, all
 on this computer. Playback uses the real speakers at volume zero. The
@@ -64,8 +64,8 @@ try:
         os.remove(results)
     own = {k: v for k, v in os.environ.items() if k.startswith('SPIKE_')}
     own |= {'SPIKE_OUT': results, 'SPIKE_VOICE': voice, 'SPIKE_PORT': '1', 'SPIKE_PHASES': ','.join(['voice'] * rounds)}
-    if 'boost' in sys.argv:
-        own['SPIKE_BOOST'] = '1'
+    for arg in sys.argv[3:]:
+        own['SPIKE_BOOST'] = arg.partition('=')[2] or 'high'
     if mac:
         args = [x for k, v in own.items() for x in ('--env', f'{k}={v}')]
         main = subprocess.Popen(['open', '-g', '-n', '-W', app, *args])
@@ -100,8 +100,11 @@ def lost(before, after, which):
 # The talkers joined first, then the listener and the app, whose tone has the highest track.
 print(f'{"":36}{"in Sideband":^60}{"at the listener":^24}')
 print(f'{"while running":36}{"silent gaps":>12}{"cuts":>6}{"lost":>6}{"mix max":>9}{"net p99":>9}{"net max":>9}{"over 40":>9}{"app tone lost":>16}{"others lost":>13}')
+boosts = set()
 for line in open(f'{out}/results.jsonl'):
     r = json.loads(line)
+    if r['kind'] == 'boost':
+        boosts.add(f'{r["mode"]}: {r["result"]}, priority {r["priority"]}')
     if r['kind'] == 'failed':
         print('FAILED', r)
     if r['kind'] != 'voice':
@@ -115,3 +118,4 @@ for line in open(f'{out}/results.jsonl'):
 print('"Mix" is the same for the thread that mixes sound. "Silent gaps" and "cuts" need speakers.')
 print('"Net" is how many ms late Sideband\'s own network threads ran.')
 print('"Others lost" is the test itself falling behind. Rows where it is not 0 prove nothing.')
+print('Fix:', '; '.join(sorted(boosts)) or 'none')
