@@ -523,7 +523,7 @@ pub(crate) async fn remove(
         // Another change can hold the saved profiles during a credential store
         // prompt. Leave voice without waiting for that.
         let _operation = state.operations.lock().await;
-        crate::voice::stop(state, Some(&server_id)).await?;
+        crate::voice::stop(state, Some(&server_id)).await;
     }
     let _write = state.profile_writes.lock().await;
     let saved = crate::profile::catalog::server_list(
@@ -538,7 +538,7 @@ pub(crate) async fn remove(
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     let removed = {
         let _operation = state.operations.lock().await;
-        crate::voice::stop(state, Some(&server_id)).await?;
+        crate::voice::stop(state, Some(&server_id)).await;
         state.clients().remove(&id)
     };
     let tokens = state.storage.saved_sessions(&id);

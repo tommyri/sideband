@@ -546,6 +546,7 @@ impl VideoSubscription {
                 message,
                 generation: self.generation,
                 replayable: false,
+                leaves: None,
                 reply,
             })
             .map_err(|_| Error::Disconnected)?;
@@ -582,6 +583,7 @@ impl Drop for VideoSubscription {
             }),
             generation: self.generation,
             replayable: false,
+            leaves: None,
             reply,
         });
     }

@@ -16,14 +16,11 @@ use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     future::Future,
     pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 use tokio::{
-    sync::{broadcast, mpsc, oneshot},
+    sync::{broadcast, mpsc, oneshot, watch},
     task::JoinHandle,
     time::{Instant, timeout},
 };
@@ -49,6 +46,10 @@ const MAX_PENDING: usize = 100;
 const STABLE_SESSION: Duration = Duration::from_secs(30);
 /// Longest server-stated wait (`retry_after_ms`) the client honours as given.
 const MAX_STATED_WAIT: Duration = Duration::from_mins(10);
+/// Bounds for the wait before a rate-limited leave is sent again. Other
+/// commands wait behind it, and the server still shows the member in voice.
+const MIN_LEAVE_RETRY: Duration = Duration::from_millis(10);
+const MAX_LEAVE_RETRY: Duration = Duration::from_secs(1);
 /// A send whose Ack never came is replayed with its nonce only this long
 /// after it first went out. The server deduplicates nonces for five
 /// minutes; after that a replay could store the message twice, so its
@@ -119,6 +120,9 @@ pub(crate) struct Command {
     pub message: Msg,
     pub generation: u64,
     pub replayable: bool,
+    /// For `JoinVoice`: how many leaves were requested before it. It replaces
+    /// those, and any later leave ends it.
+    pub leaves: Option<u64>,
     pub reply: oneshot::Sender<Result<v1::Ack, Error>>,
 }
 
@@ -246,7 +250,8 @@ pub struct Client {
     pub(crate) media: MediaLink,
     #[cfg(test)]
     pub(crate) clock: Clock,
-    release_voice: Arc<AtomicBool>,
+    /// Counts [`Self::defer_voice_leave`] requests.
+    leaves: watch::Sender<u64>,
     worker: JoinHandle<()>,
 }
 
@@ -323,10 +328,11 @@ impl Client {
         let (commands, command_rx) = mpsc::channel(64);
         let media = MediaLink::new();
         let clock = Clock::default();
-        let release_voice = Arc::new(AtomicBool::new(false));
+        let leaves = watch::Sender::new(0);
         let runner = Runner {
             pages,
-            release_voice: release_voice.clone(),
+            leaves: leaves.subscribe(),
+            left: 0,
             address: address.clone(),
             pins: pins.clone(),
             storage: storage.clone(),
@@ -350,14 +356,18 @@ impl Client {
             media,
             #[cfg(test)]
             clock,
-            release_voice,
+            leaves,
             worker,
         })
     }
-    /// Cancel automatic voice return and release this connection’s seat as soon as the
-    /// control stream is available. Chat and its pending messages keep reconnecting.
+    /// Release this connection’s seat as soon as the control stream is
+    /// available, and cancel automatic voice return. Never waits. Chat and its
+    /// pending messages keep reconnecting.
+    ///
+    /// This covers every join requested so far, also one that the server has
+    /// yet to answer. A later join stays.
     pub fn defer_voice_leave(&self) {
-        self.release_voice.store(true, Ordering::Release);
+        self.leaves.send_modify(|leaves| *leaves += 1);
     }
 
     /// Subscribe, then read `state()` to establish a race-free UI baseline.
@@ -413,11 +423,13 @@ impl Client {
             state.generation
         };
         let (reply, response) = oneshot::channel();
+        let leaves = matches!(message, Msg::JoinVoice(_)).then(|| *self.leaves.borrow());
         self.commands
             .try_send(Command {
                 message,
                 generation,
                 replayable,
+                leaves,
                 reply,
             })
             .map_err(|error| match error {
@@ -645,7 +657,9 @@ struct Runner {
     events: broadcast::Sender<ClientEvent>,
     auth: Arc<RwLock<Option<AuthSession>>>,
     desired_voice: Option<v1::JoinVoice>,
-    release_voice: Arc<AtomicBool>,
+    leaves: watch::Receiver<u64>,
+    /// How many of the requested leaves are done or replaced by a join.
+    left: u64,
     typing: HashMap<Vec<u8>, Instant>,
     pending: VecDeque<Pending>,
     media: MediaLink,
@@ -879,11 +893,11 @@ impl Runner {
             bot,
         });
         self.status(ConnectionState::Restoring);
-        if !self.release_voice.load(Ordering::Acquire) {
+        if !self.leaving() {
             self.restore_voice(next, commands).await?;
         }
         // Leave can arrive while the server is answering the automatic join.
-        if self.release_voice.load(Ordering::Acquire) {
+        if self.leaving() {
             self.release_voice_seat(
                 next.control.as_ref().ok_or(Error::Disconnected)?,
                 &mut next.incoming,
@@ -975,9 +989,10 @@ impl Runner {
         // control stream and is cancelled when we stop serving it.
         let page = welcome_page(control, self.pages.as_ref().and_then(WelcomePages::request));
         tokio::pin!(page);
+        let mut leaves = self.leaves.clone();
         loop {
-            // Covers a leave requested while the resume handshake was already in flight.
-            if inflight.is_none() && self.release_voice.load(Ordering::Acquire) {
+            // Before the next command, which can be a new join.
+            if inflight.is_none() && self.leaving() {
                 self.release_voice_seat(control, incoming).await?;
             }
             tokio::select! {
@@ -989,6 +1004,8 @@ impl Runner {
                     last_tick = now;
                 }
                 _ = quic.closed() => return self.ended(quic, incoming),
+                // Go around again, to release the seat.
+                Ok(()) = leaves.changed(), if inflight.is_none() => {}
                 event = incoming.recv() => {
                     let Some(event) = event else { return self.ended(quic, incoming) };
                     if self.live_event(event, resync)? { return Ok(()); }
@@ -1098,6 +1115,13 @@ impl Runner {
         if command.reply.is_closed() {
             return None;
         }
+        if command
+            .leaves
+            .is_some_and(|before| before < *self.leaves.borrow())
+        {
+            let _ = command.reply.send(Err(Error::Disconnected));
+            return None;
+        }
         if command.generation != self.store.read().generation && !command.replayable {
             let _ = command.reply.send(Err(Error::Disconnected));
             return None;
@@ -1129,7 +1153,7 @@ impl Runner {
         result: Result<v1::Ack, Error>,
     ) -> Result<(), Error> {
         if result.is_ok() {
-            self.accepted(&command.message);
+            self.accepted(&command);
         }
         let stop = result
             .as_ref()
@@ -1209,11 +1233,15 @@ impl Runner {
                 return Err(Error::Disconnected);
             }
             if result.is_ok() {
-                self.accepted(&command.message);
+                self.accepted(&command);
             }
             let _ = command.reply.send(result);
         }
         Ok(())
+    }
+    /// A leave was requested that no later join has replaced.
+    fn leaving(&self) -> bool {
+        self.left < *self.leaves.borrow()
     }
     async fn release_voice_seat(
         &mut self,
@@ -1221,20 +1249,35 @@ impl Runner {
         incoming: &mut mpsc::Receiver<v1::ServerEnvelope>,
     ) -> Result<(), Error> {
         self.desired_voice = None;
+        // One more can be requested during the wait below.
+        let requested = *self.leaves.borrow();
         // LeaveVoice is idempotent and applies only to this connection's seat.
-        match self
-            .draining(incoming, call(control, Msg::LeaveVoice(v1::LeaveVoice {})))
-            .await
-        {
-            Ok(_) => {}
-            Err(Error::Server { message, .. }) => {
-                let _ = self.events.send(ClientEvent::Notice(format!(
-                    "Voice stopped locally. The server refused to release the seat: {message}"
-                )));
+        let mut wait = Duration::ZERO;
+        loop {
+            let leaving = async {
+                tokio::time::sleep(wait).await;
+                call(control, Msg::LeaveVoice(v1::LeaveVoice {})).await
+            };
+            match self.draining(incoming, leaving).await {
+                Ok(_) => break,
+                // Too many commands just now, often quick joins and leaves.
+                Err(Error::Server {
+                    code, retry_after, ..
+                }) if code == i32::from(v1::ErrorCode::RateLimited) => {
+                    wait = retry_after
+                        .unwrap_or(MAX_LEAVE_RETRY)
+                        .clamp(MIN_LEAVE_RETRY, MAX_LEAVE_RETRY);
+                }
+                Err(Error::Server { message, .. }) => {
+                    let _ = self.events.send(ClientEvent::Notice(format!(
+                        "Voice stopped locally. The server refused to release the seat: {message}"
+                    )));
+                    break;
+                }
+                Err(error) => return Err(error),
             }
-            Err(error) => return Err(error),
         }
-        self.release_voice.store(false, Ordering::Release);
+        self.left = requested;
         Ok(())
     }
     /// Rejoin voice after a reconnect, unless the server kept this
@@ -1358,10 +1401,11 @@ impl Runner {
             self_deaf: update.self_deaf,
         });
     }
-    fn accepted(&mut self, message: &Msg) {
-        match message {
+    fn accepted(&mut self, command: &Command) {
+        match &command.message {
             Msg::JoinVoice(join) => {
-                self.release_voice.store(false, Ordering::Release);
+                // A leave requested while the server was answering still counts.
+                self.left = self.left.max(command.leaves.unwrap_or_default());
                 self.desired_voice = Some(join.clone());
             }
             Msg::LeaveVoice(_) => self.desired_voice = None,
@@ -2204,6 +2248,7 @@ mod tests {
                     message: Msg::SendMessage(v1::SendMessage::default()),
                     generation: 0,
                     replayable: true,
+                    leaves: None,
                     reply,
                 })
                 .unwrap();

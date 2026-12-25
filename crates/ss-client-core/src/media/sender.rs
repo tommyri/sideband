@@ -464,6 +464,7 @@ impl ScreenShareHandle {
                 message,
                 generation: self.generation,
                 replayable: false,
+                leaves: None,
                 reply,
             })
             .map_err(|_| crate::Error::Disconnected)?;

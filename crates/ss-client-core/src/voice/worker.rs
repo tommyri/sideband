@@ -246,16 +246,19 @@ pub(super) async fn start(
             }
         })
         .map_err(|error| error.to_string())?;
+    // Before the wait: the caller can give up while the devices open, and
+    // dropping the handle is what stops the thread then.
+    let handle = WorkerHandle {
+        updates,
+        incoming,
+        shared,
+        stop,
+        thread: Some(thread),
+    };
     match ready_rx.await {
-        Ok(Ok(())) => Ok(WorkerHandle {
-            updates,
-            incoming,
-            shared,
-            stop,
-            thread: Some(thread),
-        }),
+        Ok(Ok(())) => Ok(handle),
         Ok(Err(error)) => {
-            let _ = thread.join();
+            handle.shutdown().await;
             Err(error)
         }
         Err(_) => Err("voice worker stopped during startup".to_owned()),
@@ -1972,6 +1975,38 @@ mod tests {
 
     const HANGOVER: usize = 5;
     const PRE_ROLL: usize = ss_audio::vad::PRE_ROLL_FRAMES;
+
+    /// Its devices would otherwise stay open with nobody left to close them.
+    #[tokio::test]
+    async fn a_start_that_is_given_up_stops_its_worker() {
+        let media = MediaLink::new();
+        let (events, _) = tokio::sync::broadcast::channel(8);
+        let config = AudioConfig {
+            source: AudioSource::Test,
+            ..AudioConfig::default()
+        };
+        let starting = start(
+            VoiceProfile::Voice,
+            64_000,
+            config,
+            Opening::Chosen,
+            media,
+            events.clone(),
+        );
+        // The first poll starts the thread, which holds the other sender.
+        tokio::select! {
+            biased;
+            _ = starting => {}
+            () = std::future::ready(()) => {}
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while events.strong_count() > 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker kept running");
+    }
 
     fn runtime(profile: VoiceProfile, gate: TalkGate) -> Runtime {
         let config = AudioConfig {
