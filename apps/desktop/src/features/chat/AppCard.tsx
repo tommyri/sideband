@@ -5,11 +5,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight } from 'lucide-react'
 import type { BridgeCardPart } from '../../lib/generated/BridgeCardPart'
+import type { BridgeGroup } from '../../lib/generated/BridgeGroup'
 import { useDisplay } from '../display/preferences'
 import { errorText, openChatLink } from './api'
 import { previewImage } from './attachments'
@@ -49,7 +51,16 @@ export function AppCard({
   author,
   parts,
   picture,
-}: Source & { author: string; parts: BridgeCardPart[] }) {
+  group,
+  children,
+}: Source & {
+  author: string
+  parts: BridgeCardPart[]
+  /** The posts the card stands for. */
+  group?: BridgeGroup | null
+  /** What Sideband adds at the bottom of the card. */
+  children?: ReactNode
+}) {
   const root = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useOpened(JSON.stringify([server, message]))
   const [error, setError] = useState('')
@@ -85,7 +96,47 @@ export function AppCard({
           ]
         })}
         {error && <p role="alert">{error}</p>}
+        {group && <GroupLines group={group} name={JSON.stringify([server, message, 'group'])} />}
+        {children}
       </div>
+    </div>
+  )
+}
+
+const FEW_LINES = 3
+
+/** The count and one line for each post. The sender gives the words. */
+function GroupLines({ group, name }: { group: BridgeGroup; name: string }) {
+  const { count, label, lines } = group
+  const [open, setOpen] = useOpened(name)
+  const heading = useId()
+  const long = lines.length > FEW_LINES
+  const hidden = count - lines.length
+  return (
+    <div className="card-group">
+      {count > 1 && (
+        <strong id={heading} dir="auto">
+          {count} {label}
+        </strong>
+      )}
+      <ul aria-labelledby={count > 1 ? heading : undefined}>
+        {(open ? lines : lines.slice(0, FEW_LINES)).map((line, index) => (
+          <li key={index} dir="auto">
+            {line}
+          </li>
+        ))}
+        {hidden > 0 && (open || !long) && <li data-more>and {hidden} more</li>}
+      </ul>
+      {long && (
+        <button
+          type="button"
+          className="card-more"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? 'Show less' : `Show all ${count}`}
+        </button>
+      )}
     </div>
   )
 }

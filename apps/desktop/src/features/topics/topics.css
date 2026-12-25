@@ -1,0 +1,132 @@
+/* Follow, and the list in Settings (#238). Sizes follow "Group and follow",
+   "Follow without a card" and "Topics you follow" in the FigCraft workspace. */
+.topic-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(100%, 520px);
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 7px 7px 7px 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.topic-strip > div {
+  min-width: 0;
+}
+.topic-strip p {
+  margin: 0;
+}
+.topic-strip[data-failed] p {
+  color: var(--alert);
+}
+.topic-strip .card-more {
+  padding: 0;
+}
+.topic-follow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 80px;
+  min-height: 32px;
+  /* Leaves room for wider text on Linux, so the minimum width decides. */
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.topic-strip[data-failed] .topic-follow,
+.topic-follow[data-following] {
+  min-width: 108px;
+}
+.topic-follow[data-following] {
+  border-color: transparent;
+  background: var(--voice-tint);
+  color: var(--mint);
+}
+.topic-follow:enabled:not([data-following]):hover {
+  background: var(--panel-hover);
+}
+.topic-follow:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.topic-follow[aria-disabled] {
+  cursor: default;
+}
+
+@media (max-width: 900px) {
+  .topic-strip {
+    max-width: 446px;
+  }
+}
+
+.followed-topics {
+  padding-top: 24px;
+  overflow-wrap: anywhere;
+}
+.followed-topics h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.followed-topics ul {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.followed-topics li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 58px;
+}
+.followed-topics li + li {
+  border-top: 1px solid var(--border);
+}
+.followed-topics li > div {
+  min-width: 0;
+  padding-block: 8px;
+}
+.followed-topics strong,
+.followed-topics small {
+  display: block;
+}
+.followed-topics strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.followed-topics [data-off] strong,
+.followed-topics small {
+  color: var(--muted);
+}
+.followed-topics small {
+  font-size: 12px;
+  line-height: 18px;
+}
+.followed-topics small[role='alert'] {
+  color: var(--alert);
+}
+.followed-topics li > .button {
+  flex: none;
+  width: 96px;
+  min-height: 34px;
+  padding-block: 0;
+  color: var(--text);
+}

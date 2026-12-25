@@ -4,7 +4,7 @@ SQLite, WAL mode, `sqlx` with embedded migrations in
 `crates/ss-server/migrations/` (the listing below is the schema after
 0008, with later changes marked by their number). All ids are ULIDs stored as 16-byte BLOBs
 (`ss_core::Id`). Timestamps are `INTEGER` Unix milliseconds. Soft deletes only
-where history matters (messages).
+where history matters (messages, channels).
 
 ## Tables
 
@@ -161,6 +161,18 @@ topic across them (`limits::MAX_CHANNELS`, `limits::CHANNEL_TOPIC_BYTES`,
 T-112). DMs and soft-deleted channels do not count. A database already past
 a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 
+### Leaving a group conversation
+
+Only leaving removes a `channel_members` row. Banning, disabling or deleting
+an account keeps its rows, so such a member still counts. When the last
+member leaves a group DM, the same transaction soft-deletes the channel and
+its messages and clears their reactions and emoji references
+(`channels::delete_empty_group`). The upload cleanup then deletes the files
+as it does for any deleted message. The check is part of the `UPDATE`
+itself: kind 4 and no `channel_members` row. DMs, a conversation with
+yourself and a group with one member left are never deleted. Migration 0030
+does the same once for the groups that were already empty.
+
 ### Text moderation
 
 Migration 0021 adds `channels.slow_mode_seconds` with a default of zero.
@@ -285,3 +297,20 @@ its permission check (see `docs/security.md` section 5).
 
 ULIDs give time-ordered ids, so `messages.id` doubles as a cursor for
 pagination (`before=<id>`), and clients can sort without timestamps.
+
+Plain ULIDs from one millisecond sort randomly. Message ids do not: the server
+makes each one while it holds the write connection, after the newest message
+id in the database, so messages sort in the order they were saved, whoever
+sent them. When the clock has not passed that newest id (the same millisecond,
+or a clock that moved back), the new id is the newest one plus a random step.
+Unread counts, read positions and catching up after a reconnect compare message
+ids and follow the same order. Other ids stay plain ULIDs.
+
+The order survives a restart and a clock that moves back by up to a day. Until
+the clock catches up, message ids carry the newest time seen, while `created_at`
+shows the server's clock. If the clock was more than a day ahead and is
+corrected, new messages use the corrected time at once. They keep their own
+order but sort before the messages dated ahead, and members who read one of
+those see no unread messages in that channel until the clock is within a day of
+it again. A clock that is far ahead dates new messages with that time, since
+the server has no other clock to compare it with.

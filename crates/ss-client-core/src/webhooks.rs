@@ -22,6 +22,19 @@ pub struct WebhookMetadata {
     pub created_at: i64,
     /// Revocation time in Unix milliseconds.
     pub revoked_at: Option<i64>,
+    /// Groups of posts that wait to go out as one message.
+    pub waiting: Vec<WaitingGroup>,
+}
+/// Posts that wait to go out as one message.
+pub struct WaitingGroup {
+    /// Names it for [`Client::post_waiting_group`].
+    pub id: Id,
+    /// The sender's name for the group.
+    pub name: String,
+    /// How many posts have arrived.
+    pub posts: u32,
+    /// When it goes out unless more arrive, in Unix milliseconds.
+    pub posts_at: i64,
 }
 /// One-time secret returned only from creation. Deliberately not Debug or persisted.
 pub struct CreatedWebhookUrl {
@@ -52,6 +65,10 @@ pub struct ShownPost {
     pub content: String,
     /// Checked card. Empty without one.
     pub card: Vec<v1::CardPart>,
+    /// Name of the topic members could follow.
+    pub topic: Option<String>,
+    /// The post alone in its group.
+    pub group: Option<v1::PostGroup>,
     /// What the server changed in the card.
     pub changes: Vec<PostNote>,
 }
@@ -143,6 +160,17 @@ impl Client {
             Err(_) => Ok(TestPost::Unsure),
         }
     }
+    /// Posts a waiting group now. Requires `MANAGE_SERVER`. The server answers
+    /// `404` when the group has already gone out.
+    pub async fn post_waiting_group(&self, webhook: Id, group: Id) -> Result<(), Error> {
+        let session = self.http_session()?;
+        let action = format!("groups/{group}/post");
+        session
+            .webhook_post(webhook, &action, String::new())
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
     /// Create once, returning a URL based on the connected HTTPS origin, never a server-supplied URL.
     pub async fn create_webhook_url(
         &self,
@@ -205,6 +233,15 @@ struct Row {
     created_by: String,
     created_at: String,
     revoked_at: Option<String>,
+    waiting: Vec<WaitingRow>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WaitingRow {
+    id: String,
+    name: String,
+    posts: u32,
+    posts_at: String,
 }
 fn id(value: &str) -> Result<Id, Error> {
     let bytes = base64::engine::general_purpose::STANDARD
@@ -232,6 +269,18 @@ impl Row {
             created_by: id(&self.created_by)?,
             created_at: stamp(&self.created_at)?,
             revoked_at: self.revoked_at.as_deref().map(stamp).transpose()?,
+            waiting: self
+                .waiting
+                .into_iter()
+                .map(|group| {
+                    Ok(WaitingGroup {
+                        id: id(&group.id)?,
+                        name: group.name,
+                        posts: group.posts,
+                        posts_at: stamp(&group.posts_at)?,
+                    })
+                })
+                .collect::<Result<_, Error>>()?,
         })
     }
 }

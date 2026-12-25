@@ -138,3 +138,37 @@ it('counts paragraph lines together and other text on its own', () => {
   expect(foldText(root, false)).toBe(-1)
   root.remove()
 })
+
+it('lists the posts in a group, three at first', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => `${i + 1}   Part ${i + 1}`)
+  const grouped = (count: number, given: string[]) => (
+    <AppCard
+      server="s"
+      message={`group-${count}`}
+      author="Jellyfin"
+      parts={[text('The Last Ferry', 'title')]}
+      group={{ count, label: 'new episodes', lines: given }}
+    />
+  )
+  const { rerender } = render(grouped(10, lines))
+  const list = () => screen.getByRole('list', { name: /new episodes/ })
+  const items = () => screen.getAllByRole('listitem').map((el) => el.textContent)
+  expect(list()).toHaveAccessibleName('10 new episodes')
+  expect(items()).toEqual(lines.slice(0, 3))
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 10' }))
+  expect(items()).toEqual(lines)
+  fireEvent.click(screen.getByRole('button', { name: 'Show less' }))
+  expect(items()).toHaveLength(3)
+
+  // The server keeps the first lines of a very large group.
+  rerender(grouped(214, lines))
+  expect(items()).toHaveLength(3)
+  fireEvent.click(screen.getByRole('button', { name: 'Show all 214' }))
+  expect(items().at(-1)).toBe('and 204 more')
+
+  // One post is no group, so its line stands without a number.
+  rerender(grouped(1, ['1   Low water']))
+  expect(screen.queryByText(/new episodes/)).toBeNull()
+  expect(items()).toEqual(['1   Low water'])
+  expect(screen.queryByRole('button')).toBeNull()
+})

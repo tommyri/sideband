@@ -202,7 +202,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetTopicFollowed` | `topic_id`, `followed` | Follow or stop following a [topic](#groups-and-topics) (tag 66). Repeating it is fine. At most 500 topics. Bots get `FORBIDDEN` |
 | `ListFollowedTopics` | | The topics this member follows in channels they can see (tag 67). Acked with `FollowedTopics` |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
-| `LeaveDm` | `channel_id` | Leave a group DM |
+| `LeaveDm` | `channel_id` | Leave a group DM. The last member to leave deletes it with its messages and files, and their sessions get `ChannelDeleted` |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
 | `ListDms` | `cursor?`, `limit` | Older conversations than `Welcome` carried (tag 45). Acked with `DmPage` |
 | `ListWelcomePage` | `generation`, `cursor` | Continue a roster or video page sequence (tag 61). Requires `Welcome.paging`. |
@@ -410,7 +410,9 @@ DM channel events reach only that conversation's members: a member sees
 `ChannelCreated` the first time and `ChannelUpdated` after; a session that
 knew the conversation and is no longer in it sees `ChannelDeleted`. The diff
 after role, grant, override and guild channel changes covers guild channels
-only and runs at most once per 100 ms per session for a burst.
+only and runs at most once per 100 ms per session for a burst. A guild channel
+the session was not sent yet does not wait for that: `ChannelCreated` comes
+before the first event in it.
 
 ### Delivery
 
@@ -429,6 +431,15 @@ is. A client adds the mentions and DM messages it receives to the snapshot's
 counts. The server subscribes
 the session to its event bus at the snapshot's read point, while no message
 is between its commit and its publish.
+
+`VoiceStateUpdated`, `TrackAdded`, `TrackRemoved` and `PresenceUpdated` reach
+every session in the order the changes happened, the session that caused one
+included. That session gets the reply to its command first. A `Welcome` shows
+the voice rooms as of one change, and only later changes follow it.
+`MoveUser` and `ServerMuteUser` write their audit entry first and are refused
+with `INTERNAL`, changing nothing, when it cannot be written. If only the final
+commit of that entry fails, the change stands and is announced, the moderator
+gets `INTERNAL`, and the server log records the action.
 
 ### Limits
 

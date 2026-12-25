@@ -536,10 +536,10 @@ async fn reactions_leave_the_welcome_unchanged() {
     .await
     .unwrap();
     let message = Id::generate();
-    db::messages::insert(
+    db::messages::insert_with_id(
         &mut conn,
+        message,
         db::NewMessage {
-            id: message,
             channel_id: channel,
             author_id: Some(seeded.viewer),
             webhook_id: None,

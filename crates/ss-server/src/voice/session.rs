@@ -1,32 +1,37 @@
 //! Permission-checked join, mute, and the Welcome voice snapshot.
+//!
+//! Every change goes through [`rooms::Edit`], which announces it before
+//! anyone can make the next one. A moderator's move or mute is recorded in
+//! the audit log first, in a transaction that commits right after the
+//! change: a row the database refuses stops the action before it happens,
+//! and an action that did not happen leaves no row. The transaction holds
+//! the database writer, never the rooms, while it waits.
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
+use sqlx::Connection as _;
 use ss_core::{ChannelKind, Id, Permissions, VoiceProfile};
 use ss_proto::{v1, validate::id_from_bytes};
 
 use crate::{
     db::{self, NewAuditEntry, audit_log, channels, users},
+    events::{Cause, EventBus},
     handlers::Error,
     media::Forwarder,
     perms::{AccessError, PermissionService},
-    voice::rooms::{self, JoinError, JoinPlan, Placement, Rooms},
+    voice::rooms::{self, JoinError, JoinPlan, Placement, Shared},
 };
-
-/// Events for the actor's command reply. `broadcast` is also published.
-pub(crate) struct Outcome {
-    pub ack: v1::ack::Result,
-    pub broadcast: Vec<v1::server_envelope::Msg>,
-    pub direct: Vec<v1::server_envelope::Msg>,
-}
 
 /// Authenticated voice sessions. One user occupies one connection.
 pub struct Voice {
     perms: Arc<PermissionService>,
-    rooms: Arc<RwLock<Rooms>>,
+    rooms: Arc<Shared>,
     streams: Arc<crate::media::streams::Streams>,
     leases: Mutex<Leases>,
+    /// Holds a moderator's change between taking effect and being recorded.
+    #[cfg(test)]
+    pub(crate) gate: crate::handlers::bots::Gate,
 }
 
 #[derive(Clone, Copy)]
@@ -83,8 +88,9 @@ impl Voice {
     pub(crate) fn open(
         perms: Arc<PermissionService>,
         registry: Arc<crate::registry::ConnectionRegistry>,
+        bus: EventBus,
     ) -> (Arc<Self>, Arc<Forwarder>) {
-        let rooms = Arc::new(RwLock::new(Rooms::new(registry)));
+        let rooms = Arc::new(Shared::new(registry, bus));
         let streams = Arc::new(crate::media::streams::Streams::new(
             Arc::clone(&rooms),
             Arc::clone(&perms),
@@ -94,6 +100,8 @@ impl Voice {
             perms,
             rooms: Arc::clone(&rooms),
             leases: Mutex::new(Leases::default()),
+            #[cfg(test)]
+            gate: crate::handlers::bots::Gate::default(),
         });
         (voice, Arc::new(Forwarder::new(rooms)))
     }
@@ -112,127 +120,108 @@ impl Voice {
         self.rooms.write().attach(conn, user, connection);
     }
 
-    /// Reattaches a leased seat when the member may still hold it.
-    ///
-    /// `Ok` is the resumed connection id. `Err` carries the leave events for
-    /// a leased seat that was dropped because the member lost access (or the
-    /// seat is already gone); the caller publishes them and attaches fresh.
-    fn resume(
-        &self,
-        token: &str,
-        user: Id,
-        connection: quinn::Connection,
-    ) -> Result<Id, Vec<v1::server_envelope::Msg>> {
-        let lease = self.leases.lock().take(token, user);
-        let Some(lease) = lease else {
-            return Err(Vec::new());
-        };
+    /// Reattaches a leased seat when the member may still hold it, and
+    /// returns its connection id. A leased seat the member lost access to is
+    /// dropped instead.
+    fn resume(&self, token: &str, user: Id, connection: quinn::Connection) -> Option<Id> {
+        let lease = self.leases.lock().take(token, user)?;
         let mut rooms = self.rooms.write();
         let allowed = rooms
             .seat(lease.conn)
             .is_some_and(|seat| self.may_hold(user, seat.channel, seat.flags.moved()));
         if allowed && rooms.reattach(lease.conn, user, connection) {
-            return Ok(lease.conn);
+            return Some(lease.conn);
         }
-        Err(rooms.detach(lease.conn))
+        rooms.detach(lease.conn);
+        None
     }
 
     /// Attaches `conn`, or the leased seat `token` names, and returns the
-    /// connection id in use. The events are the leave of a leased seat the
-    /// member may no longer hold; the caller publishes them.
+    /// connection id in use.
     pub(crate) fn connect(
         &self,
         conn: Id,
         token: &str,
         user: Id,
         connection: quinn::Connection,
-    ) -> (Id, Vec<v1::server_envelope::Msg>) {
-        match self.resume(token, user, connection.clone()) {
-            Ok(resumed) => (resumed, Vec::new()),
-            Err(events) => {
-                self.attach(conn, user, connection);
-                (conn, events)
-            }
+    ) -> Id {
+        if let Some(resumed) = self.resume(token, user, connection.clone()) {
+            return resumed;
         }
+        self.attach(conn, user, connection);
+        conn
     }
 
-    pub(crate) fn lease(
-        self: &Arc<Self>,
-        token: String,
-        conn: Id,
-        user: Id,
-        bus: crate::events::EventBus,
-    ) -> bool {
+    pub(crate) fn lease(self: &Arc<Self>, token: String, conn: Id, user: Id) -> bool {
         // Only voice survives a resume. End publications and subscriptions
         // before the same connection id can be reclaimed on a new transport.
-        let removed = {
+        {
             let mut rooms = self.rooms.write();
             if !rooms.is_seated(conn) {
                 return false;
             }
-            rooms.video.depart(conn)
-        };
-        for event in removed {
-            bus.publish(None, event);
+            rooms.depart_video(conn);
         }
         let granted = self.leases.lock().grant(token.clone(), conn, user);
         let voice = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(RESUME_LEASE).await;
-            if !voice.leases.lock().expire(&token, granted) {
-                return;
-            }
-            for event in voice.detach(conn) {
-                bus.publish(None, event);
+            if voice.leases.lock().expire(&token, granted) {
+                voice.detach(conn);
             }
         });
         true
     }
 
-    pub(crate) fn detach(&self, conn: Id) -> Vec<v1::server_envelope::Msg> {
-        self.rooms.write().detach(conn)
+    pub(crate) fn detach(&self, conn: Id) {
+        self.rooms.write().detach(conn);
     }
 
     /// `Some` when `msg` is a voice command this task owns.
     pub(crate) async fn dispatch(
         &self,
-        conn: Id,
+        cause: Cause,
         user: Id,
         msg: &v1::client_envelope::Msg,
-    ) -> Option<Result<Outcome, Error>> {
-        if let Some(result) = self.streams.dispatch(conn, user, msg) {
+    ) -> Option<Result<v1::ack::Result, Error>> {
+        if let Some(result) = self.streams.dispatch(cause, user, msg) {
             return Some(result);
         }
-        match msg {
-            v1::client_envelope::Msg::JoinVoice(command) => {
-                Some(self.join(conn, user, command).await)
+        let done = match msg {
+            v1::client_envelope::Msg::JoinVoice(command) => self.join(cause, user, command).await,
+            v1::client_envelope::Msg::LeaveVoice(_) => {
+                self.leave(cause);
+                Ok(())
             }
-            v1::client_envelope::Msg::LeaveVoice(_) => Some(Ok(self.leave(conn))),
             v1::client_envelope::Msg::SetVoiceState(command) => {
-                Some(self.set_flags(conn, command.self_mute, command.self_deaf))
+                self.set_flags(cause, command.self_mute, command.self_deaf)
             }
             v1::client_envelope::Msg::ServerMuteUser(command) => {
-                Some(self.server_mute(user, command).await)
+                self.server_mute(cause, user, command).await
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        Some(done.map(|()| v1::ack::Result::Empty(v1::Empty {})))
     }
 
     /// Rechecks every seat after a permission change. A member who lost
     /// `VIEW_CHANNEL`, or `CONNECT` on a seat they joined themselves, is
     /// removed; the rest get their speak bit updated. Video publishers and
-    /// viewers are rechecked too. Returns the leave and removal events.
-    pub(crate) fn refresh_seats(&self) -> Vec<v1::server_envelope::Msg> {
-        let mut rooms = self.rooms.write();
-        let mut events = rooms.video.refresh(&self.perms);
-        events.extend(rooms.refresh(|user, channel, moved| {
+    /// viewers are rechecked too. `cause` is the command that changed them.
+    pub(crate) fn refresh_seats(&self, cause: Option<Cause>) {
+        let mut rooms = match cause {
+            Some(cause) => self.rooms.write_for(cause),
+            None => self.rooms.write(),
+        };
+        let removed = rooms.video.refresh(&self.perms);
+        rooms.announce(removed);
+        rooms.refresh(|user, channel, moved| {
             self.may_hold(user, channel, moved).then(|| {
                 self.perms
                     .check(user, Some(channel), Permissions::SPEAK)
                     .is_ok()
             })
-        }));
-        events
+        });
     }
 
     fn sees(&self, user: Id, channel: Id) -> bool {
@@ -251,28 +240,26 @@ impl Voice {
         self.perms.check(user, Some(channel), needed).is_ok()
     }
 
-    /// Drop every seat in a channel that is about to disappear.
-    pub(crate) fn evacuate(&self, channel: Id) -> Vec<v1::server_envelope::Msg> {
-        let conns = self.rooms.read().channel_conns(channel);
-        let mut events = Vec::new();
-        for conn in conns {
-            events.extend(self.rooms.write().leave(conn));
+    /// Drop every seat in a channel the command `cause` deleted.
+    pub(crate) fn evacuate(&self, cause: Cause, channel: Id) {
+        let mut rooms = self.rooms.write_for(cause);
+        for conn in rooms.channel_conns(channel) {
+            rooms.leave(conn);
         }
-        events
     }
 
-    pub(crate) fn fill(&self, snapshot: &mut v1::Snapshot, viewer: Id) {
-        let perms = Arc::clone(&self.perms);
-        let (states, tracks) = self.rooms.read().snapshot(|channel| {
-            perms
-                .check(viewer, Some(channel), Permissions::VIEW_CHANNEL)
-                .is_ok()
-        });
+    /// Fills in who is in voice and what they publish, as `viewer` may see
+    /// it. Returns the last change ([`crate::events::VoiceNews::change`])
+    /// this covers: an event up to it is older than the snapshot.
+    pub(crate) fn fill(&self, snapshot: &mut v1::Snapshot, viewer: Id) -> u64 {
+        let rooms = self.rooms.read();
+        let (states, tracks) = rooms.snapshot(|channel| self.sees(viewer, channel));
         snapshot.voice_states = states;
         snapshot.tracks = tracks;
+        rooms.change()
     }
 
-    async fn join(&self, conn: Id, user: Id, command: &v1::JoinVoice) -> Result<Outcome, Error> {
+    async fn join(&self, cause: Cause, user: Id, command: &v1::JoinVoice) -> Result<(), Error> {
         // Bots do not join voice in v1; their permissions never hold the
         // voice bits either (`perms::BOT_DENIED`).
         if self.perms.is_bot(user) {
@@ -280,10 +267,15 @@ impl Voice {
         }
         let channel_id = id_from_bytes(&command.channel_id)
             .map_err(|_| Error::Invalid("channel id must be 16 bytes"))?;
-        let channel = self.channel(channel_id).await?;
+        let channel = {
+            let mut conn = self.perms.pool().read().await?;
+            live_channel(&mut conn, channel_id).await?
+        };
         if channel.kind != ChannelKind::Voice {
             return Err(Error::Invalid("not a voice channel"));
         }
+        // Checked under the lock, so the answer still holds when the seat is taken.
+        let mut rooms = self.rooms.write_for(cause);
         self.allow(
             user,
             channel_id,
@@ -296,11 +288,9 @@ impl Voice {
             .check(user, Some(channel_id), Permissions::MOVE_MEMBERS)
             .is_ok();
         let profile = channel.voice_profile.unwrap_or(VoiceProfile::Voice);
-        let events = self
-            .rooms
-            .write()
+        rooms
             .join(JoinPlan {
-                conn,
+                conn: cause.conn,
                 channel: channel_id,
                 self_mute: command.self_mute,
                 self_deaf: command.self_deaf,
@@ -317,81 +307,67 @@ impl Voice {
                     channel.user_limit
                 },
             })
-            .map_err(join_error)?;
-        Ok(Outcome {
-            ack: empty_ack(),
-            broadcast: events.broadcast,
-            direct: events.direct,
-        })
+            .map_err(join_error)
     }
 
-    fn leave(&self, conn: Id) -> Outcome {
-        Outcome {
-            ack: empty_ack(),
-            broadcast: self.rooms.write().leave(conn),
-            direct: Vec::new(),
-        }
+    fn leave(&self, cause: Cause) {
+        self.rooms.write_for(cause).leave(cause.conn);
     }
 
-    fn set_flags(&self, conn: Id, self_mute: bool, self_deaf: bool) -> Result<Outcome, Error> {
-        let broadcast = self
-            .rooms
-            .write()
-            .set_flags(conn, self_mute, self_deaf)
-            .map_err(join_error)?;
-        Ok(Outcome {
-            ack: empty_ack(),
-            broadcast,
-            direct: Vec::new(),
-        })
+    fn set_flags(&self, cause: Cause, self_mute: bool, self_deaf: bool) -> Result<(), Error> {
+        self.rooms
+            .write_for(cause)
+            .set_flags(cause.conn, self_mute, self_deaf)
+            .map_err(join_error)
     }
 
-    async fn server_mute(&self, actor: Id, command: &v1::ServerMuteUser) -> Result<Outcome, Error> {
+    fn may_mute(&self, actor: Id, target: Id) -> Result<(), Error> {
         self.perms
             .check(actor, None, Permissions::MUTE_MEMBERS)
             .map_err(|_| Error::Forbidden("missing mute members"))?;
-        let user = id_from_bytes(&command.user_id)
-            .map_err(|_| Error::Invalid("user id must be 16 bytes"))?;
         // Same hierarchy rule as kick and ban: a moderator cannot silence
         // someone whose highest role is at or above their own. Moving is
         // looser and reaches equal roles (`Perms::can_move`).
-        if !self.perms.can_act_on(actor, user) {
+        if !self.perms.can_act_on(actor, target) {
             return Err(Error::Forbidden("cannot act on that member"));
         }
-        let mut conn = self.perms.pool().read().await?;
-        if users::get(&mut conn, user).await?.is_none() {
-            return Err(Error::NotFound("unknown user"));
-        }
-        drop(conn);
-        let broadcast = self
-            .rooms
-            .write()
-            .server_mute(user, command.muted)
-            .into_iter()
-            .collect();
-        let mut conn = self.perms.pool().write().await;
-        audit_log::insert(
-            &mut conn,
-            NewAuditEntry {
-                id: Id::generate(),
-                actor_id: Some(actor),
-                action: "user.mute".to_owned(),
-                target_kind: "user".to_owned(),
-                target_id: Some(user),
-                details: serde_json::json!({ "muted": command.muted }).to_string(),
-            },
+        Ok(())
+    }
+
+    async fn server_mute(
+        &self,
+        cause: Cause,
+        actor: Id,
+        command: &v1::ServerMuteUser,
+    ) -> Result<(), Error> {
+        let user = id_from_bytes(&command.user_id)
+            .map_err(|_| Error::Invalid("user id must be 16 bytes"))?;
+        self.may_mute(actor, user)?;
+        let mut writer = self.perms.pool().write().await;
+        let mut tx = writer.begin().await.map_err(db::Error::from)?;
+        let entry = audit_log::insert(
+            &mut tx,
+            moderated(
+                actor,
+                "user.mute",
+                user,
+                &serde_json::json!({ "muted": command.muted }),
+            ),
         )
         .await?;
-        Ok(Outcome {
-            ack: empty_ack(),
-            broadcast,
-            direct: Vec::new(),
-        })
+        if users::get(&mut tx, user).await?.is_none() {
+            return Err(Error::NotFound("unknown user"));
+        }
+        // Again, now that the wait for the database is over.
+        self.may_mute(actor, user)?;
+        self.rooms.write_for(cause).server_mute(user, command.muted);
+        self.record(tx, &entry).await
     }
 
     /// Moves `target`, who is already in voice, into `channel_id`.
     ///
-    /// The caller has already required `MOVE_MEMBERS`. `actor` must see both
+    /// The caller has already required `MOVE_MEMBERS`, and `may_move` asks
+    /// again once the database is ready. `actor` must see both
     /// the destination and the channel `target` sits in: a destination they
     /// cannot see is not found, and a target in a channel they cannot see is
     /// not in voice as far as they can tell. `target` still needs view.
@@ -401,8 +377,38 @@ impl Voice {
         actor: Id,
         target: Id,
         channel_id: Id,
-    ) -> Result<(Outcome, Id), Error> {
-        let channel = self.channel(channel_id).await?;
+        cause: Cause,
+        may_move: impl Fn() -> Result<(), Error> + Send,
+    ) -> Result<(), Error> {
+        let mut writer = self.perms.pool().write().await;
+        let mut tx = writer.begin().await.map_err(db::Error::from)?;
+        let entry = audit_log::insert(
+            &mut tx,
+            moderated(
+                actor,
+                "user.move",
+                target,
+                &serde_json::json!({ "channel": channel_id.to_string() }),
+            ),
+        )
+        .await?;
+        let channel = live_channel(&mut tx, channel_id).await?;
+        may_move()?;
+        self.place(actor, target, &channel, cause)?;
+        self.record(tx, &entry).await
+    }
+
+    /// The move itself, under one [`rooms::Edit`]: a leave, deafen or
+    /// transfer cannot slip between reading the seat and placing the new one.
+    fn place(
+        &self,
+        actor: Id,
+        target: Id,
+        channel: &db::Channel,
+        cause: Cause,
+    ) -> Result<(), Error> {
+        let channel_id = channel.id;
+        let mut rooms = self.rooms.write_for(cause);
         if !self.sees(actor, channel_id) {
             return Err(Error::NotFound("unknown channel"));
         }
@@ -415,15 +421,12 @@ impl Voice {
             Permissions::VIEW_CHANNEL,
             "missing view channel",
         )?;
-        // Read the source and place the new seat under one guard. A leave,
-        // deafen or transfer cannot slip between the two.
-        let mut rooms = self.rooms.write();
         let (conn, seat) = rooms
             .placed(target)
             .filter(|(_, seat)| self.sees(actor, seat.channel))
             .ok_or(Error::Invalid("not in a voice channel"))?;
         let profile = channel.voice_profile.unwrap_or(VoiceProfile::Voice);
-        let events = rooms
+        rooms
             .join(JoinPlan {
                 conn,
                 channel: channel_id,
@@ -440,26 +443,31 @@ impl Voice {
                 placement: Placement::Moved,
                 limit: None,
             })
-            .map_err(join_error)?;
-        Ok((
-            Outcome {
-                ack: empty_ack(),
-                broadcast: events.broadcast,
-                direct: events.direct,
-            },
-            conn,
-        ))
+            .map_err(join_error)
     }
 
-    async fn channel(&self, id: Id) -> Result<db::Channel, Error> {
-        let mut conn = self.perms.pool().read().await?;
-        let channel = channels::get(&mut conn, id)
-            .await?
-            .ok_or(Error::NotFound("unknown channel"))?;
-        if channel.deleted_at.is_some() {
-            return Err(Error::NotFound("unknown channel"));
-        }
-        Ok(channel)
+    /// Commits the audit row of a change that has just been made and
+    /// announced. SQLite took the write lock for the row, so only a failing
+    /// disk is left to stop the commit. The change stands even then: the
+    /// moderator gets the error and the server log gets the record.
+    async fn record(
+        &self,
+        tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+        entry: &db::AuditEntry,
+    ) -> Result<(), Error> {
+        #[cfg(test)]
+        self.gate.pass().await;
+        tx.commit().await.map_err(|error| {
+            tracing::error!(
+                %error,
+                actor = ?entry.actor_id.map(|id| id.to_string()),
+                action = %entry.action,
+                target = ?entry.target_id.map(|id| id.to_string()),
+                details = %entry.details,
+                "a moderator action took effect but is missing from the audit log"
+            );
+            Error::from(db::Error::from(error))
+        })
     }
 
     fn allow(
@@ -487,8 +495,23 @@ fn join_error(error: JoinError) -> Error {
     }
 }
 
-fn empty_ack() -> v1::ack::Result {
-    v1::ack::Result::Empty(v1::Empty {})
+/// The audit row for something `actor` does to the member `target`.
+fn moderated(actor: Id, action: &str, target: Id, details: &serde_json::Value) -> NewAuditEntry {
+    NewAuditEntry {
+        id: Id::generate(),
+        actor_id: Some(actor),
+        action: action.to_owned(),
+        target_kind: "user".to_owned(),
+        target_id: Some(target),
+        details: details.to_string(),
+    }
+}
+
+async fn live_channel(conn: &mut sqlx::SqliteConnection, id: Id) -> Result<db::Channel, Error> {
+    channels::get(conn, id)
+        .await?
+        .filter(|channel| channel.deleted_at.is_none())
+        .ok_or(Error::NotFound("unknown channel"))
 }
 
 #[cfg(test)]

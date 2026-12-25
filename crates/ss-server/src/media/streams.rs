@@ -6,13 +6,13 @@
 mod adapt;
 mod relay;
 use crate::{
+    events::Cause,
     handlers::Error,
     perms::PermissionService,
     registry::ConnectionRegistry,
-    voice::{Outcome, rooms::Rooms},
+    voice::rooms::{Rooms, Shared},
 };
 use adapt::{Link, Selection};
-use parking_lot::RwLock;
 use ss_core::{Id, Permissions};
 use ss_proto::{v1, validate::id_to_bytes};
 use std::{
@@ -373,14 +373,20 @@ fn stats_envelope(track: &mut Track, drain: bool) -> v1::ServerEnvelope {
     }
 }
 
+/// What a command did: its answer, and the events that announce it.
+struct Outcome {
+    ack: v1::ack::Result,
+    events: Vec<Event>,
+}
+
 /// Owns video policy and receives uni streams after authenticated Hello.
 pub struct Streams {
-    rooms: Arc<RwLock<Rooms>>,
+    rooms: Arc<Shared>,
     perms: Arc<PermissionService>,
     counters: Arc<Counters>,
 }
 impl Streams {
-    pub(crate) fn new(rooms: Arc<RwLock<Rooms>>, perms: Arc<PermissionService>) -> Self {
+    pub(crate) fn new(rooms: Arc<Shared>, perms: Arc<PermissionService>) -> Self {
         let counters = Arc::clone(&rooms.read().video.counters);
         Self {
             rooms,
@@ -405,10 +411,10 @@ impl Streams {
     }
     pub(crate) fn dispatch(
         &self,
-        conn: Id,
+        cause: Cause,
         user: Id,
         command: &Msg,
-    ) -> Option<Result<Outcome, Error>> {
+    ) -> Option<Result<v1::ack::Result, Error>> {
         match command {
             Msg::StartStream(_)
             | Msg::PauseStream(_)
@@ -416,19 +422,29 @@ impl Streams {
             | Msg::SubscribeTrack(_)
             | Msg::UnsubscribeTrack(_)
             | Msg::SetPreferredQuality(_)
-            | Msg::RequestKeyframe(_) => Some(self.command(conn, user, command)),
+            | Msg::RequestKeyframe(_) => Some(self.command(cause, user, command)),
             _ => None,
         }
     }
-    fn command(&self, conn: Id, user: Id, command: &Msg) -> Result<Outcome, Error> {
-        let mut rooms = self.rooms.write();
+    fn command(&self, cause: Cause, user: Id, command: &Msg) -> Result<v1::ack::Result, Error> {
+        let mut rooms = self.rooms.write_for(cause);
+        let Outcome { ack, events } = self.apply(&mut rooms, cause.conn, user, command)?;
+        rooms.announce(events);
+        Ok(ack)
+    }
+    fn apply(
+        &self,
+        rooms: &mut Rooms,
+        conn: Id,
+        user: Id,
+        command: &Msg,
+    ) -> Result<Outcome, Error> {
         let mut outcome = Outcome {
             ack: v1::ack::Result::Empty(v1::Empty {}),
-            broadcast: Vec::new(),
-            direct: Vec::new(),
+            events: Vec::new(),
         };
         if matches!(command, Msg::StopStream(_)) {
-            outcome.broadcast.extend(rooms.video.stop_owned(conn));
+            outcome.events.extend(rooms.video.stop_owned(conn));
             return Ok(outcome);
         }
         let channel = rooms
@@ -442,7 +458,7 @@ impl Streams {
             return pause_track(&mut rooms.video, conn, channel, pause.track_id);
         }
         if let Msg::StartStream(start) = command {
-            return start_track(&mut rooms, &self.perms, conn, user, channel, start);
+            return start_track(rooms, &self.perms, conn, user, channel, start);
         }
         let id = match command {
             Msg::SubscribeTrack(c) => c.track_id,
@@ -569,8 +585,7 @@ fn start_track(
 ) -> Result<Outcome, Error> {
     let mut outcome = Outcome {
         ack: v1::ack::Result::Empty(v1::Empty {}),
-        broadcast: Vec::new(),
-        direct: Vec::new(),
+        events: Vec::new(),
     };
     if !allowed(perms, user, channel, Permissions::STREAM) {
         return Err(Error::Forbidden("missing stream"));
@@ -615,7 +630,7 @@ fn start_track(
         media_id: id,
         renditions: start.renditions.clone(),
     };
-    outcome.broadcast.push(added(&wire));
+    outcome.events.push(added(&wire));
     outcome.ack = v1::ack::Result::TrackId(id);
     rooms.video.routes.insert(id, id);
     rooms.video.tracks.insert(
@@ -665,8 +680,7 @@ fn pause_track(state: &mut State, conn: Id, channel: Id, id: u32) -> Result<Outc
     }
     Ok(Outcome {
         ack: v1::ack::Result::Empty(v1::Empty {}),
-        broadcast: vec![added(&track.wire)],
-        direct: Vec::new(),
+        events: vec![added(&track.wire)],
     })
 }
 
@@ -716,8 +730,7 @@ fn resume_track(
     report_low_change(&state.registry, track);
     Ok(Outcome {
         ack: v1::ack::Result::TrackId(id),
-        broadcast: vec![added(&track.wire)],
-        direct: Vec::new(),
+        events: vec![added(&track.wire)],
     })
 }
 
@@ -766,8 +779,7 @@ fn update_track(
     }
     Ok(Outcome {
         ack: v1::ack::Result::TrackId(id),
-        broadcast: vec![added(&track.wire)],
-        direct: Vec::new(),
+        events: vec![added(&track.wire)],
     })
 }
 

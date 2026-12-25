@@ -105,10 +105,10 @@ export function ShortcutSettings({ close }: { close: () => void }) {
         {saved && (
           <p role="status">
             Saved.{' '}
-            {current?.running
-              ? 'Global shortcuts are listening.'
-              : current?.suspended
-                ? 'Listening is suspended.'
+            {current?.suspended
+              ? 'Listening is suspended.'
+              : current?.running
+                ? 'Global shortcuts are listening.'
                 : current?.preferences.ptt ||
                     current?.preferences.mute ||
                     current?.preferences.deafen ||
@@ -237,12 +237,12 @@ export function ShortcutSettings({ close }: { close: () => void }) {
         <fieldset>
           <legend>Platform status</legend>
           <p>
-            {current?.running
-              ? 'Listening'
-              : current?.capturing
-                ? 'Capturing'
-                : current?.suspended
-                  ? 'Suspended for private input'
+            {current?.capturing
+              ? 'Capturing'
+              : current?.suspended
+                ? 'Suspended for private input'
+                : current?.running
+                  ? 'Listening'
                   : 'Not listening'}
           </p>
           {current?.permission && (

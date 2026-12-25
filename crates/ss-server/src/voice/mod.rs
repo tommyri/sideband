@@ -7,7 +7,6 @@ pub(crate) mod rooms;
 mod session;
 mod spike;
 
-pub(crate) use session::Outcome;
 pub use session::Voice;
 pub(crate) use spike::CONTROL_CAPACITY;
 pub use spike::Registry;

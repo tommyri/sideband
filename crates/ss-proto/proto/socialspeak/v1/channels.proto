@@ -143,6 +143,7 @@ message CreateDm {
 }
 
 // Leave a group DM. The caller is removed from the conversation.
+// The last member to leave deletes it with its messages and files.
 message LeaveDm {
   // Group conversation to leave.
   bytes channel_id = 1;

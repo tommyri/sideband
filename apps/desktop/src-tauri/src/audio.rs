@@ -198,11 +198,13 @@ fn decode(saved: Option<serde_json::Value>) -> Result<(AudioPreferences, bool), 
     Ok((prefs, migrated))
 }
 
-fn read_preferences(app: &tauri::AppHandle) -> Result<(AudioPreferences, bool), ApiError> {
+fn read_preferences(
+    app: &tauri::AppHandle<impl tauri::Runtime>,
+) -> Result<(AudioPreferences, bool), ApiError> {
     decode(app.state::<AppState>().audio_settings.preferences())
 }
 
-pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
+pub fn load(app: &tauri::AppHandle<impl tauri::Runtime>) -> Result<AudioPreferences, ApiError> {
     read_preferences(app).map(|(prefs, _)| prefs)
 }
 
