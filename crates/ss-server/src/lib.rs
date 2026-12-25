@@ -25,6 +25,7 @@ pub mod limits;
 pub mod media;
 pub mod observe;
 pub mod perms;
+mod posts;
 pub mod previews;
 pub mod reactions;
 pub mod registry;

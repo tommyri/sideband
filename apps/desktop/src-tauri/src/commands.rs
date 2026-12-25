@@ -121,6 +121,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         // before forwarding.
         ClientEvent::MessageReceived { .. }
         | ClientEvent::SubscriberStats { .. }
+        | ClientEvent::TopicFollowChanged { .. }
         | ClientEvent::EmojiChanged(_)
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
@@ -770,6 +771,7 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
                 incoming,
                 ClientEvent::MessageReceived { .. }
                     | ClientEvent::SubscriberStats { .. }
+                    | ClientEvent::TopicFollowChanged { .. }
                     | ClientEvent::EmojiChanged(_)
             ) {
                 continue;

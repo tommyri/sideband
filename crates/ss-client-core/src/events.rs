@@ -177,4 +177,11 @@ pub enum ClientEvent {
         /// Member whose timeout was applied or lifted.
         user: ss_core::Id,
     },
+    /// This member followed or unfollowed a topic, here or on another device.
+    TopicFollowChanged {
+        /// `Message.topic.id`.
+        topic: ss_core::Id,
+        /// Whether they follow it now.
+        followed: bool,
+    },
 }

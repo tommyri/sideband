@@ -609,6 +609,8 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
         "DELETE FROM room_invitations WHERE user_id = ?",
         "DELETE FROM read_states WHERE user_id = ?",
         "DELETE FROM message_nonces WHERE user_id = ?",
+        "DELETE FROM topic_followers WHERE user_id = ?",
+        "DELETE FROM message_followers WHERE user_id = ?",
     ] {
         sqlx::query(statement)
             .bind(user.id)

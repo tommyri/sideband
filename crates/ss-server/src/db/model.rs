@@ -154,6 +154,10 @@ pub struct Message {
     pub reply_to: Option<Id>,
     /// The author was allowed to ping `@everyone`.
     pub mentions_everyone: bool,
+    /// What members can follow to hear about more like it.
+    pub topic_id: Option<Id>,
+    /// The posts this message stands for, when several went out as one.
+    pub group: Option<ss_proto::v1::PostGroup>,
     /// When the message was created.
     pub created_at: Timestamp,
     /// Last edit time.

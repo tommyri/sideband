@@ -450,6 +450,7 @@ mod tests {
                         ..Default::default()
                     }),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
             id

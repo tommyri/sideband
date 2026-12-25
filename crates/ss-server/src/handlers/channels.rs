@@ -318,6 +318,7 @@ impl Channels {
             let now = Timestamp::now();
             for doomed_id in &doomed {
                 channels::soft_delete(&mut tx, *doomed_id, now).await?;
+                db::waiting::drop_for_channel(&mut tx, *doomed_id).await?;
             }
             compact(&mut tx, current.parent_id).await?;
             audit(&mut tx, actor, "channel.delete", id, "{}").await?;

@@ -79,6 +79,12 @@ The [card format](notes/card-format.md) says what a bot or webhook sends. It is 
 text is shortened instead of refused, empty parts are left out, and a button only opens `https://`
 addresses for now. The format shown in the preview screens is older.
 
+Groups and topics have approved [screens](../design/README.md#desktop-prototypes) too. A group is
+posted after ten quiet minutes, or between 1 and 30 if the sender chooses, and never waits more than
+an hour. The server keeps what each member follows, and a followed post counts as a mention for them.
+[Groups and topics](notes/groups-and-topics.md) says what a sender adds to a post. It is approved
+too, and the server part is built.
+
 ### 2. Commands
 
 **Done when** a friend writes a one-file app and posts it in a channel, someone

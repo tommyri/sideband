@@ -706,6 +706,7 @@ mod tests {
                 ..v1::Message::default()
             }),
             nonce: None,
+            followed: false,
         })
     }
 

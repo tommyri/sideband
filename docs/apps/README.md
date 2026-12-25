@@ -214,6 +214,16 @@ Add `card` for a post with a title, pictures and buttons. Chat shows the card,
 and notifications, search and replies use `content`. The
 [card format](../plan/notes/card-format.md) has every part and limit.
 
+Three more fields help when a script posts often:
+
+| Field | Meaning |
+|---|---|
+| `id` | A second post with the same ID in 30 days is ignored, so a script can run again safely. |
+| `group` | Posts in the same group wait until ten minutes have passed without a new one, then go out as one message. |
+| `topic` | Members can follow it and be alerted about new posts. |
+
+[Groups and topics](../plan/notes/groups-and-topics.md) shows how to write them.
+
 To see a card before anyone else does, open **Server administration →
 Webhooks** and select **Preview a card**. Paste the post there. It shows the
 card, or which line to fix. Nothing is sent until you select **Send a test**,
@@ -228,6 +238,9 @@ A post that worked is answered with `200` and the message's ID:
 {"id": "MESSAGE-ID"}
 ```
 
+A post that waits in a group is answered with `202` and has no message ID yet.
+A repeated `id` is answered with `200` and `{"repeated": true}`.
+
 ## When something goes wrong
 
 | What you see | What it means | What to do |
@@ -237,7 +250,7 @@ A post that worked is answered with `200` and the message's ID:
 | `413` | The whole post is over 64 KiB | Send less. |
 | `415` | `Content-Type` isn't `application/json` | Add the header. |
 | `429` | Too many posts. You can send 30 quickly, then one every two seconds | Wait the number of seconds in `Retry-After`, then send it again. It wasn't posted. |
-| `500`, a timeout or a lost connection after sending | The post may or may not be in the channel | Look in the channel first. Sending it again can post it twice. |
+| `500`, a timeout or a lost connection after sending | The post may or may not be in the channel | Look in the channel first. Sending it again can post it twice, unless the post has an `id`. |
 | Can't connect at all | Nothing was posted | Check the address and that the server is running. It is safe to send again. |
 
 `sideband.py` follows these rules. It waits when there are too many posts, it

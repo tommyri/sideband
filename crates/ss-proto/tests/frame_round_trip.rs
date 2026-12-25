@@ -216,6 +216,13 @@ fn card(sample: &Sample) -> Vec<CardPart> {
     }
 }
 
+fn topic(sample: &Sample) -> ss_proto::v1::Topic {
+    ss_proto::v1::Topic {
+        id: sample.blob2.clone(),
+        name: sample.text.clone(),
+    }
+}
+
 fn message(sample: &Sample) -> Message {
     Message {
         emoji_refs: emoji_bindings(sample).refs,
@@ -242,6 +249,12 @@ fn message(sample: &Sample) -> Message {
         webhook_id: sample.flag.then(|| sample.blob2.clone()),
         webhook_name: sample.flag.then(|| sample.text.clone()),
         test: sample.flag,
+        topic: sample.flag.then(|| topic(sample)),
+        group: sample.flag.then(|| ss_proto::v1::PostGroup {
+            count: sample.pick,
+            label: sample.text.clone(),
+            lines: vec![sample.text2.clone()],
+        }),
         reactions: if sample.flag {
             vec![ss_proto::v1::ReactionSummary {
                 emoji: Some(ss_proto::v1::ReactionEmoji {
@@ -335,7 +348,7 @@ fn read_state(sample: &Sample) -> ReadState {
 }
 
 fn ack_result(sample: &Sample) -> Option<ack::Result> {
-    match sample.pick % 13 {
+    match sample.pick % 14 {
         12 => Some(ack::Result::PostingStatus(ss_proto::v1::PostingStatus {
             timeout_until: sample.flag.then_some(sample.time),
             slow_mode_until: Some(sample.time),
@@ -356,6 +369,13 @@ fn ack_result(sample: &Sample) -> Option<ack::Result> {
         5 => Some(ack::Result::DmChannel(channel(sample))),
         6 => Some(ack::Result::Role(role(sample))),
         7 => Some(ack::Result::User(user(sample))),
+        13 => Some(ack::Result::FollowedTopics(ss_proto::v1::FollowedTopics {
+            topics: vec![ss_proto::v1::FollowedTopic {
+                topic: Some(topic(sample)),
+                channel_id: sample.blob.clone(),
+                sender: sample.text.clone(),
+            }],
+        })),
         9 => Some(ack::Result::WelcomePage(ss_proto::v1::WelcomePage {
             generation: sample.blob.clone(),
             next: opt_blob(sample),
@@ -393,7 +413,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 52;
+    let which = selector % 54;
     if which == 0 {
         return None;
     }
@@ -438,6 +458,10 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             gif_id: sample.flag.then(|| sample.text2.clone()),
             card: card(sample),
             nonce: sample.flag.then(|| sample.text2.clone()),
+            topic: sample.flag.then(|| ss_proto::v1::PostTopic {
+                name: sample.text.clone(),
+                id: Some(sample.text2.clone()),
+            }),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
             emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
@@ -648,6 +672,11 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
         51 => client_envelope::Msg::PauseStream(ss_proto::v1::PauseStream {
             track_id: sample.pick,
         }),
+        52 => client_envelope::Msg::SetTopicFollowed(ss_proto::v1::SetTopicFollowed {
+            topic_id: sample.blob.clone(),
+            followed: sample.flag,
+        }),
+        53 => client_envelope::Msg::ListFollowedTopics(ss_proto::v1::ListFollowedTopics {}),
         50 => client_envelope::Msg::GetPostingStatus(ss_proto::v1::GetPostingStatus {
             user_id: opt_blob(sample),
             channel_id: opt_blob(sample),
@@ -689,11 +718,16 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 36;
+    let which = selector % 37;
     if which == 0 {
         return None;
     }
-    let msg = if which <= 14 {
+    let msg = if which == 36 {
+        server_envelope::Msg::TopicFollowChanged(ss_proto::v1::TopicFollowChanged {
+            topic_id: sample.blob.clone(),
+            followed: sample.flag,
+        })
+    } else if which <= 14 {
         server_msg_low(which, sample)
     } else {
         server_msg_high(which, sample)
@@ -790,12 +824,17 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
     }
 }
 
+fn message_created(sample: &Sample) -> MessageCreated {
+    MessageCreated {
+        message: Some(message(sample)),
+        nonce: sample.flag.then(|| sample.text2.clone()),
+        followed: sample.flag,
+    }
+}
+
 fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
     match which {
-        15 => server_envelope::Msg::MessageCreated(MessageCreated {
-            message: Some(message(sample)),
-            nonce: sample.flag.then(|| sample.text2.clone()),
-        }),
+        15 => server_envelope::Msg::MessageCreated(message_created(sample)),
         16 => server_envelope::Msg::MessageUpdated(MessageUpdated {
             message: Some(message(sample)),
             nonce: sample.flag.then(|| sample.text2.clone()),
@@ -1014,12 +1053,12 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..52 {
+        for selector in 0..54 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));
         }
-        for selector in 0..36 {
+        for selector in 0..37 {
             let message = server_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

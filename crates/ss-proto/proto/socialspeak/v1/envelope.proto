@@ -93,6 +93,8 @@ message ClientEnvelope {
     SetMemberTimeout set_member_timeout = 63;
     GetPostingStatus get_posting_status = 64;
     PauseStream pause_stream = 65;
+    SetTopicFollowed set_topic_followed = 66;
+    ListFollowedTopics list_followed_topics = 67;
   }
 }
 
@@ -146,6 +148,7 @@ message ServerEnvelope {
     // Refresh the period shown alongside pending message uploads.
     Empty upload_period_changed = 42;
     MemberTimeoutChanged member_timeout_changed = 43;
+    TopicFollowChanged topic_follow_changed = 44;
   }
 }
 
@@ -197,6 +200,8 @@ message Ack {
     ConnectionStats connection_stats = 21;
     // GetPostingStatus returned the current restrictions for this viewer.
     PostingStatus posting_status = 22;
+    // `ListFollowedTopics` returned the caller's topics.
+    FollowedTopics followed_topics = 23;
   }
 }
 

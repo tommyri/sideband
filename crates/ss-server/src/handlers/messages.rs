@@ -21,10 +21,11 @@ use crate::{
     events::EventBus,
     limits::{KeyedLimiter, quota},
     perms::{AccessError, PermissionService},
+    posts,
     previews::{PreviewJob, PreviewQueue},
 };
 
-use super::{CommandReply, Error, moderation};
+use super::{CommandReply, Error, moderation, topics};
 
 const MAX_CHARS: usize = 4000;
 const MAX_NONCE: usize = 128;
@@ -101,6 +102,7 @@ impl Messages {
         let has_media = command.gif_id.is_some() || !command.attachment_ids.is_empty();
         let content = body(&command.content, has_media)?;
         let card = self.card(actor, &content, &command.card)?;
+        let topic = self.topic(actor, command.topic.as_ref())?;
         let nonce = nonce(command.nonce.as_deref())?;
         let (mentioned, everyone) = parse_mentions(&content)?;
         self.allow(
@@ -128,14 +130,8 @@ impl Messages {
         }
         let mut conn = self.perms.pool().write().await;
         let channel = self.require_chat(&mut conn, actor, channel_id).await?;
-        if let Some(value) = nonce.as_deref() {
-            let cutoff = Timestamp::from_millis(Timestamp::now().as_millis() - NONCE_WINDOW_MS);
-            if let Some(id) = messages::get_by_nonce(&mut conn, actor, value, cutoff).await? {
-                return Ok(CommandReply {
-                    ack: ack::Result::MessageId(id_to_bytes(id)),
-                    events: Vec::new(),
-                });
-            }
+        if let Some(reply) = already_sent(&mut conn, actor, nonce.as_deref()).await? {
+            return Ok(reply);
         }
         // Check after nonce recovery, under the same writer as insertion.
         // A retry of an accepted post must return its original message ID.
@@ -165,7 +161,7 @@ impl Messages {
         // Dropped without a commit, it rolls back, so a send that fails part
         // way saves nothing and its nonce stays free for the retry.
         let mut tx = conn.begin().await.map_err(db::Error::from)?;
-        let stored = messages::insert_rows(
+        let mut stored = messages::insert_rows(
             &mut tx,
             message,
             nonce
@@ -178,6 +174,13 @@ impl Messages {
         .await
         .map_err(binding_error)?;
         link_files(&mut tx, &files, id).await?;
+        // Every message in a DM alerts already.
+        let followers = match topic {
+            Some(topic) if !channel.kind.is_direct() => {
+                topics::attach(&mut tx, &self.perms, &mut stored, actor, &topic).await?
+            }
+            _ => Vec::new(),
+        };
         // Read back before the commit: after it, nothing may fail and leave a
         // saved message that nobody was told about.
         let wire = to_proto(&mut tx, &stored).await?;
@@ -186,8 +189,10 @@ impl Messages {
         let event = server_envelope::Msg::MessageCreated(v1::MessageCreated {
             message: Some(wire),
             nonce,
+            followed: false,
         });
-        self.bus.publish(Some(origin), event.clone());
+        self.bus
+            .publish_followed(Some(origin), event.clone(), followers);
         drop(hold);
         drop(conn);
         if card.is_empty() {
@@ -224,6 +229,27 @@ impl Messages {
                         .map_or_else(|| "card is not valid".to_owned(), ToString::to_string),
                 )
             })
+    }
+
+    /// What members can follow, from a bot's post.
+    fn topic(
+        &self,
+        actor: Id,
+        topic: Option<&v1::PostTopic>,
+    ) -> Result<Option<posts::Topic>, Error> {
+        let Some(topic) = topic else {
+            return Ok(None);
+        };
+        if !self.perms.is_bot(actor) {
+            return Err(Error::Forbidden("only bots and webhooks can set a topic"));
+        }
+        let mut problems = Vec::new();
+        let written = serde_json::json!({ "name": topic.name, "id": topic.id });
+        let topic = posts::topic(Some(&written), &mut problems);
+        match problems.first() {
+            Some(problem) => Err(Error::Refused(problem.to_string())),
+            None => Ok(topic),
+        }
     }
 
     fn check_media(
@@ -549,6 +575,13 @@ pub(crate) async fn to_proto_with_refs(
     let mentions = messages::mentions(conn, message.id).await?;
     let files = retention::for_message(conn, message.id).await?;
     let previews = crate::previews::current_cards(conn, message).await?;
+    let topic = match message.topic_id {
+        Some(id) => db::topics::get(conn, id).await?.map(|(name, _)| v1::Topic {
+            id: id_to_bytes(id),
+            name,
+        }),
+        None => None,
+    };
     Ok(v1::Message {
         id: id_to_bytes(message.id),
         channel_id: id_to_bytes(message.channel_id),
@@ -566,6 +599,8 @@ pub(crate) async fn to_proto_with_refs(
         webhook_id: message.webhook_id.map(id_to_bytes),
         webhook_name: message.webhook_name.clone(),
         test: message.test,
+        topic,
+        group: message.group.clone(),
         // Per viewer: filled on history and search reads only.
         reactions: Vec::new(),
     })
@@ -603,6 +638,23 @@ async fn live_message(conn: &mut sqlx::SqliteConnection, id: Id) -> Result<db::M
         .await?
         .filter(|message| message.deleted_at.is_none())
         .ok_or(Error::NotFound("unknown message"))
+}
+
+/// The answer to a retry whose first try was stored, with that message's ID.
+async fn already_sent(
+    conn: &mut sqlx::SqliteConnection,
+    actor: Id,
+    nonce: Option<&str>,
+) -> Result<Option<CommandReply>, Error> {
+    let Some(nonce) = nonce else {
+        return Ok(None);
+    };
+    let cutoff = Timestamp::from_millis(Timestamp::now().as_millis() - NONCE_WINDOW_MS);
+    let sent = messages::get_by_nonce(conn, actor, nonce, cutoff).await?;
+    Ok(sent.map(|id| CommandReply {
+        ack: ack::Result::MessageId(id_to_bytes(id)),
+        events: Vec::new(),
+    }))
 }
 
 async fn reply_target(

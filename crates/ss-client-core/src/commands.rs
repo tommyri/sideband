@@ -28,6 +28,7 @@ empty_commands! {
     request_keyframe: RequestKeyframe, set_preferred_quality: SetPreferredQuality,
     set_presence: SetPresence, delete_webhook: DeleteWebhook, revoke_bot_token: RevokeBotToken,
     add_reaction: AddReaction, remove_reaction: RemoveReaction,
+    set_topic_followed: SetTopicFollowed,
 }
 macro_rules! resource_commands {
     ($($name:ident: $wire:ident => $variant:ident, $result:ty),* $(,)?) => { impl Client { $(
@@ -55,6 +56,7 @@ resource_commands! {
     list_reactions: ListReactions => ReactionPage, v1::ReactionPage,
     get_reaction_limits: GetReactionLimits => ReactionLimits, v1::ReactionSettings,
     set_reaction_limits: SetReactionLimits => ReactionLimits, v1::ReactionSettings,
+    list_followed_topics: ListFollowedTopics => FollowedTopics, v1::FollowedTopics,
 }
 impl Client {
     /// Load the next page of older conversations into the state, from

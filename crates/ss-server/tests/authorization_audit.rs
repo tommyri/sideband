@@ -177,6 +177,17 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[("handlers/messages.rs", perms(&["VIEW_CHANNEL"]))]),
     ),
     (
+        "SetTopicFollowed",
+        Command::Handled(&[(
+            "handlers/topics.rs",
+            perms_and(&["VIEW_CHANNEL"], &["is_bot("]),
+        )]),
+    ),
+    (
+        "ListFollowedTopics",
+        Command::Handled(&[("handlers/topics.rs", perms(&["VIEW_CHANNEL"]))]),
+    ),
+    (
         "CreateDm",
         Command::Handled(&[(
             "handlers/dm.rs",
@@ -1036,6 +1047,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         scoped(&["caller(", "webhooks.test("], WEBHOOK_MANAGER),
     ),
     (
+        "http/webhooks.rs",
+        "post",
+        "/api/v1/webhooks/{webhook_id}/groups/{group_id}/post",
+        scoped(&["caller(", ".post_now("], WEBHOOK_MANAGER),
+    ),
+    (
         "http/bots.rs",
         "post",
         "/api/v1/channels/{channel_id}/messages",
@@ -1496,7 +1513,7 @@ fn the_scanner_follows_or_patterns() {
 fn webhook_settings_routes_check_the_manager() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/handlers/webhooks.rs");
     let file = SourceFile::new(&fs::read_to_string(path).expect("handler source"));
-    for method in ["preview", "preview_picture", "test"] {
+    for method in ["preview", "preview_picture", "test", "post_now"] {
         let policy = perms_and(&["MANAGE_SERVER"], &["managed_webhook("]);
         let failures = policy_failures(method, policy, &file.reachable(method));
         assert_eq!(failures, Vec::<String>::new());
