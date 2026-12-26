@@ -107,6 +107,11 @@ impl<Out: ControlMessage, In: Message + Default> ControlStream<Out, In> {
     pub async fn recv(&mut self) -> Result<In, ControlError> {
         self.receiver.recv().await
     }
+    /// Refuses incoming frames longer than `len` from the next one on, or than
+    /// `MAX_FRAME_LEN` if that is less. A new stream starts with the latter.
+    pub fn limit_frames(&mut self, len: usize) {
+        self.receiver.frames.limit = len.min(frame::MAX_FRAME_LEN);
+    }
     /// Splits the stream for concurrent sending and receiving.
     pub fn split(self) -> (ControlSender<Out>, ControlReceiver<In>) {
         (self.sender, self.receiver)
@@ -166,6 +171,7 @@ impl<M: ControlMessage> ControlSender<M> {
 /// Errors are sticky: after one, every call returns an error.
 pub struct FrameDecoder<M> {
     buffer: BytesMut,
+    limit: usize,
     marker: PhantomData<M>,
 }
 
@@ -173,6 +179,7 @@ impl<M> Default for FrameDecoder<M> {
     fn default() -> Self {
         Self {
             buffer: BytesMut::new(),
+            limit: frame::MAX_FRAME_LEN,
             marker: PhantomData,
         }
     }
@@ -184,13 +191,14 @@ impl<M: Message + Default> FrameDecoder<M> {
     ///
     /// # Errors
     ///
-    /// [`FrameError::TooLarge`] once a prefix exceeds `MAX_FRAME_LEN`.
+    /// [`FrameError::TooLarge`] once a prefix exceeds the limit, which is
+    /// `MAX_FRAME_LEN` unless [`ControlStream::limit_frames`] lowered it.
     pub fn wanted(&self) -> Result<usize, FrameError> {
         let Some(prefix) = self.buffer.get(..4) else {
             return Ok(4 - self.buffer.len());
         };
         let len = u32::from_be_bytes([prefix[0], prefix[1], prefix[2], prefix[3]]) as usize;
-        if len > frame::MAX_FRAME_LEN {
+        if len > self.limit {
             return Err(FrameError::TooLarge { len });
         }
         Ok(len + 4 - self.buffer.len())

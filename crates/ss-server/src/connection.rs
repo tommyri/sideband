@@ -127,6 +127,7 @@ pub struct Server {
     bus: EventBus,
     files: storage::Store,
     stop: watch::Sender<bool>,
+    connects: KeyedLimiter<IpAddr>,
     hellos: KeyedLimiter<IpAddr>,
     commands: KeyedLimiter<Id>,
     peers: PeerSessions,
@@ -225,6 +226,7 @@ impl Server {
             registry,
             bus,
             stop,
+            connects: KeyedLimiter::new(quota(limits::CONNECT_BURST, limits::CONNECT_PERIOD)),
             hellos: KeyedLimiter::new(quota(limits::HELLO_BURST, limits::HELLO_PERIOD)),
             commands: KeyedLimiter::new(quota(limits::COMMAND_BURST, limits::COMMAND_PERIOD)),
             peers: PeerSessions::default(),
@@ -420,10 +422,16 @@ impl Server {
                         incoming.refuse();
                         continue;
                     }
-                    let Some(slot) = self.peers.acquire(incoming.remote_address().ip()) else {
+                    let peer = incoming.remote_address().ip();
+                    let Some(slot) = self.peers.acquire(peer) else {
                         incoming.refuse();
                         continue;
                     };
+                    // Last, so that only accepted connections are counted.
+                    if self.connects.check(&limits::peer_key(peer)).is_err() {
+                        incoming.refuse();
+                        continue;
+                    }
                     let server = Arc::clone(&self);
                     tasks.spawn(async move {
                         let _slot = slot;
@@ -453,16 +461,11 @@ impl Server {
         let mut conn_id = Id::generate();
         let peer = connection.quic().remote_address().ip();
         let _close = CloseOnDrop(connection.quic().clone());
-        let mut stream = timeout(OPEN_TIMEOUT, connection.accept_control())
-            .await
-            .map_err(|_| Error::Timeout)??;
-        let (request_id, mut hello) = self.receive_hello(&connection, &mut stream, peer).await?;
-        let authed = match self
-            .authenticate(&mut hello, connection.quic(), peer, request_id)
-            .await
-        {
-            Ok(authed) => authed,
-            Err(envelope) => return reject(&connection, &mut stream, &envelope).await,
+        let discard = connection.discard_datagrams();
+        let (mut stream, hello, request_id, authed) = tokio::select! {
+            biased;
+            opened = self.sign_in(&mut connection, peer) => opened?,
+            never = discard => match never {},
         };
         crate::observe::record_session();
         let (outbound, outgoing) = mpsc::channel(registry::OUTBOUND_CAPACITY);
@@ -515,6 +518,8 @@ impl Server {
             .await
         {
             Ok((welcome, voice, mut subscription)) => {
+                // Before the `Welcome`, so the client never waits for it.
+                connection.allow_media();
                 self.pump(
                     &context,
                     stream,
@@ -538,6 +543,38 @@ impl Server {
         drop(unregister);
         drop(voice_guard);
         result
+    }
+
+    /// Accepts the control stream and authenticates its `Hello`. A refusal is
+    /// answered before this returns an error.
+    async fn sign_in(
+        &self,
+        connection: &mut Connection,
+        peer: IpAddr,
+    ) -> Result<
+        (
+            ServerStream,
+            zeroize::Zeroizing<v1::Hello>,
+            u32,
+            auth::Authenticated,
+        ),
+        Error,
+    > {
+        let mut stream = timeout(OPEN_TIMEOUT, connection.accept_control())
+            .await
+            .map_err(|_| Error::Timeout)??;
+        stream.limit_frames(limits::HELLO_FRAME);
+        let (request_id, mut hello) = self.receive_hello(connection, &mut stream, peer).await?;
+        match self
+            .authenticate(&mut hello, connection.quic(), peer, request_id)
+            .await
+        {
+            Ok(authed) => {
+                stream.limit_frames(ss_proto::frame::MAX_FRAME_LEN);
+                Ok((stream, hello, request_id, authed))
+            }
+            Err(envelope) => reject(connection, &mut stream, &envelope).await,
+        }
     }
 
     async fn receive_hello(

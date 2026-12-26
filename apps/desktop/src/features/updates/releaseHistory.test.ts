@@ -4,6 +4,7 @@ import { readRelease, releaseHistory } from './releaseHistory'
 it('includes every published desktop preview and alpha in publication order', () => {
   expect(releaseHistory.map((entry) => entry.version)).toEqual(
     expect.arrayContaining([
+      '0.1.4-alpha.9',
       '0.1.4-alpha.8',
       '0.1.4-alpha.7',
       '0.1.4-alpha.6',

@@ -93,6 +93,9 @@ icu_normalizer = { version = "2", default-features = false, features = ["compile
 # already in the graph through IDNA.
 icu_properties = { version = "2", default-features = false, features = ["compiled_data"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+# Reading a WebP's metadata within a memory limit, which `image` cannot set.
+# The same version `image` already uses.
+image-webp = "0.2.4"
 # Process counters. The internal listener renders them as Prometheus text.
 metrics = "0.24"
 # The crate's HTTP listener and push gateway pull aws-lc. We render the

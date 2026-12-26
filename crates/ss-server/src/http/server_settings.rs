@@ -7,6 +7,7 @@ use crate::{
     auth::{Auth, server_password},
     db::{self, settings},
     events::EventBus,
+    image_header::ImageHeader,
     perms::PermissionService,
     storage::Store,
 };
@@ -337,25 +338,30 @@ async fn public_icon(State(state): State<SettingsState>) -> Result<Response, Fai
         .into_response())
 }
 
+fn check_icon(image: &[u8]) -> Result<(), Failure> {
+    let mime = infer::get(image).map(|t| t.mime_type());
+    if !matches!(mime, Some("image/png" | "image/jpeg" | "image/webp")) {
+        return Err(invalid("Choose a PNG, JPEG or WebP image"));
+    }
+    let header =
+        ImageHeader::read(std::io::Cursor::new(image)).ok_or_else(|| invalid("Invalid image"))?;
+    if header.width > 4096 || header.height > 4096 {
+        return Err(invalid("Icon dimensions must be at most 4096 by 4096"));
+    }
+    Ok(())
+}
+
 async fn upload_icon(
     State(state): State<SettingsState>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let user = manager(&state, &headers).await?;
-    let mime = infer::get(&body).map(|t| t.mime_type());
-    if !matches!(mime, Some("image/png" | "image/jpeg" | "image/webp")) {
-        return Err(invalid("Choose a PNG, JPEG or WebP image"));
-    }
-    let image = image::ImageReader::new(std::io::Cursor::new(&body))
-        .with_guessed_format()
-        .map_err(|_| invalid("Invalid image"))?;
-    let (width, height) = image
-        .into_dimensions()
-        .map_err(|_| invalid("Invalid image"))?;
-    if width == 0 || height == 0 || width > 4096 || height > 4096 {
-        return Err(invalid("Icon dimensions must be at most 4096 by 4096"));
-    }
+    // Reading the header can take a while; this thread also relays voice.
+    let image = body.clone();
+    tokio::task::spawn_blocking(move || check_icon(&image))
+        .await
+        .map_err(internal)??;
     let file = state
         .files
         .save(user, "server-icon", &body)
@@ -399,4 +405,27 @@ async fn validate_profile(
             crate::auth::Error::RateLimited { retry_after } => Failure::RateLimited(retry_after),
             other => internal(other),
         })
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::check_icon;
+    use crate::image_header::fixtures;
+
+    #[test]
+    fn an_icon_is_checked_within_a_few_mib() {
+        for image in [
+            fixtures::png(2, 2, vec![0; 64 * 1024 * 1024]),
+            fixtures::webp_declaring_exif(256 * 1024 * 1024),
+            fixtures::png(4096, 1, fixtures::display_p3()),
+        ] {
+            assert!(image.len() < super::MAX_ICON);
+            let mut accepted = false;
+            let used = allocation_counter::measure(|| accepted = check_icon(&image).is_ok());
+            assert!(used.bytes_max < 10 * 1024 * 1024, "peak {}", used.bytes_max);
+            assert!(accepted);
+        }
+        let wide = fixtures::png(4097, 1, fixtures::display_p3());
+        assert!(check_icon(&wide).is_err());
+    }
 }
