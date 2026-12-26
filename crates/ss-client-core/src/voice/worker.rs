@@ -1718,6 +1718,9 @@ fn notify_device_event(events: &tokio::sync::broadcast::Sender<ClientEvent>, eve
         DeviceEvent::LowQualityInput { sample_rate, .. } => VoiceDeviceState::LowQualityInput {
             sample_rate: *sample_rate,
         },
+        DeviceEvent::InputHeard { low_quality, .. } => VoiceDeviceState::InputHeard {
+            low_quality: *low_quality,
+        },
         _ => return,
     };
     let _ = events.send(ClientEvent::VoiceDevice(state));

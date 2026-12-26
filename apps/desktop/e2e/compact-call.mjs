@@ -54,10 +54,18 @@ import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
-import { checkInlineEmoji } from './inline-emoji.mjs'
+import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
+import { checkVoiceMessages, voiceSizes } from './voice-messages.mjs'
+import {
+  checkFullComposer,
+  checkVoiceAtStartup,
+  checkVoicePages,
+  pageSizes,
+  topBars,
+} from './voice-pages.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
@@ -2498,6 +2506,36 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   assert.ok(await input.evaluate((el) => el === document.activeElement))
 })
 
+for (const { name, ...size } of voiceSizes)
+  test(`voice messages never cover the message box at ${name}`, async (t) => {
+    const page = await browser.newPage(size)
+    t.after(() => page.close())
+    page.setDefaultTimeout(6000)
+    const url = 'http://127.0.0.1:' + server.httpServer.address().port
+    await checkVoiceMessages(page, url, connectRoom, openGeneral)
+  })
+
+for (const { name, ...size } of pageSizes)
+  for (const topBar of topBars) {
+    const open = async (t) => {
+      const page = await browser.newPage(size)
+      t.after(() => page.close())
+      page.setDefaultTimeout(6000)
+      return [page, 'http://127.0.0.1:' + server.httpServer.address().port, connectRoom]
+    }
+    const at = `at ${name} with ${topBar}`
+    test(`voice messages keep every page and control free ${at}`, async (t) =>
+      checkVoicePages(...(await open(t)), openGeneral, topBar))
+    // Stats are mentioned only once a server is connected.
+    if (topBar !== 'Your stats')
+      test(`voice messages keep the startup page free ${at}`, async (t) =>
+        checkVoiceAtStartup(...(await open(t)), topBar))
+    // Rejoin is offered outside voice, and this one starts in voice.
+    if (topBar !== 'Rejoin')
+      test(`a full message box fits above the longest voice message ${at}`, async (t) =>
+        checkFullComposer(...(await open(t)), openGeneral, topBar))
+  }
+
 test('leave the call while keeping the two-line reply ready to send', async (t) => {
   const { page, dock, input, target, send, leave } = await startReply(t)
   await leave.click()
@@ -4541,7 +4579,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
   await page.mouse.up()
   await page
     .getByText(
-      'Could not move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
+      'Couldn’t move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
     )
     .waitFor()
   assert.equal(await page.locator('#channel-tree .drop-room').count(), 0, 'The drag ended')
@@ -4768,6 +4806,26 @@ for (const viewport of [
     )
   })
 }
+
+// The last size is 760 × 600 at 125%.
+for (const theme of ['dark', 'light'])
+  for (const [width, height, scale] of [
+    [760, 600, 1],
+    [1440, 900, 1],
+    [608, 480, 1.25],
+  ])
+    test(`emoji suggestions show which key picks at ${width}px, ${theme}`, async (t) => {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
+      t.after(() => page.close())
+      page.setDefaultTimeout(4000)
+      await checkEmojiSuggestions(
+        page,
+        `http://127.0.0.1:${server.httpServer.address().port}`,
+        openGeneral,
+        withCustomEmoji,
+        theme,
+      )
+    })
 
 test('copying custom emoji gives :name: with the page’s own line breaks and spacing', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })

@@ -268,7 +268,7 @@ T-090 closed the gaps a later review found, each with a test that failed first:
   in a hidden voice channel returned that channel's id; replies now pass the
   same filter. A leave (`VoiceStateUpdated` without a channel) went to every
   session; the registry now sends it only to connections that were told about
-  the arrival. `MoveUser` needs the actor to see both channels. The audit-log
+  the arrival, and forgets that arrival when the member loses the room. `MoveUser` needs the actor to see both channels. The audit-log
   API no longer returns `dm.*` rows.
 - *Invites.* A ban left the member's invites usable, and `CREATE_INVITES` is
   in the default role. A ban, from the command or the CLI, now revokes them.
@@ -454,7 +454,7 @@ channels) closed every other session. Each has a test in
 | Presence activity | ≤ 128 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
-| Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves |
+| Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves or has their account deleted |
 | Group DMs joined | ≤ 200 live per account; leaving frees a slot. Creating or adding fails with `FORBIDDEN` for anyone at the cap |
 | DMs in `Welcome` | the 100 most recently active, halved further if the frame would pass 1 MiB; `ListDms` pages ≤ 100 load the rest |
 | Voice user limit | 0–99 |

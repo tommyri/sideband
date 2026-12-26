@@ -34,7 +34,7 @@ use crate::{
     perms::PermissionService,
     registry::{self, ClientInfo, ConnectionRegistry, Kick, Registration},
     snapshot, storage,
-    voice::Voice,
+    voice::{Filled, Voice},
 };
 use prost::Message;
 use ss_core::{Id, Permissions, Timestamp};
@@ -141,6 +141,9 @@ pub struct Server {
     /// Holds a session that is about to send a command's reply.
     #[cfg(test)]
     reply_gate: crate::handlers::bots::Gate,
+    /// Between a voice room a session was just sent and who is in it.
+    #[cfg(test)]
+    room_gate: crate::handlers::bots::Gate,
 }
 
 struct Answer {
@@ -232,6 +235,8 @@ impl Server {
             effect_gate: crate::handlers::bots::Gate::default(),
             #[cfg(test)]
             reply_gate: crate::handlers::bots::Gate::default(),
+            #[cfg(test)]
+            room_gate: crate::handlers::bots::Gate::default(),
         })
     }
 
@@ -509,7 +514,7 @@ impl Server {
             )
             .await
         {
-            Ok((welcome, voice_change, mut subscription)) => {
+            Ok((welcome, voice, mut subscription)) => {
                 self.pump(
                     &context,
                     stream,
@@ -519,7 +524,7 @@ impl Server {
                         direct,
                         kicks: kick_rx,
                         quic: quic.clone(),
-                        voice_change,
+                        voice,
                     },
                     &mut subscription,
                     request_id,
@@ -646,7 +651,7 @@ impl Server {
         conn_id: Id,
         request_id: u32,
         paged: bool,
-    ) -> Result<(v1::ServerEnvelope, u64, broadcast::Receiver<ServerEvent>), Error> {
+    ) -> Result<(v1::ServerEnvelope, Filled, broadcast::Receiver<ServerEvent>), Error> {
         let built = snapshot::initial(&self.perms, &self.bus, authed.user.id, paged, |id| {
             self.registry.presence(id)
         })
@@ -669,7 +674,7 @@ impl Server {
         // made outside this process (the operator CLI). Seats are otherwise
         // rechecked only after role, override and channel commands.
         self.voice.refresh_seats(None);
-        let voice_change = self.voice.fill(&mut snapshot, authed.user.id);
+        let voice = self.voice.fill_welcome(&mut snapshot, authed.user.id);
         let generation = self.auth.profile_grant_generation(authed.session_id).await;
         let mut welcome =
             welcome_envelope(request_id, authed, conn_id, &identity, generation, snapshot);
@@ -715,7 +720,7 @@ impl Server {
         }
         self.admit_again(connection, stream, authed, request_id)
             .await?;
-        Ok((welcome, voice_change, subscription))
+        Ok((welcome, voice, subscription))
     }
 
     /// Checks again, once the snapshot is built, what `Hello` checked: the
@@ -802,17 +807,13 @@ impl Server {
         let media_conn_id = context.conn_id;
         let video_conn = pump.quic.clone();
         let video = self.voice.streams();
-        let view = View::from_welcome(&welcome, pump.voice_change);
+        // Boxed to keep the future of a session small.
+        let view = Box::new(View::from_welcome(&welcome, pump.voice));
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
         {
-            self.registry.seed_voice(
-                context.conn_id,
-                snapshot
-                    .voice_states
-                    .iter()
-                    .filter_map(|state| id_from_bytes(&state.conn_id).ok()),
-            );
+            self.registry
+                .seed_voice(context.conn_id, registry::VoiceSeen::of(snapshot));
         }
         let write = Outbound {
             sender,
@@ -827,7 +828,10 @@ impl Server {
             self,
             context,
             receiver,
-            pump.outbound,
+            Queue {
+                frames: pump.outbound,
+                patience: None,
+            },
             subscription,
             request_id,
             view,
@@ -871,8 +875,8 @@ struct Pump {
     direct: Arc<registry::DirectQueue>,
     kicks: mpsc::Receiver<Kick>,
     quic: quinn::Connection,
-    /// The last voice change the `Welcome` covers.
-    voice_change: u64,
+    /// What the `Welcome` says about voice.
+    voice: Filled,
 }
 
 /// Assemble the authenticated, untrimmed sign-in reply. This may exceed the
@@ -958,16 +962,58 @@ struct View {
     /// The last voice change the `Welcome` covers. The subscription is
     /// older than that, so it still holds events up to it.
     voice_change: u64,
+    /// Voice rooms shown after the `Welcome`, while older events about them
+    /// may still be in the subscription.
+    shown: Vec<ShownRoom>,
+    /// Voice rooms the client has, where something was kept from it because
+    /// the member had no access just then.
+    missed: HashSet<Id>,
+    /// The voice-state gate of a bot stream. The registry keeps that of a
+    /// registered connection.
+    seen: Option<registry::VoiceSeen>,
+}
+
+/// Who was in a voice room when the client was shown it.
+struct ShownRoom {
+    room: Id,
+    /// The last voice change that list covers.
+    change: u64,
+    /// The connections in it.
+    conns: HashSet<Id>,
+}
+
+impl ShownRoom {
+    /// Whether the list already tells what `msg`, a change up to
+    /// [`Self::change`], announces, or something later. A `TrackRemoved` is
+    /// never outdated: track ids are not reused.
+    fn covers(&self, msg: &server_envelope::Msg) -> bool {
+        voice_conn(msg).is_some_and(|conn| {
+            self.conns.contains(&conn) || snapshot::event_channel(msg) == Some(self.room)
+        })
+    }
+}
+
+/// The connection whose seat or new track `msg` announces.
+fn voice_conn(msg: &server_envelope::Msg) -> Option<Id> {
+    let conn = match msg {
+        server_envelope::Msg::VoiceStateUpdated(state) => &state.conn_id,
+        server_envelope::Msg::TrackAdded(track) => &track.conn_id,
+        _ => return None,
+    };
+    id_from_bytes(conn).ok()
 }
 
 impl View {
-    fn from_welcome(welcome: &v1::ServerEnvelope, voice_change: u64) -> Self {
+    fn from_welcome(welcome: &v1::ServerEnvelope, voice: Filled) -> Self {
         let mut view = Self {
             pager: None,
             guild: BTreeMap::new(),
             direct: HashSet::new(),
             refresh_at: None,
-            voice_change,
+            voice_change: voice.change,
+            shown: Vec::new(),
+            missed: HashSet::new(),
+            seen: None,
         };
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
@@ -985,15 +1031,61 @@ impl View {
                     .filter_map(|channel| id_from_bytes(&channel.id).ok()),
             );
         }
+        view.miss_rooms(voice.hidden);
         view
     }
 
+    /// Takes the pager back after a command.
+    fn set_pager(&mut self, mut pager: Option<paging::Pager>) {
+        if let Some(pager) = &mut pager {
+            self.miss_rooms(std::mem::take(&mut pager.hidden));
+        }
+        self.pager = pager;
+    }
+
+    /// Notes voice rooms whose people were left out for lack of access. The
+    /// next diff takes the room from the client, or shows them after all.
+    fn miss_rooms(&mut self, rooms: HashSet<Id>) {
+        let before = self.missed.len();
+        let guild = &self.guild;
+        self.missed
+            .extend(rooms.into_iter().filter(|room| guild.contains_key(room)));
+        if self.missed.len() > before {
+            self.refresh_at
+                .get_or_insert_with(|| Instant::now() + REFRESH_DEBOUNCE);
+        }
+    }
+
     /// Whether the `Welcome` already showed what `event` announces.
-    fn covers(&self, event: &ServerEvent) -> bool {
-        event
-            .voice
-            .as_ref()
-            .is_some_and(|news| news.change <= self.voice_change)
+    fn covers(&mut self, event: &ServerEvent) -> bool {
+        let Some(news) = &event.voice else {
+            return false;
+        };
+        // Changes come in order, so older lists have done their work.
+        self.shown.retain(|shown| shown.change >= news.change);
+        news.change <= self.voice_change
+    }
+
+    /// Whether `msg`, part of voice change `change`, is in the list of a room
+    /// shown since. The connection's own seat never is.
+    fn shown_with_room(&self, own: Id, change: Option<u64>, msg: &server_envelope::Msg) -> bool {
+        change.is_some_and(|change| {
+            voice_conn(msg) != Some(own)
+                && self
+                    .shown
+                    .iter()
+                    .any(|shown| change <= shown.change && shown.covers(msg))
+        })
+    }
+
+    /// Notes that `msg` was kept from the client for lack of access.
+    fn miss(&mut self, msg: &server_envelope::Msg) {
+        if voice_conn(msg).is_some()
+            && let Some(room) = snapshot::event_channel(msg)
+            && self.guild.contains_key(&room)
+        {
+            self.missed.insert(room);
+        }
     }
 }
 
@@ -1042,14 +1134,21 @@ async fn due(at: Option<Instant>) {
     }
 }
 
-async fn send(
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
-    frame: v1::ServerEnvelope,
-) -> Result<(), Error> {
-    outbound
-        .send(frame)
-        .await
-        .map_err(|_| Error::Control(ControlError::Closed))
+async fn send(outbound: &Queue, frame: v1::ServerEnvelope) -> Result<(), Error> {
+    let sent = outbound.frames.send(frame);
+    let sent = match outbound.patience {
+        Some(patience) => timeout(patience, sent).await.map_err(|_| Error::Timeout)?,
+        None => sent.await,
+    };
+    sent.map_err(|_| Error::Control(ControlError::Closed))
+}
+
+/// Frames for one client, in order. A full queue makes the sender wait.
+struct Queue {
+    frames: mpsc::Sender<v1::ServerEnvelope>,
+    /// How long one frame may wait for room. `None` for a connection, whose
+    /// writer closes it when the client stops reading.
+    patience: Option<Duration>,
 }
 
 fn event_frame(msg: server_envelope::Msg) -> v1::ServerEnvelope {
@@ -1063,17 +1162,17 @@ async fn read_inbound(
     server: &Arc<Server>,
     context: &AuthedContext,
     mut receiver: ss_net::control::ControlReceiver<v1::ClientEnvelope>,
-    outbound: mpsc::Sender<v1::ServerEnvelope>,
+    outbound: Queue,
     subscription: &mut broadcast::Receiver<ServerEvent>,
     mut last_request: u32,
-    mut view: View,
+    mut view: Box<View>,
 ) -> Result<(), Error> {
     let mut inflight: Option<Inflight> = None;
     loop {
         tokio::select! {
             (answer, pager) = answered(&mut inflight) => {
                 inflight = None;
-                view.pager = pager;
+                view.set_pager(pager);
                 finish(server, context, &mut view, &outbound, subscription, answer, None).await?;
             }
             inbound = receiver.recv(), if inflight.is_none() => {
@@ -1128,7 +1227,7 @@ async fn read_inbound(
                     }) => {
                         let (answer, pager) = answered(&mut inflight).await;
                         inflight = None;
-                        view.pager = pager;
+                        view.set_pager(pager);
                         finish(
                             server, context, &mut view, &outbound, subscription, answer, Some(event),
                         )
@@ -1164,7 +1263,7 @@ async fn finish(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     subscription: &mut broadcast::Receiver<ServerEvent>,
     answer: Answer,
     caused: Option<ServerEvent>,
@@ -1262,32 +1361,35 @@ async fn on_event(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     event: &ServerEvent,
 ) -> Result<(), Error> {
     if event.origin == Some(context.conn_id) || view.covers(event) {
         return Ok(());
     }
+    let change = event.voice.as_ref().map(|news| news.change);
     if let Some(news) = &event.voice
         && let Some((conn, present)) = &news.direct
         && *conn == context.conn_id
     {
         for msg in present.iter() {
-            on_message(server, context, view, outbound, msg).await?;
+            on_message(server, context, view, outbound, msg, change).await?;
         }
     }
     let followed = followed(event, context.user_id);
     let msg = followed.as_ref().unwrap_or(&event.msg);
-    on_message(server, context, view, outbound, msg).await
+    on_message(server, context, view, outbound, msg, change).await
 }
 
-/// Delivers one message this session may be due.
+/// Delivers one message this session may be due. `change` numbers the voice
+/// change it is part of.
 async fn on_message(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
+    change: Option<u64>,
 ) -> Result<(), Error> {
     if direct_channel(msg).is_some() {
         return apply_direct(server, context, view, outbound, msg).await;
@@ -1302,7 +1404,13 @@ async fn on_message(
     if let Some(channel) = snapshot::event_channel(msg) {
         announce_channel(server, context, view, outbound, msg, channel).await?;
     }
-    deliver(server, context, outbound, msg).await
+    if view.shown_with_room(context.conn_id, change, msg) {
+        return Ok(());
+    }
+    if let Some(frame) = admitted(server, context, view, msg) {
+        send(outbound, frame).await?;
+    }
+    Ok(())
 }
 
 /// A new message as a follower of its topic gets it. `None` for everyone
@@ -1328,7 +1436,7 @@ async fn announce_channel(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
     channel: Id,
 ) -> Result<(), Error> {
@@ -1336,8 +1444,8 @@ async fn announce_channel(
         sync_channels(server, context, view, outbound).await?;
     }
     announce_direct(server, context, view, outbound, channel).await?;
-    if !view.guild.contains_key(&channel)
-        && !view.direct.contains(&channel)
+    let known = view.guild.contains_key(&channel) || view.direct.contains(&channel);
+    if (!known || view.missed.contains(&channel))
         && snapshot::delivers(&server.perms, context.user_id, msg)
     {
         show_channels(server, context, view, outbound).await?;
@@ -1351,7 +1459,7 @@ async fn announce_direct(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     channel: Id,
 ) -> Result<(), Error> {
     if view.direct.contains(&channel)
@@ -1388,7 +1496,7 @@ async fn apply_direct(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
     msg: &server_envelope::Msg,
 ) -> Result<(), Error> {
     let Some(channel) = direct_channel(msg) else {
@@ -1482,12 +1590,17 @@ async fn sync_channels(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
 ) -> Result<(), Error> {
     view.refresh_at = None;
     let current = show_channels(server, context, view, outbound).await?;
     for (id, old) in std::mem::replace(&mut view.guild, current) {
         if !view.guild.contains_key(&id) {
+            view.missed.remove(&id);
+            match &mut view.seen {
+                Some(seen) => seen.forget(id),
+                None => server.registry.forget_voice(context.conn_id, id),
+            }
             send(
                 outbound,
                 event_frame(server_envelope::Msg::ChannelDeleted(v1::ChannelDeleted {
@@ -1500,15 +1613,15 @@ async fn sync_channels(
     Ok(())
 }
 
-/// Sends the guild channels that are new or changed, and returns all the
-/// member sees now. Channels that are gone stay until [`sync_channels`]:
-/// with no diff pending, the events that empty a deleted room are still to
-/// come.
+/// Sends the guild channels that are new or changed, a new voice room with
+/// everyone in it, and returns all the member sees now. Channels that are
+/// gone stay until [`sync_channels`]: with no diff pending, the events that
+/// empty a deleted room are still to come.
 async fn show_channels(
     server: &Server,
     context: &AuthedContext,
     view: &mut View,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    outbound: &Queue,
 ) -> Result<BTreeMap<Id, v1::Channel>, Error> {
     server
         .channel_views
@@ -1520,21 +1633,69 @@ async fn show_channels(
             Error::Protocol
         })?;
     for (id, channel) in &current {
-        let msg = match view.guild.get(id) {
-            None => server_envelope::Msg::ChannelCreated(v1::ChannelCreated {
+        let old = view.guild.get(id);
+        let new = old.is_none();
+        let msg = match old {
+            None => Some(server_envelope::Msg::ChannelCreated(v1::ChannelCreated {
                 channel: Some(channel.clone()),
-            }),
+            })),
             Some(old) if old != channel => {
-                server_envelope::Msg::ChannelUpdated(v1::ChannelUpdated {
+                Some(server_envelope::Msg::ChannelUpdated(v1::ChannelUpdated {
                     channel: Some(channel.clone()),
-                })
+                }))
             }
-            _ => continue,
+            Some(_) => None,
         };
-        send(outbound, event_frame(msg)).await?;
-        view.guild.insert(*id, channel.clone());
+        if let Some(msg) = msg {
+            send(outbound, event_frame(msg)).await?;
+            view.guild.insert(*id, channel.clone());
+        }
+        let voice = channel.kind == i32::from(v1::ChannelKind::Voice);
+        if voice && (new || view.missed.contains(id)) {
+            show_people(server, context, view, outbound, *id).await?;
+        }
     }
     Ok(current)
+}
+
+/// Sends who is in voice room `room`, which the client has just been sent,
+/// and what they publish. Older events about them are still to come from the
+/// bus; [`View::shown_with_room`] leaves those out.
+///
+/// The client's own seat is not included. It can be the work of a command
+/// whose reply is still due, and its events follow that reply.
+async fn show_people(
+    server: &Server,
+    context: &AuthedContext,
+    view: &mut View,
+    outbound: &Queue,
+    room: Id,
+) -> Result<(), Error> {
+    #[cfg(test)]
+    server.room_gate.pass().await;
+    view.missed.remove(&room);
+    let (present, change) = server.voice.present(room);
+    let mut conns = HashSet::new();
+    for msg in &present {
+        let Some(conn) = voice_conn(msg).filter(|conn| *conn != context.conn_id) else {
+            continue;
+        };
+        // Access can go while a slow client reads this.
+        let Some(frame) = admitted(server, context, view, msg) else {
+            break;
+        };
+        send(outbound, frame).await?;
+        if matches!(msg, server_envelope::Msg::VoiceStateUpdated(_)) {
+            conns.insert(conn);
+        }
+    }
+    view.shown.retain(|shown| shown.room != room);
+    view.shown.push(ShownRoom {
+        room,
+        change,
+        conns,
+    });
+    Ok(())
 }
 
 /// Whether an event frame on the actor's own reply may be sent. The ack and
@@ -1559,24 +1720,26 @@ fn reply_visible(server: &Server, context: &AuthedContext, frame: &v1::ServerEnv
         && server.registry.admit_voice(context.conn_id, frame)
 }
 
-/// Sends a bus event to this session when it passes the visibility filter
-/// and the voice-state gate. Waits for room in the session's queue: a client
-/// that reads too slowly falls behind on the bus and is closed, never sent
-/// a stream with a frame missing.
-async fn deliver(
+/// The frame for a bus event that passes the visibility filter and the
+/// voice-state gate, and so must be sent to this session. The caller waits
+/// for room in the session's queue: a client that reads too slowly falls
+/// behind on the bus and is closed, never sent a stream with a frame missing.
+fn admitted(
     server: &Server,
     context: &AuthedContext,
-    outbound: &mpsc::Sender<v1::ServerEnvelope>,
+    view: &mut View,
     msg: &server_envelope::Msg,
-) -> Result<(), Error> {
+) -> Option<v1::ServerEnvelope> {
     if !snapshot::delivers(&server.perms, context.user_id, msg) {
-        return Ok(());
+        view.miss(msg);
+        return None;
     }
     let frame = event_frame(for_viewer(server, context, msg));
-    if !server.registry.admit_voice(context.conn_id, &frame) {
-        return Ok(());
-    }
-    send(outbound, frame).await
+    let admitted = match &mut view.seen {
+        Some(seen) => seen.admit(context.conn_id, &frame),
+        None => server.registry.admit_voice(context.conn_id, &frame),
+    };
+    admitted.then_some(frame)
 }
 
 /// Keep administrative metadata out of public member and bot events.

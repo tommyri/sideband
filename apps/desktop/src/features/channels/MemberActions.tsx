@@ -1,11 +1,10 @@
 import { AtSign, MessageSquare, Monitor } from 'lucide-react'
 import { useContext, useState, type ReactNode } from 'react'
 import { ActionMenu } from '../../components/ActionMenu'
-import { errorText } from '../../lib/errors'
 import type { MemberView } from '../../lib/generated/MemberView'
 import { openDm } from '../dm/api'
 import { openViewer, useStreams } from '../stream/store'
-import { useVoiceStore } from '../voice/store'
+import { showVoiceError, useVoiceStore, voiceReason } from '../voice/store'
 import { MemberAccess } from './memberAccess'
 
 export function MemberActions({
@@ -43,13 +42,13 @@ export function MemberActions({
   const [busy, setBusy] = useState(false)
   const profile = () => onMenu(member.id)
   const name = member.displayName || member.username
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, failed: string) {
     if (busy) return
     setBusy(true)
     try {
       await action()
     } catch (error) {
-      useVoiceStore.setState({ error: errorText(error) })
+      showVoiceError(`${failed}. ${voiceReason(error, server)}`)
     } finally {
       setBusy(false)
     }
@@ -89,7 +88,11 @@ export function MemberActions({
           label: 'Message ' + name,
           icon: <MessageSquare size={18} aria-hidden="true" />,
           disabled: busy || (access !== 'all' && !existing),
-          onSelect: () => void run(() => openDm(server, member.id)),
+          onSelect: () =>
+            void run(
+              () => openDm(server, member.id),
+              `Couldn’t open a direct message with ${name}`,
+            ),
         },
         {
           label: 'Watch screen',
@@ -97,7 +100,8 @@ export function MemberActions({
           disabled: busy || access === 'offline',
           hidden: track === undefined,
           onSelect: () => {
-            if (track !== undefined) void run(() => openViewer(server, track))
+            if (track !== undefined)
+              void run(() => openViewer(server, track), `Couldn’t watch ${name}’s screen`)
           },
         },
         { label: 'View profile', icon: <AtSign size={18} aria-hidden="true" />, onSelect: profile },

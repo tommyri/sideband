@@ -140,16 +140,24 @@ textarea:focus-visible {
   --action-height: 36px;
   --action-padding: 12px;
   --row-inset: 16px;
+  position: relative;
   display: grid;
   /* A long call title must truncate within the window instead of widening both rows. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  /* What the window asks, the page, and the voice bar. Each has its own row, also when empty. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   color: var(--text);
   background: var(--bg);
 }
 
+.top-bars {
+  grid-row: 1;
+  min-width: 0;
+}
+
 .app-workspace {
+  grid-row: 2;
   position: relative;
   display: grid;
   grid-template-columns: 72px 248px minmax(400px, 1fr) 208px auto;
@@ -1660,6 +1668,7 @@ textarea:focus-visible {
   filter: brightness(1.12);
 }
 .voice-dock-container :focus-visible,
+.voice-bar :focus-visible,
 .chat .chat-composer :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

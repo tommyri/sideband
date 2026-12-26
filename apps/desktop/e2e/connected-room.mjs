@@ -289,6 +289,13 @@ export function connectRoom(options) {
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
   window.emitAudioLevel = (level) => emit('ss://audio-level', level)
+  window.moveVoice = (channelId, { ended, error = null }) => {
+    emit('ss://voice-move', { serverId: server.id, channelId, ended, error })
+    inVoice = ended && !error
+    voiceRoom = channelId
+    muted = true
+    publish({ kind: 'call' })
+  }
   window.emitSpeaking = (userIds) => emit('ss://speaking', { serverId: server.id, userIds })
   window.openAppLink = (url) => emit('deep-link://new-url', [url])
   window.pictureActivity = () => emit('ss://picture-activity', null)
@@ -878,6 +885,11 @@ export function connectRoom(options) {
           if (roomChat) messagesChanged(args.input.channelId)
           return '03'
         case 'voice_control':
+          if (window.refuseVoiceControl) {
+            const error = window.refuseVoiceControl
+            window.refuseVoiceControl = null
+            throw error
+          }
           if (args.action === 'ptt') window.pttEvents.push(args.enabled)
           if (args.action === 'mute') muted = args.enabled
           if (args.action === 'deafen') deafened = args.enabled
@@ -910,6 +922,14 @@ export function connectRoom(options) {
         }
         case 'join_voice':
           window.rejoinRequest = args
+          if (window.holdJoin) {
+            // A switch leaves the old room before the server has answered.
+            inVoice = false
+            publish({ kind: 'call' })
+            await new Promise((resolve, reject) => {
+              window.answerJoin = (error) => (error ? reject(error) : resolve())
+            })
+          }
           voiceRoom = args.channelId
           inVoice = true
           ready = true
@@ -921,6 +941,11 @@ export function connectRoom(options) {
           inVoice = false
           window.compactCall.leaves++
           publish({ kind: 'call' })
+          if (window.refuseLeave) {
+            const error = window.refuseLeave
+            window.refuseLeave = null
+            throw error
+          }
           return
         default:
           return null

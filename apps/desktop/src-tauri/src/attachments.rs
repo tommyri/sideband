@@ -8,7 +8,7 @@ use crate::{
 use base64::Engine;
 pub use downloads::Downloads;
 use serde::{Deserialize, Serialize};
-use ss_client_core::attachments::MAX_FILE_BYTES;
+use ss_client_core::{attachments::MAX_FILE_BYTES, v1};
 use ss_core::Id;
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
@@ -20,6 +20,8 @@ pub struct FileRequest {
     transfer: String,
     server: String,
     channel: Option<String>,
+    /// Whose upload it is.
+    account: Option<String>,
     attachment: Option<String>,
     filename: String,
     data: Option<String>,
@@ -54,6 +56,16 @@ fn error(e: impl std::fmt::Display) -> ApiError {
 }
 fn id(value: Option<&str>) -> Result<Id, ApiError> {
     value.unwrap_or_default().parse().map_err(error)
+}
+
+fn disconnected() -> ApiError {
+    ApiError::new("disconnected", "Server is disconnected")
+}
+
+/// Whether the account `own` that is signed in is the one that attached the file.
+fn uploads_as(own: Option<&v1::User>, account: Option<&str>) -> bool {
+    let own = own.and_then(|user| Id::try_from(user.id.as_ref()).ok());
+    own.is_some() && own == account.and_then(|account| account.parse().ok())
 }
 
 fn transfer_error(err: ss_client_core::Error) -> ApiError {
@@ -189,12 +201,17 @@ async fn transfer(
 ) -> Result<Transferred, ApiError> {
     let session = {
         let server = parse_server_id(&request.server)?;
-        state
-            .client(&server)
-            .ok_or_else(|| error("Server is disconnected"))?
-            .attachment_session()
-            .await
-            .map_err(api_error)?
+        let client = state.client(&server).ok_or_else(disconnected)?;
+        // The webview can learn late that another account has signed in.
+        if request.data.is_some()
+            && !uploads_as(
+                client.state().read().own_user.as_ref(),
+                request.account.as_deref(),
+            )
+        {
+            return Err(disconnected());
+        }
+        client.attachment_session().await.map_err(api_error)?
     };
     if let Some(preview) = &request.preview {
         let bytes = match preview {
@@ -343,6 +360,20 @@ mod tests {
         assert!(matches!(result, Err(e) if e.code == "attachment_cancelled"));
         assert!(state.transfers.lock().await.is_empty());
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_upload_belongs_to_the_account_that_attached_the_file() {
+        let user = |id: Id| v1::User {
+            id: id.as_bytes().to_vec().into(),
+            ..Default::default()
+        };
+        let (mine, other) = (Id::generate(), Id::generate());
+        let account = mine.to_string();
+        assert!(uploads_as(Some(&user(mine)), Some(&account)));
+        assert!(!uploads_as(Some(&user(other)), Some(&account)));
+        assert!(!uploads_as(None, Some(&account)));
+        assert!(!uploads_as(Some(&user(mine)), None));
     }
 
     #[test]

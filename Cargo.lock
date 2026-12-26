@@ -7449,6 +7449,7 @@ dependencies = [
  "gtk",
  "image",
  "infer",
+ "libc",
  "mach2 0.6.0",
  "moq-net",
  "moq-video",

@@ -11,8 +11,11 @@
 .app-shell:has(> .voice-dock-container) {
   --dock-height: 76px;
 }
-.app-shell:has(> .voice-dock-container[data-in-voice]) {
-  --voice-bar-height: 64px;
+/* The account dock reaches into the voice bar's row, at most to its top. */
+.app-shell:has(> .voice-bar > .voice-message) {
+  --dock-height: 28px;
+}
+.app-shell:has(> .voice-bar:is([data-in-voice], [data-failed])) {
   --dock-height: 12px;
 }
 .app-shell:has(> .voice-dock-container) .server-home {
@@ -216,44 +219,171 @@
   color: var(--secondary);
   font-size: 13px;
 }
-.voice-feedback,
-.call-route {
-  position: absolute;
-  z-index: 12;
-  left: 8px;
-  bottom: max(var(--dock-height), var(--voice-bar-height, 0px));
+
+/* Below the page, and as tall as what it holds, so it never covers anything. */
+.voice-bar {
+  position: relative;
+  grid-row: 3;
+  min-width: 0;
+  margin-left: calc(var(--rail-width, 66px) + var(--channels-width, 256px));
+  background: var(--panel);
+}
+.voice-joining,
+.voice-failed,
+.voice-message {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0;
-  max-width: min(500px, 100vw - 16px);
-  padding: 12px;
-  color: var(--alert);
-  background: var(--panel);
+  box-shadow: inset 0 1px var(--border);
+  & > svg {
+    flex: none;
+  }
+}
+.voice-joining,
+.voice-failed {
+  min-height: 64px;
+  padding: 0 20px 0 24px;
+}
+.voice-joining {
+  gap: 6px;
+  & > svg {
+    color: var(--mint);
+  }
+  & > .button {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    min-height: 0;
+    padding: 0;
+    color: var(--text);
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+  }
+  & > .button.secondary:disabled {
+    background: transparent;
+  }
+  & > .button.call-leave {
+    color: var(--alert);
+    background: var(--rose-tint);
+  }
+}
+.voice-room {
+  flex: 1;
+  min-width: 0;
+  margin: 0 10px 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--mint);
+  & strong,
+  & span {
+    display: block;
+  }
+  & strong {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+}
+.voice-joining .voice-room span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.voice-joining:has([data-voice-end='cancel']) {
+  padding-right: 16px;
+}
+.voice-joining > .button[data-voice-end='cancel'],
+.voice-failed > .button {
+  flex: none;
+  width: 92px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel-raised);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow-wrap: anywhere;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
 }
-.call-route {
-  pointer-events: none;
+.voice-failed {
+  padding-block: 10px;
+  & > svg {
+    color: var(--alert);
+  }
+  & > .voice-room {
+    margin: 0 16px 0 10px;
+    color: var(--alert);
+    overflow-wrap: anywhere;
+  }
+  & > .button {
+    width: 100px;
+    margin-right: 8px;
+  }
 }
-.voice-feedback p {
-  margin: 0;
+.voice-message {
+  min-height: 48px;
+  padding: 4px 20px 4px 24px;
+  & > .voice-text {
+    flex: 1;
+    min-width: 0;
+    margin: 10px 12px 10px 10px;
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  & p {
+    margin: 0;
+  }
+  & > svg {
+    align-self: start;
+    margin-top: 8px;
+  }
+  &[data-error] {
+    color: var(--alert);
+  }
 }
-.voice-feedback button {
-  border: 0;
-  font-size: 20px;
+/* Whole lines. A longer text scrolls, so the message box and the buttons stay in the window. */
+.voice-text {
+  max-height: 100px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 4px;
+}
+@media (max-height: 700px) {
+  .voice-text {
+    max-height: 60px;
+  }
+}
+.voice-dismiss {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--text);
   background: transparent;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
+  &:hover {
+    background: var(--panel-hover);
+  }
 }
 
 /* The same call bar stays mounted across channels, panels and the compact drawer. */
 .app-shell:has(.live-workspace:is([data-collapsed], [data-compact]:not([data-channels-open])))
-  .voice-dock-container:not([data-in-voice]) {
+  .voice-dock-container {
   display: none;
 }
-.app-shell:has([data-in-voice]) .voice-dock-container:not([data-in-voice]) {
-  bottom: 8px;
+.app-shell:has([data-in-voice]):not(:has(.server-directory)) .voice-dock-container {
   & .voice-dock {
     grid-template-columns: minmax(0, 1fr) 39px;
   }
@@ -261,15 +391,10 @@
     grid-column: 2;
   }
 }
-.voice-dock-container[data-in-voice] {
-  position: relative;
-  grid-row: 2;
-  inset: auto;
-  width: auto;
-  margin-left: calc(var(--rail-width, 66px) + var(--channels-width, 256px));
+.voice-bar {
   & .voice-dock {
     display: flex;
-    height: var(--voice-bar-height);
+    height: 64px;
     gap: 6px;
     padding: 0 20px;
     background: var(--panel);
@@ -337,15 +462,15 @@
   & .share-details:not([data-live]) {
     position: fixed;
     right: 18px;
-    bottom: calc(var(--voice-bar-height) + 12px);
+    bottom: calc(var(--voice-area-height, 64px) + 12px);
   }
   & .voice-key-prompt {
-    inset: auto 16px 80px auto;
+    inset: auto 16px calc(var(--voice-area-height, 64px) + 16px) auto;
     width: min(384px, 50vw - 22px);
   }
   & .voice-dock > .key-setup {
     position: absolute;
-    inset: auto 16px 80px auto;
+    inset: auto 16px calc(100% + 16px) auto;
     margin: 0;
     width: auto;
     height: 36px;
@@ -377,24 +502,40 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.app-shell:has(.live-workspace[data-collapsed]) .voice-dock-container[data-in-voice] {
+.app-shell:has(.live-workspace[data-collapsed]) .voice-bar {
   margin-left: var(--rail-width);
 }
+/* The server list and Channels reach the bottom of the window beside a tall message too. */
+.app-shell:has(.live-workspace:not([data-compact], [data-collapsed])) .voice-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: calc(var(--rail-width, 66px) + var(--channels-width, 256px));
+  background: linear-gradient(
+    to right,
+    var(--rail) calc(var(--rail-width, 66px) - 1px),
+    var(--border) 0 var(--rail-width, 66px),
+    var(--panel) 0
+  );
+  border-right: 1px solid var(--border);
+}
 @media (max-width: 900px) {
-  .voice-dock-container[data-in-voice] {
+  .voice-bar {
     margin-left: 0;
   }
-  .voice-dock-container[data-in-voice] .voice-dock {
-    padding-inline: 12px;
+  .voice-bar .voice-dock {
+    padding-inline: 12px 20px;
   }
-  .app-shell:has(.live-workspace[data-channels-open]) .voice-dock-container:not([data-in-voice]) {
-    bottom: 72px;
+  .voice-joining,
+  .voice-failed,
+  .voice-message {
+    padding-left: 16px;
   }
-  .app-shell:has(.live-workspace[data-channels-open]):not(:has([data-in-voice]))
-    .voice-dock-container {
-    bottom: 8px;
-  }
-  .app-shell:has(.live-workspace[data-channels-open]) {
+  /* Above the voice bar, which takes the full width here. */
+  .app-shell:has(> .voice-bar):has(> .voice-dock-container) {
     --dock-height: 76px;
+  }
+  .voice-dock-container {
+    grid-row: 1 / 3;
   }
 }

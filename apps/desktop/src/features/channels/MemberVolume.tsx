@@ -59,19 +59,22 @@ export function MemberVolume({ call, member, busy, connected }: Props) {
           aria-pressed={member.localMuted}
           onClick={() =>
             call &&
-            void runVoice(async () => {
-              await level.save()
-              await memberAction({
-                serverId: call.serverId,
-                playbackSession: call.playbackSession,
-                userId: member.id,
-                action: 'localMute',
-                enabled: !member.localMuted,
-                channelId: null,
-                volume: null,
-                reason: null,
-              })
-            })
+            void runVoice(
+              async () => {
+                await level.save()
+                await memberAction({
+                  serverId: call.serverId,
+                  playbackSession: call.playbackSession,
+                  userId: member.id,
+                  action: 'localMute',
+                  enabled: !member.localMuted,
+                  channelId: null,
+                  volume: null,
+                  reason: null,
+                })
+              },
+              `Couldn’t ${member.localMuted ? 'unmute' : 'mute'} ${name} for you`,
+            )
           }
         >
           {member.localMuted ? 'Unmute for me' : 'Mute for me'}

@@ -217,6 +217,9 @@ fn voice_device(state: VoiceDeviceState) -> VoiceDevicePayload {
         VoiceDeviceState::LowQualityInput { sample_rate } => {
             VoiceDevicePayload::LowQualityInput { sample_rate }
         }
+        VoiceDeviceState::InputHeard { low_quality } => {
+            VoiceDevicePayload::InputHeard { low_quality }
+        }
         VoiceDeviceState::AppleVoiceProcessing { microphone_mode } => {
             VoiceDevicePayload::AppleVoiceProcessing {
                 microphone_mode: match microphone_mode {

@@ -297,6 +297,10 @@ pub enum VoiceDevicePayload {
     LowQualityInput {
         sample_rate: u32,
     },
+    /// The microphone that is open delivers sound, so it is no longer silent.
+    InputHeard {
+        low_quality: bool,
+    },
     AppleVoiceProcessing {
         microphone_mode: MicrophoneModePayload,
     },

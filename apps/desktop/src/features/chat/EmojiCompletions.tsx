@@ -7,7 +7,9 @@ import { spokenTone } from '../emoji/skin-tone'
  * The `:` suggestions (#78): a heading, then each emoji with its `:name:`
  * and, for a custom emoji, the server's name. A row shown with the default
  * skin tone says the tone after the name, as the picker's cells do. `id` is the listbox's id; the
- * rows are `${id}-${index}`, which the message box points at.
+ * rows are `${id}-${index}`, which the message box points at. `active` is the
+ * row that Enter picks, or null when Enter sends the text; a key cap names the
+ * key that picks its row (#309).
  */
 export function EmojiCompletions({
   id,
@@ -20,7 +22,7 @@ export function EmojiCompletions({
   id: string
   typed: string
   options: Completion<CustomEmoji>[]
-  active: number
+  active: number | null
   server: string | null
   onSelect: (index: number) => void
 }) {
@@ -30,6 +32,9 @@ export function EmojiCompletions({
       {/* Shown in capitals; the list's own name keeps the typed case. */}
       <span className="chat-completions-heading" aria-hidden="true">
         {label}
+      </span>
+      <span className="chat-completions-hint" aria-hidden="true">
+        ↑ ↓ to choose
       </span>
       <div role="listbox" id={id} aria-label={label}>
         {options.map((option, index) => (
@@ -60,10 +65,31 @@ export function EmojiCompletions({
             )}
             <span className="completion-name">:{option.name}:</span>
             {option.custom && server && <span className="completion-server">{server}</span>}
+            {index === (active ?? 0) && (
+              <span className="completion-key" aria-hidden="true">
+                {active === null ? 'Tab' : 'Enter'}
+              </span>
+            )}
           </button>
         ))}
       </div>
     </div>
+  )
+}
+
+/**
+ * Says which key picks an emoji while no row is selected, as a screen reader
+ * has no active row to read then. It stays in the page, empty, because a
+ * reader may miss a live region that arrives with its text.
+ */
+export function EmojiCompletionsNotice({ options }: { options: Completion<CustomEmoji>[] }) {
+  const [first] = options
+  return (
+    <span className="sr-only" aria-live="polite" aria-atomic="true">
+      {first &&
+        `${options.length} emoji suggestion${options.length === 1 ? '' : 's'}. ` +
+          `Press Tab for :${first.name}:, or use the arrow keys to choose.`}
+    </span>
   )
 }
 

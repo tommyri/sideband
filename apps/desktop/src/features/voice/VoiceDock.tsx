@@ -12,8 +12,9 @@ import { openSettings } from '../settings/navigation'
 import { environment } from '../settings/audio/store'
 import { isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../store/app-store'
-import { joinVoice, voiceControl } from './api'
-import { runVoice, useVoiceStore } from './store'
+import { voiceControl } from './api'
+import { failureSentence, joinRoom, runVoice, useVoiceStore, waitingJoin } from './store'
+import { FailedBar, JoiningBar, VoiceBar, VoiceMessage } from './VoiceBar'
 import { useMicrophoneGuidance } from './microphone'
 import { voiceShortcut } from './shortcuts'
 import { serverName } from '../../lib/serverName'
@@ -77,11 +78,13 @@ export function VoiceDock() {
   }, [])
   const active = useVoiceStore((s) => s.active)
   const recovery = useVoiceStore((s) => s.recovery)
-  const joining = useVoiceStore((s) => s.joining)
+  const waiting = useVoiceStore(waitingJoin)
+  const failed = useVoiceStore((s) => s.failed)
+  const announcement = useVoiceStore((s) => s.announcement)
   const busy = useVoiceStore((s) => s.busy)
   const error = useVoiceStore((s) => s.error)
   const notice = useVoiceStore((s) => s.deviceNotice)
-  const route = useVoiceStore((s) => s.deviceRoute)
+  const route = useVoiceStore((s) => (s.deviceRoute === s.routeDismissed ? '' : s.deviceRoute))
   const stats = useVoiceStore((s) => (active ? s.stats[active.serverId] : undefined))
   const call = recovery ?? active
   const view = useVoiceStore((s) => (call ? s.views[call.serverId] : undefined))
@@ -101,14 +104,17 @@ export function VoiceDock() {
       if (!action || event.repeat || document.querySelector('dialog[open]')) return
       if (event.target instanceof Element && event.target.closest(textInput)) return
       const state = useVoiceStore.getState()
-      if (state.busy) return
       if (action === 'mute' || action === 'deafen') {
-        if (state.recovery) return
+        if (state.busy || state.recovery || waitingJoin(state)) return
         event.preventDefault()
         const current = state.active ?? useJoinAudio.getState()
         if (action === 'mute' && current.deafened) return
         const key = action === 'mute' ? 'muted' : 'deafened'
-        if (state.active) void runVoice(() => voiceControl(action, !current[key]))
+        if (state.active)
+          void runVoice(
+            () => voiceControl(action, !current[key]),
+            `Couldn’t ${current[key] ? 'un' : ''}${action}`,
+          )
         else useJoinAudio.setState({ [key]: !current[key] })
       }
       if (action === 'previous' || action === 'next') {
@@ -171,33 +177,30 @@ export function VoiceDock() {
   ]
     .filter(Boolean)
     .join(' · ')
+  const inVoice = waiting ? waiting.shown : !!call
+  // A server can refuse a switch before voice leaves the old room.
+  const problem = error || (failed && active ? failureSentence(failed) : '')
+  const calm = notice || (active ? route : '')
   return (
     <>
-      {(error || notice) && (
-        <div className="voice-feedback">
-          <p role={error ? 'alert' : 'status'}>{error || notice}</p>
-          <button
-            aria-label="Dismiss voice notice"
-            onClick={() => useVoiceStore.setState({ error: '', deviceNotice: '' })}
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {!error && !notice && route && active && (
-        <p className="call-route" role="status">
-          {route}
-        </p>
-      )}
       <div className="voice-dock-container">
         <section className="voice-dock" aria-label="Account controls">
           <QuickProfile />
-          {!call && <MicrophoneButtons />}
+          {!inVoice && <MicrophoneButtons />}
           <SettingsButton />
         </section>
       </div>
-      {call && (
-        <div className="voice-dock-container" data-in-voice>
+      <VoiceBar inVoice={inVoice} failed={!!failed && !inVoice}>
+        <p className="sr-only" role="status" data-testid="voice-announcement">
+          {announcement}
+        </p>
+        <p className="sr-only" role="status" data-testid="voice-notice">
+          {calm}
+        </p>
+        {(problem || calm) && <VoiceMessage text={problem || calm} error={!!problem} />}
+        {waiting ? (
+          waiting.shown && <JoiningBar joining={waiting} />
+        ) : call ? (
           <section className="voice-dock" aria-label="Voice controls">
             {recovery && !reconnecting && (
               <div className="recovery-dock">
@@ -209,24 +212,16 @@ export function VoiceDock() {
                       ? 'Reconnecting · Mic off'
                       : recovery.phase === 'waiting'
                         ? 'Rejoining voice… · Mic off'
-                        : joining?.serverId === recovery.serverId &&
-                            joining.channelId === recovery.channelId
-                          ? 'Joining voice… · Mic off'
-                          : !channel?.canJoin
-                            ? 'Room unavailable · Mic off'
-                            : 'Voice disconnected · Mic off'}
+                        : !channel?.canJoin
+                          ? 'Room unavailable · Mic off'
+                          : 'Voice disconnected · Mic off'}
                   </span>
                 </div>
                 {recovery.phase === 'rejoin' && channel?.canJoin && (
                   <button
                     className="button primary"
                     disabled={busy || server?.status.kind !== 'connected'}
-                    onClick={() =>
-                      void runVoice(
-                        () => joinVoice(recovery.serverId, recovery.channelId, recovery),
-                        recovery,
-                      )
-                    }
+                    onClick={() => void joinRoom(recovery, { audio: recovery, keepPage: true })}
                   >
                     Rejoin voice
                   </button>
@@ -350,8 +345,10 @@ export function VoiceDock() {
               </>
             )}
           </section>
-        </div>
-      )}
+        ) : (
+          failed && <FailedBar failed={failed} />
+        )}
+      </VoiceBar>
     </>
   )
 }

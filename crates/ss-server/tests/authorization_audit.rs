@@ -1268,7 +1268,15 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         "reply_visible",
         &["snapshot::delivers(", "admit_voice("],
     ),
-    ("connection.rs", "deliver", &["snapshot::delivers("]),
+    // Bus events, and the people sent along with a voice room, pass the
+    // filter and the gate: the registry's, or that of a bot's stream.
+    (
+        "connection.rs",
+        "admitted",
+        &["snapshot::delivers(", "admit_voice(", "seen.admit("],
+    ),
+    ("connection.rs", "on_message", &["= admitted("]),
+    ("connection.rs", "show_people", &["= admitted("]),
     // The peer cannot select a different connection for its loss counters.
     (
         "connection.rs",
@@ -1295,11 +1303,7 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &[".holds(", "Permissions::VIEW_CHANNEL"],
     ),
     // A bot's event stream passes the same filter and the voice-state gate.
-    (
-        "connection/bots.rs",
-        "forward",
-        &["snapshot::delivers(", "admit_voice("],
-    ),
+    ("connection/bots.rs", "forward", &["super::admitted("]),
     // A bot is capped by the scopes of the token it signed in with.
     ("connection/bots.rs", "bot_caller", &["bot_token("]),
     // A stream never opens on a revoked token: refused if this process

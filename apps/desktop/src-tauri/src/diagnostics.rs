@@ -184,7 +184,9 @@ impl Diagnostics {
                     let (capture, playback) = (route(capture), route(playback));
                     return self.log(format!("Microphone {capture}{ROUTES}{playback}").into());
                 }
-                VoiceDeviceState::MutedSpeech { .. } => return,
+                VoiceDeviceState::MutedSpeech { .. } | VoiceDeviceState::InputHeard { .. } => {
+                    return;
+                }
             },
             ClientEvent::Removed { .. } => REMOVED,
             _ => return,

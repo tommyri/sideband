@@ -7,6 +7,12 @@
 .update-return.stats-notice span {
   white-space: normal;
 }
+/* Its second line leaves room for a full message box in a small, zoomed window. */
+@media (max-height: 500px) {
+  .update-return.stats-notice {
+    padding-block: 8px;
+  }
+}
 
 .stats-privacy {
   margin-top: 20px;

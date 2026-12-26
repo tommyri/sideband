@@ -160,8 +160,10 @@ enum UserAction {
         data_dir: PathBuf,
     },
     /// Remove a human account so the person can join again with a new
-    /// profile. Their messages stay, shown as "Deleted member". Ends every
-    /// session; a running server closes its connections within 30 seconds.
+    /// profile. Their messages stay, shown as "Deleted member", except in
+    /// group conversations with no other member left, which are deleted. Ends
+    /// every session; a running server closes its connections within 30
+    /// seconds.
     Delete {
         /// Name on this server. Matching is case-insensitive.
         #[arg(long)]
@@ -556,6 +558,12 @@ async fn delete_user(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
         "{} session(s) ended, {} invite(s) revoked; messages kept",
         deleted.sessions, deleted.invites
     );
+    if deleted.groups > 0 {
+        println!(
+            "{} group conversation(s) with no other member deleted",
+            deleted.groups
+        );
+    }
     let mut conn = pool.write().await;
     if ss_server::db::users::count_members(&mut conn).await? == 0 {
         println!("no member is left: `invite create --owner` prints a new owner invite");

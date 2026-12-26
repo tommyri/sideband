@@ -8,11 +8,10 @@ reasons are in docs/plan/notes/usage-stats.md.
 import math
 from calendar import monthrange, weekday
 
-from voice_figcraft import box, clone, colors, ink, kids, label, link, new_page, node, part, save, walk
+from voice_figcraft import box, clone, colors, ink, kids, label, link, new_page, node, nodes, part, save, walk
 
 page = new_page("Drafts · Your stats screen")
 HOME = {"desktop": 601820, "compact": 623446}
-PRIVACY = {"desktop": 740504, "compact": 743853}
 AVATARS = {"Mina": 668073, "Jules": 668090, "Owen": 668112, "Alex": 667989}
 LETTERS = {"Freya": "Avatar sand", "Ravi": "Avatar lilac", "Studio": "Avatar lilac"}
 ARROW, USERS, GEAR, HASH, DOWN = 668120, 668017, 668059, 668080, 227540
@@ -538,7 +537,8 @@ def home(group, size, x, y):
 
 
 def privacy(group, size, x, y):
-    f = clone(group, node(PRIVACY[size]))
+    # By name: your-stats.py gives the frame a new ID each time.
+    f = clone(group, next(n for n in nodes.values() if n["name"] == f"Stats · On · {size}" and n["type"] == "frame"))
     f.update(name=f"Privacy · Open your stats · {size}", transform=[1, 0, 0, 1, x, y])
     pane = part(part(f, "Settings"), "Privacy settings")
     title = part(pane, "Your stats")
