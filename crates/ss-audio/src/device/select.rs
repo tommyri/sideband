@@ -126,20 +126,39 @@ pub(crate) fn capture_channels(ranges: &[SupportedStreamConfigRange], config: Gr
     }
 }
 
-/// Pick the format closest to 48 kHz and `channels`.
+/// Below this an output is a Bluetooth headset with its microphone in use.
+/// Music playback starts at 44.1 kHz.
+const MUSIC_RATE: u32 = 44_100;
+
+/// The rate to ask a playback device for, given the one it runs at now.
 ///
-/// Preference order is channel count, then a rate range that contains 48 kHz,
-/// then `f32`. The sample rate itself is 48 kHz when the range allows it, and
+/// 48 kHz, unless macOS has the output in headset mode. Opening the
+/// microphone of a Bluetooth headset drops its output to 24 kHz or less.
+/// The output still lists 48 kHz, but the driver refuses the change while
+/// the microphone runs, and cpal reports that as a missing device after
+/// three seconds.
+pub(crate) fn playback_rate(current: Option<u32>) -> u32 {
+    match current {
+        Some(rate) if cfg!(target_os = "macos") && rate < MUSIC_RATE => rate,
+        _ => GRAPH_RATE,
+    }
+}
+
+/// Pick the format closest to `rate` and `channels`.
+///
+/// Preference order is channel count, then a rate range that contains `rate`,
+/// then `f32`. The sample rate itself is `rate` when the range allows it, and
 /// the nearest endpoint otherwise.
 pub(crate) fn choose_format(
     ranges: &[SupportedStreamConfigRange],
     channels: u16,
+    rate: u32,
 ) -> Option<ChosenFormat> {
     let range = ranges
         .iter()
         .copied()
-        .min_by_key(|range| rank(*range, channels))?;
-    let sample_rate = closest_rate(range.min_sample_rate(), range.max_sample_rate());
+        .min_by_key(|range| rank(*range, channels, rate))?;
+    let sample_rate = rate.clamp(range.min_sample_rate(), range.max_sample_rate());
     let supported = range.try_with_sample_rate(sample_rate)?;
     Some(ChosenFormat {
         channels: supported.channels(),
@@ -161,15 +180,14 @@ pub(crate) fn choose_buffer_size(supported: SupportedBufferSize, sample_rate: u3
     }
 }
 
-fn rank(range: SupportedStreamConfigRange, channels: u16) -> (u8, u32, u8) {
+fn rank(range: SupportedStreamConfigRange, channels: u16, rate: u32) -> (u8, u32, u8) {
     let channel_rank = u8::from(range.channels() != channels);
-    let rate_rank =
-        if range.min_sample_rate() <= GRAPH_RATE && GRAPH_RATE <= range.max_sample_rate() {
-            0
-        } else {
-            let mid = range.min_sample_rate() / 2 + range.max_sample_rate() / 2;
-            mid.abs_diff(GRAPH_RATE)
-        };
+    let rate_rank = if range.min_sample_rate() <= rate && rate <= range.max_sample_rate() {
+        0
+    } else {
+        let mid = range.min_sample_rate() / 2 + range.max_sample_rate() / 2;
+        mid.abs_diff(rate)
+    };
     let format_rank = match range.sample_format() {
         SampleFormat::F32 => 0,
         SampleFormat::I32 => 1,
@@ -179,10 +197,6 @@ fn rank(range: SupportedStreamConfigRange, channels: u16) -> (u8, u32, u8) {
         _ => 5,
     };
     (channel_rank, rate_rank, format_rank)
-}
-
-fn closest_rate(min: u32, max: u32) -> u32 {
-    GRAPH_RATE.clamp(min, max)
 }
 
 fn frames_for(sample_rate: u32, milliseconds: u32) -> u32 {
@@ -196,7 +210,7 @@ mod tests {
 
     use super::{
         CaptureChannel, GraphConfig, capture_channels, choose_buffer_size, choose_format,
-        frames_for, input_count,
+        frames_for, input_count, playback_rate,
     };
 
     #[test]
@@ -302,7 +316,7 @@ mod tests {
                 SupportedBufferSize::Unknown,
             ),
         ];
-        let chosen = choose_format(&ranges, 2).unwrap();
+        let chosen = choose_format(&ranges, 2, 48_000).unwrap();
         assert_eq!(chosen.channels, 2);
         assert_eq!(chosen.sample_rate, 48_000);
         assert_eq!(chosen.sample_format, SampleFormat::F32);
@@ -317,8 +331,45 @@ mod tests {
             SampleFormat::I16,
             SupportedBufferSize::Unknown,
         )];
-        let chosen = choose_format(&ranges, 1).unwrap();
+        let chosen = choose_format(&ranges, 1, 48_000).unwrap();
         assert_eq!(chosen.sample_rate, 16_000);
+    }
+
+    #[test]
+    fn only_a_headset_with_its_microphone_on_keeps_its_rate() {
+        for rate in [8_000, 16_000, 24_000] {
+            let kept = if cfg!(target_os = "macos") {
+                rate
+            } else {
+                48_000
+            };
+            assert_eq!(playback_rate(Some(rate)), kept);
+        }
+        for current in [Some(44_100), Some(48_000), Some(96_000), None] {
+            assert_eq!(playback_rate(current), 48_000);
+        }
+    }
+
+    #[test]
+    fn picks_the_asked_rate_when_a_headset_lists_several() {
+        // AirPods in headset mode still list 48 kHz.
+        let ranges = [24_000, 48_000].map(|rate| {
+            range(
+                2,
+                rate,
+                rate,
+                SampleFormat::F32,
+                SupportedBufferSize::Unknown,
+            )
+        });
+        assert_eq!(
+            choose_format(&ranges, 2, 24_000).unwrap().sample_rate,
+            24_000
+        );
+        assert_eq!(
+            choose_format(&ranges, 2, 48_000).unwrap().sample_rate,
+            48_000
+        );
     }
 
     #[test]
