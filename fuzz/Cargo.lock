@@ -3849,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "ss-server"
-version = "0.1.4-alpha.8"
+version = "0.1.4-alpha.9"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -3870,6 +3870,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "image",
+ "image-webp",
  "infer",
  "metrics",
  "metrics-exporter-prometheus",
