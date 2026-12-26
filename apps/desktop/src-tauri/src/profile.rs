@@ -580,9 +580,13 @@ mod tests {
     pub(super) fn sample_photo() -> String {
         use base64::{Engine as _, engine::general_purpose::STANDARD};
         let mut jpeg = std::io::Cursor::new(Vec::new());
-        image::RgbImage::new(72, 72)
-            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
-            .unwrap();
+        // As large as the editor saves them, so that sync, pairing and backups
+        // are tested with a full-size photo.
+        image::RgbImage::from_fn(512, 512, |x, y| {
+            image::Rgb([x ^ y, x / 2, y / 2].map(|v| v.to_le_bytes()[0]))
+        })
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .unwrap();
         format!(
             "data:image/jpeg;base64,{}",
             STANDARD.encode(jpeg.into_inner())

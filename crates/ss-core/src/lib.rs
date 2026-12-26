@@ -17,6 +17,7 @@ pub mod gifs;
 mod id;
 pub mod pairing;
 mod permissions;
+pub mod photo;
 pub mod profile_devices;
 pub mod reaction;
 mod timestamp;

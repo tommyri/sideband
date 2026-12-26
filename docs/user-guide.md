@@ -197,6 +197,7 @@ Click your avatar in the account bar to see who you are on the selected server, 
 **One photo per profile.** Choose a JPG, PNG or WebP image, check the preview and select **Save profile**. Members of every server you connect to with this profile can see it, including servers you join later. Other profiles on this computer keep their own photos. New recovery backups and newly linked computers carry the saved name, photo and sharing choice.
 
 - If your photo predates sharing, Sideband will ask once in **Edit profile**. Choose **Use everywhere** to share, **Choose another…** to preview a replacement, or **Keep initials**. Closing the prompt or editing only your name keeps the old photo private. You can choose **Share photo…** later.
+- To see someone’s photo larger, open their profile from the member list and select the photo. Sideband keeps new photos at up to 512 × 512 pixels. A photo you chose in an earlier version is smaller, so choose it again to make it sharp.
 - To return to initials, select **Remove photo**, review the preview and confirm **Remove photo**.
 - Connected servers update when you save. Offline servers can still show the previous photo until your next connection. If a connected server couldn’t update, select **Try again** or reconnect.
 
