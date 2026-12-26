@@ -211,8 +211,8 @@ until apps can bring their own.
 #### Limits for apps
 
 Decided on 26 December 2026, and [measured](../../experiments/app-isolation/README.md#limits-on-the-hidden-page--26-december-2026)
-on a Mac, Windows and Linux, also during voice. Try this version on an ordinary Windows
-computer before an app runs there.
+on a Mac, Windows and Linux, also during voice. They don't cover the memory that a large
+view takes in Sideband's own window, so limit the size of a view before apps are drawn.
 
 | Limit | Value | Why |
 |---|---|---|

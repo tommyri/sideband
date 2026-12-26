@@ -259,30 +259,33 @@ alone took 3.9 GB.
 [The limits in Sideband itself](../../docs/plan/07-sideband-apps.md#limits-for-apps), with all
 apps on a hidden page that has its own process. Sideband ends that process when an app
 is over a limit. Packaged builds on the first Mac, and in CI on Windows Server 2025 and
-Ubuntu 24.04. Four apps may work at once on the Mac, and two in CI.
+Ubuntu 24.04. Then, on 27 December, on the Windows 11 computer where the first version
+crashed (24 cores, 32 GB). Four apps may work at once on the Mac and that computer, and
+two in CI.
 
-| Question | Mac | Windows, CI | Linux, CI |
-|---|---|---|---|
-| When does a stuck app stop? 8 kinds, with the window shown and hidden | 1.1 s, hidden up to 1.8 s | 1.2 to 1.3 s | 1.1 s |
-| When is it really gone? | 1.1 to 1.2 s | 1.2 to 1.3 s | 1.1 s |
-| How soon does the next app answer, new page included? | 0.01 s, hidden up to 0.2 s | 0.1 s | 0.1 s |
-| Was an ordinary app ever stopped? | No, 3,161 runs | No, 195 runs | No, 317 runs |
-| Most memory with one hog, six kinds | 1 GB | 0.7 GB | 0.6 GB |
-| Most memory with four at once, five kinds | 1.4 GB | 1 GB | 0.6 GB |
-| Memory taken bit by bit, 30 MB in each of 120 quick answers | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped |
-| Did a request get out? | No | No | No |
+| Question | Mac | Windows 11 | Windows, CI | Linux, CI |
+|---|---|---|---|---|
+| When does a stuck app stop? 8 kinds, with the window shown and hidden | 1.1 s, hidden up to 1.8 s | 1.3 s, and 1.8 s for promises | 1.2 to 1.3 s | 1.1 s |
+| When is it really gone? | 1.1 to 1.2 s | 0.9 to 1.4 s | 1.2 to 1.3 s | 1.1 s |
+| How soon does the next app answer, new page included? | 0.01 s, hidden up to 0.2 s | 0.05 s | 0.1 s | 0.1 s |
+| Was an ordinary app ever stopped? | No, 3,161 runs | No, 289 runs | No, 195 runs | No, 317 runs |
+| Most memory with one hog, six kinds | 1 GB | 0.9 GB | 0.7 GB | 0.6 GB |
+| Most memory with four at once, five kinds | 1.4 GB | 1 GB | 1 GB | 0.6 GB |
+| Memory taken bit by bit, 30 MB in each of 120 quick answers | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped |
+| Did a request get out? | No | No | No | No |
 
 Memory was read every 5 ms. On Linux it is what came on top of an empty page, which
 uses 175 MB there, shared parts included. An empty page uses 12 to 26 MB on the Mac and
 20 MB on Windows.
 
-- **Sideband's own window kept working in every run**, on all three systems.
+- **Sideband's own window kept working in every run**, on all three systems. On the
+  Windows 11 computer there was no crash report either.
 - **An app that did nothing wrong only waits.** Beside three stuck apps on the Mac, one
   answer took 0.07 s at most. With two places in CI, both taken, it waited until those
   apps had been stopped. The worst case was four hostile apps that all started at once
   on Windows: everyone else waited up to 7 s, once.
 - **After a rest, the page still works.** An app that nobody had used for 100 s, with the
-  window hidden, answered in 0.2 s on the Mac and at once on the others.
+  window hidden, answered in 0.2 s on the Mac and at once in CI.
 - **Closing Sideband's window still quits**, if that is how it is set.
 
 ### During voice
@@ -293,6 +296,7 @@ promises, flood Sideband with large views, or take memory, always replaced by ne
 | Where | Result |
 |---|---|
 | Mac | **No gaps, nothing lost.** The control, which pauses Sideband on purpose, gave 5 gaps each time |
+| Windows 11 | **No gaps, nothing lost.** The control gave 6 and 5 gaps |
 | Windows, CI | No loss in 8 of 10 cases, and the control lost sound each time. Both cases with memory full of objects lost some, but the listener fell behind there too, so they prove nothing |
 | Linux, CI | **Nothing lost.** The control lost sound each time |
 
@@ -310,7 +314,12 @@ CI has no speakers, so there the test sees lost and late sound but no gaps.
   that once filled the limit, and the page was replaced. Nobody was stopped, and one
   start took 0.6 s.
 
-Not measured: this version on the Windows 11 computer, macOS 13, and an open microphone.
+**Large views use memory in Sideband's own window.** On the Windows 11 computer it grew to
+about 0.6 GB while 10 apps flooded it with views of 2,400 rows, and fell back some seconds
+later. These limits only cover the hidden page, so the size of a view needs its own limit
+before apps are drawn.
+
+Not measured: macOS 13, and an open microphone.
 
 ## Run it again on a Mac
 
