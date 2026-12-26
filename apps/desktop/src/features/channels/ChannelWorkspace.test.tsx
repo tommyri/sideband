@@ -591,7 +591,7 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
   it.each([
-    ['ptt', /After joining, hold Space/, /Hold Space to speak/, 'Hold Space to speak'],
+    ['ptt', /After joining, hold Space/, null, ''],
     [
       'vad',
       /After joining, your mic transmits when you speak/,
@@ -609,21 +609,27 @@ describe('live channels and voice', () => {
         selected: { server: 'voice' },
       })
       useAudioStore.setState({ preferences: { ...defaults, mode, binding: 'Space' } })
-      render(
+      const { container } = render(
         <>
           <ChannelWorkspace server="server" />
           <VoiceDock />
         </>,
       )
+      const expectQuiet = () => {
+        const status = container.querySelector('.call-status')!
+        expect(status.textContent).toBe(label)
+        expect(status).toHaveAttribute('role', 'status')
+        if (inCall) expect(status).toHaveAttribute('title', expect.stringMatching(inCall))
+        else expect(status).not.toHaveAttribute('title')
+      }
       await act(async () => {})
       expect(screen.getByText(preview)).toBeInTheDocument()
       act(() => useVoiceStore.setState({ active }))
-      expect(screen.getByText(label)).toHaveAttribute('title', expect.stringMatching(inCall))
-      expect(screen.getByText(label)).toHaveAttribute('role', 'status')
+      expectQuiet()
       act(() => useVoiceStore.setState({ speaking: { server: ['own'] } }))
       expect(screen.getByText('Transmitting')).toBeInTheDocument()
       act(() => useVoiceStore.setState({ speaking: { server: ['remote'] } }))
-      expect(screen.getByText(label)).toHaveAttribute('title', expect.stringMatching(inCall))
+      expectQuiet()
     },
   )
   it('gives the reason transmission is blocked even if the last speaking event said otherwise', async () => {
@@ -1206,8 +1212,9 @@ describe('live channels and voice', () => {
   it('never falls back to an in-app key while global push-to-talk is configured', () => {
     const snapshot = talkKey('F9')
     useShortcuts.setState({ snapshot })
-    render(<VoiceDock />)
-    expect(screen.getByText('Hold F9 to speak')).toHaveAttribute('role', 'status')
+    const { container } = render(<VoiceDock />)
+    expect(container.querySelector('.call-status')).toBeEmptyDOMElement()
+    expect(screen.queryByText(/F9/)).toBeNull()
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
     expect(screen.getByTitle('Your global shortcut is paused.')).toBeVisible()
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, running: false } }))
@@ -1216,10 +1223,10 @@ describe('live channels and voice', () => {
     expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
-  it('stops showing speech when shortcuts pause while the key is held, then asks for the key', () => {
+  it('stops showing speech when shortcuts pause while the key is held, then goes quiet', () => {
     const snapshot = talkKey('F9')
     useShortcuts.setState({ snapshot })
-    render(<VoiceDock />)
+    const { container } = render(<VoiceDock />)
     act(() => useVoiceStore.setState({ speaking: { [active.serverId]: ['own'] } }))
     expect(screen.getByText('Transmitting')).toHaveAttribute('role', 'status')
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
@@ -1229,7 +1236,7 @@ describe('live channels and voice', () => {
       useVoiceStore.setState({ speaking: {} })
       useShortcuts.setState({ snapshot })
     })
-    expect(screen.getByText('Hold F9 to speak')).toHaveAttribute('role', 'status')
+    expect(container.querySelector('.call-status')).toBeEmptyDOMElement()
   })
   it('never routes an old mouse button through the webview on cancellation or mute', () => {
     useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })
