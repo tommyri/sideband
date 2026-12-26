@@ -1,4 +1,4 @@
-import { ParticipantAvatar } from './ParticipantAvatar'
+import { MemberPicture } from './MemberPicture'
 import { MemberTimeout } from './MemberTimeout'
 import { openDm } from '../dm/api'
 import { isOwnDm } from '../dm/model'
@@ -112,14 +112,13 @@ export function MemberMenu({
       aria-labelledby="member-menu-title"
     >
       <header>
-        <div className="live-avatar">
-          <ParticipantAvatar
-            server={server}
-            name={name}
-            user={member.id}
-            avatar={member.avatarId ?? null}
-          />
-        </div>
+        <MemberPicture
+          server={server}
+          user={member.id}
+          name={name}
+          username={member.username}
+          avatar={member.avatarId ?? null}
+        />
         <div>
           <h2 id="member-menu-title">{name}</h2>
           <p>@{member.username}</p>

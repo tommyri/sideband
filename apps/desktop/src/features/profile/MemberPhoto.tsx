@@ -26,38 +26,45 @@ async function load(key: string, source: Source) {
   }
 }
 
-function Picture({
-  id,
-  serverId,
-  memberId,
-  avatarId,
-  children,
-}: Source & { id: string; children: ReactNode }) {
-  const [url, setUrl] = useState('')
+/** The member's current photo as a data URL, or '' while there is none to show. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function useMemberPhoto(server: string, user: string, avatar?: string | null) {
+  const account = useVoiceStore((s) => s.views[server]?.ownUserId)
+  // A viewer slate can be mounted before the corresponding member arrives.
+  const source = useVoiceStore((s) =>
+    avatar === undefined
+      ? s.views[server]?.members.find((m) => m.id === user && !m.deleted)?.avatarId
+      : avatar,
+  )
+  const id = account && source ? JSON.stringify([server, account, user, source]) : ''
+  const [loaded, setLoaded] = useState({ id: '', url: '' })
   useEffect(() => {
+    if (!id || !source) return
     let current = true
     let entry = images.get(id)
     if (!entry) {
       entry = {
         requests: 0,
-        image: Promise.resolve().then(() => load(id, { serverId, memberId, avatarId })),
+        image: Promise.resolve().then(() =>
+          load(id, { serverId: server, memberId: user, avatarId: source }),
+        ),
       }
       images.set(id, entry)
     }
     entry.requests++
-    void entry.image.then((image) => {
-      if (current) setUrl(image)
+    void entry.image.then((url) => {
+      if (current) setLoaded({ id, url })
     })
     return () => {
       current = false
       if (--entry.requests === 0) images.delete(id)
     }
-  }, [id, serverId, memberId, avatarId])
-  return url ? (
-    <img className="member-photo" src={url} alt="" draggable={false} onError={() => setUrl('')} />
-  ) : (
-    children
-  )
+  }, [id, server, user, source])
+  // Never show the previous member, account or photo while the next one loads.
+  return {
+    url: id && loaded.id === id ? loaded.url : '',
+    discard: () => setLoaded({ id, url: '' }),
+  }
 }
 
 export function MemberPhoto({
@@ -71,18 +78,10 @@ export function MemberPhoto({
   avatar?: string | null
   children: ReactNode
 }) {
-  const account = useVoiceStore((s) => s.views[server]?.ownUserId)
-  // A viewer slate can be mounted before the corresponding member arrives.
-  const source = useVoiceStore((s) =>
-    avatar === undefined
-      ? s.views[server]?.members.find((m) => m.id === user && !m.deleted)?.avatarId
-      : avatar,
-  )
-  if (!account || !source) return children
-  const id = JSON.stringify([server, account, user, source])
-  return (
-    <Picture key={id} id={id} serverId={server} memberId={user} avatarId={source}>
-      {children}
-    </Picture>
+  const { url, discard } = useMemberPhoto(server, user, avatar)
+  return url ? (
+    <img className="member-photo" src={url} alt="" draggable={false} onError={discard} />
+  ) : (
+    children
   )
 }

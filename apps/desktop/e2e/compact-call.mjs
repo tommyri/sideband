@@ -6,6 +6,7 @@ import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
 import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
+import { checkMemberPicture } from './member-picture.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -381,6 +382,17 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkOwnConversation(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
+  test(`A member’s picture opens larger at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkMemberPicture(
       page,
       'http://127.0.0.1:' + server.httpServer.address().port,
       member,

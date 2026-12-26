@@ -1,0 +1,53 @@
+.member-picture-button {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.member-picture-button > svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: #f2f5f6;
+  opacity: 0;
+}
+.member-picture-button:hover > img {
+  filter: brightness(0.38);
+}
+.member-picture-button:hover > svg {
+  opacity: 1;
+}
+
+/* The larger view takes the place of the card it was opened from. */
+.member-menu:has(> header .member-picture[open]) {
+  visibility: hidden;
+}
+.member-picture.connect-dialog {
+  /* 512 px on desktop and 440 px in a window 600 px high. */
+  width: min(512px, 100dvw - 48px, 100dvh - 160px);
+  overflow: hidden;
+  visibility: visible;
+  background: var(--panel);
+  border-radius: 14px;
+  text-align: left;
+}
+.member-picture.connect-dialog > header {
+  grid-template-columns: minmax(0, 1fr) 32px;
+  min-height: 84px;
+}
+.member-picture-area {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  background: var(--rail);
+}
+.member-picture-area img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
