@@ -33,7 +33,10 @@ use axum::{
     routing::get,
 };
 use base64::Engine;
-use notify::Watcher;
+use notify::{
+    EventKind, Watcher,
+    event::{AccessKind, AccessMode},
+};
 use rustls::{
     pki_types::{
         CertificateDer, PrivateKeyDer,
@@ -265,8 +268,14 @@ fn reload_identity(path: &Path, resolver: &CertResolver, slot: &FingerprintSlot)
 fn publish(result: Result<Fingerprint, ss_net::Error>, slot: &FingerprintSlot) {
     match result {
         Ok(fingerprint) => {
-            slot.store(Arc::new(Some(fingerprint)));
-            tracing::info!(%fingerprint, "certificate reloaded");
+            let previous = slot.swap(Arc::new(Some(fingerprint)));
+            // The watch covers the parent directory, so another file there can
+            // cause a reload of the same certificate.
+            if *previous == Some(fingerprint) {
+                tracing::debug!(%fingerprint, "certificate unchanged");
+            } else {
+                tracing::info!(%fingerprint, "certificate reloaded");
+            }
         }
         Err(error) => tracing::error!(%error, "certificate rejected"),
     }
@@ -712,6 +721,20 @@ fn watch_targets(paths: &[PathBuf]) -> Vec<PathBuf> {
     targets
 }
 
+/// Whether a watch event can mean new file contents. On Linux `notify` also
+/// reports opens, and `reload` opens the files it watches: reacting to those
+/// would make every reload cause the next one.
+fn may_change_files(event: &notify::Result<notify::Event>) -> bool {
+    match event {
+        Ok(event) => match event.kind {
+            EventKind::Access(kind) => kind == AccessKind::Close(AccessMode::Write),
+            _ => true,
+        },
+        // Events may have been lost.
+        Err(_) => true,
+    }
+}
+
 fn spawn_watch(
     targets: Vec<PathBuf>,
     stop: Arc<AtomicBool>,
@@ -723,8 +746,10 @@ fn spawn_watch(
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut watcher = match notify::recommended_watcher(move |_| {
-            let _ = tx.send(());
+        let mut watcher = match notify::recommended_watcher(move |event| {
+            if may_change_files(&event) {
+                let _ = tx.send(());
+            }
         }) {
             Ok(watcher) => watcher,
             Err(error) => {
@@ -1015,6 +1040,71 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn only_events_that_can_change_a_file_cause_a_reload() {
+        use notify::{
+            Event, EventKind,
+            event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind},
+        };
+        let reloads = |kind| super::may_change_files(&Ok(Event::new(kind)));
+        for kind in [
+            AccessKind::Open(AccessMode::Any),
+            AccessKind::Read,
+            AccessKind::Close(AccessMode::Read),
+        ] {
+            assert!(!reloads(EventKind::Access(kind)), "{kind:?}");
+        }
+        for kind in [
+            EventKind::Access(AccessKind::Close(AccessMode::Write)),
+            EventKind::Create(CreateKind::File),
+            EventKind::Modify(ModifyKind::Any),
+            EventKind::Remove(RemoveKind::File),
+            // A queue overflow arrives as `Other`.
+            EventKind::Other,
+        ] {
+            assert!(reloads(kind), "{kind:?}");
+        }
+        assert!(super::may_change_files(&Err(notify::Error::generic(
+            "lost"
+        ))));
+    }
+
+    /// Only inotify reports opens, so only Linux could loop.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_reload_that_reads_the_watched_file_does_not_cause_another() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let settle = Duration::from_secs(1);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        std::fs::write(&path, "one").unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let count = Arc::new(AtomicUsize::new(0));
+        let (read, counted) = (path.clone(), Arc::clone(&count));
+        super::spawn_watch(
+            super::watch_targets(std::slice::from_ref(&path)),
+            Arc::clone(&stop),
+            move || {
+                std::fs::read(&read).unwrap();
+                counted.fetch_add(1, Ordering::Relaxed);
+            },
+        )
+        .unwrap();
+
+        std::fs::read(&path).unwrap();
+        std::thread::sleep(settle);
+        assert_eq!(count.load(Ordering::Relaxed), 0, "a read caused a reload");
+
+        std::fs::write(&path, "two").unwrap();
+        std::thread::sleep(settle);
+        let after_write = count.load(Ordering::Relaxed);
+        assert!(after_write > 0, "a write did not cause a reload");
+        std::thread::sleep(settle);
+        assert_eq!(count.load(Ordering::Relaxed), after_write);
+        stop.store(true, Ordering::Relaxed);
     }
 
     #[cfg(unix)]
