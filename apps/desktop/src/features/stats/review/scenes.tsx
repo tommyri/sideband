@@ -335,8 +335,10 @@ function Chat({ stage, review, loved }: SceneProps) {
           <span>Most loved message</span>
           <strong>
             {loved.direct ? <AtSign size={16} /> : <Hash size={16} />}
+            <span>{loved.name}</span>
             <span>
-              {loved.name} · {words.day(loved.at)} · {reactions(loved.reactions)}
+              · {compact ? words.shortDay(loved.at) : words.day(loved.at)} ·{' '}
+              {reactions(loved.reactions)}
             </span>
           </strong>
         </div>

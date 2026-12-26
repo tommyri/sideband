@@ -389,6 +389,10 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  /* A long room name gives way to when it was and how many. */
+  strong > svg ~ span:last-child {
+    flex: none;
+  }
   .button {
     flex: none;
     width: 76px;
@@ -399,8 +403,9 @@
 [data-size='compact'] .review-chat {
   gap: 14px;
   li {
+    gap: 12px;
     height: 72px;
-    padding-inline: 18px 16px;
+    padding-inline: 18px 12px;
     transform: translateX(-28px);
   }
   li:nth-child(even) {

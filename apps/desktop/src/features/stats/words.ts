@@ -68,6 +68,7 @@ export function dateWords(clock: Intl.DateTimeFormat) {
   const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(english, options)
   const long = { day: 'numeric', month: 'long' } as const
   const day = format(long)
+  const shortDay = format({ day: 'numeric', month: 'short' })
   const weekday = format({ weekday: 'long', ...long })
   const full = format({ ...long, year: 'numeric' })
   const month = format({ month: 'long' })
@@ -78,6 +79,7 @@ export function dateWords(clock: Intl.DateTimeFormat) {
   const hours = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: true })
   return {
     day: (at: string | number) => day.format(typeof at === 'string' ? dateOf(at) : at),
+    shortDay: (at: number) => shortDay.format(at),
     weekday: (at: string) => weekday.format(dateOf(at)).replace(/^(\w+day), (?=\d)/, '$1 '),
     full: (at: string) => full.format(dateOf(at)),
     month: (at: string) => month.format(dateOf(at)),
