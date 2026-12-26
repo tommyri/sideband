@@ -5,14 +5,7 @@
 //! sound already go first; the ones that carry it have to as well. The
 //! measurements are in `experiments/app-isolation/README.md`.
 
-use std::{
-    io,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        mpsc,
-    },
-    thread,
-};
+use std::{cell::Cell, io, sync::mpsc, thread};
 
 use tokio::runtime::{Builder, Runtime};
 
@@ -28,19 +21,21 @@ pub fn install() -> io::Result<()> {
 }
 
 /// A runtime with `workers` threads that go first. Its threads for blocking
-/// work, such as saving files, keep ordinary priority: tokio calls the same
-/// start hook for them, but only after the workers have started.
+/// work, such as saving files, keep ordinary priority.
+///
+/// Tokio calls the start hook for both kinds of thread, and any new thread may
+/// take over the work of a network thread that has yet to begin it. Only a
+/// network thread parks, and each one does so before its first task.
 fn runtime(workers: usize) -> io::Result<Runtime> {
-    let waiting = AtomicUsize::new(workers);
+    thread_local! {
+        static STARTED: Cell<bool> = const { Cell::new(false) };
+    }
     let (started, workers_started) = mpsc::channel();
     let runtime = Builder::new_multi_thread()
         .worker_threads(workers)
         .enable_all()
-        .on_thread_start(move || {
-            let worker = waiting
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
-                .is_ok();
-            if worker {
+        .on_thread_park(move || {
+            if !STARTED.replace(true) {
                 let _ = started.send(go_first());
             }
         })
@@ -90,8 +85,6 @@ fn go_first() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Barrier};
-
     use super::*;
 
     /// Whether the calling thread goes ahead of ordinary programs.
@@ -127,27 +120,31 @@ mod tests {
 
     #[test]
     fn every_network_thread_goes_first_and_blocking_work_does_not() {
-        let workers = 3;
-        let runtime = runtime(workers).unwrap();
-        // Nobody passes until every thread is here, so each task has its own.
-        let all = Arc::new(Barrier::new(workers));
-        let network: Vec<_> = (0..workers)
-            .map(|_| {
-                let all = all.clone();
-                runtime.spawn(async move {
-                    all.wait();
-                    goes_first()
+        // Whether a thread for blocking work can take a network thread's place
+        // depends on timing, so start more than once.
+        for _ in 0..50 {
+            let runtime = runtime(3).unwrap();
+            let blocking: Vec<_> = (0..4).map(|_| runtime.spawn_blocking(goes_first)).collect();
+            // Enough tasks, each running many times, to reach every network
+            // thread. They must not block one: it can hold the next task.
+            let network: Vec<_> = (0..12)
+                .map(|_| {
+                    runtime.spawn(async {
+                        for _ in 0..50 {
+                            assert_eq!(goes_first(), EXPECTED);
+                            tokio::task::yield_now().await;
+                        }
+                    })
                 })
-            })
-            .collect();
-        let blocking: Vec<_> = (0..4).map(|_| runtime.spawn_blocking(goes_first)).collect();
-        runtime.block_on(async {
-            for task in network {
-                assert_eq!(task.await.unwrap(), EXPECTED);
-            }
-            for task in blocking {
-                assert!(!task.await.unwrap());
-            }
-        });
+                .collect();
+            runtime.block_on(async {
+                for task in network {
+                    task.await.unwrap();
+                }
+                for task in blocking {
+                    assert!(!task.await.unwrap());
+                }
+            });
+        }
     }
 }
