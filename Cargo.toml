@@ -149,7 +149,7 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
 ] }
 # NIP-19 decoding and signed public events. The server owns the relay socket.
 nostr = "0.45.11"
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 parking_lot = "0.13.0"
 percent-encoding = "2.3"
 # Canonical protobuf JSON for the bot API (camelCase, base64 bytes, string
