@@ -12,6 +12,11 @@
 //! [`limits::GROUP_DMS_PER_MEMBER`]) and new conversations have their own
 //! quota. Mutations patch the permission snapshot with
 //! [`PermissionService::set_direct`] instead of reloading it.
+//!
+//! Every change is published before the writer is released, so the bus carries
+//! the changes to a conversation in the order they were saved. Published any
+//! later, an older one could overtake a newer one and bring back a name, a
+//! member or a deleted group.
 
 use sqlx::Connection;
 use ss_core::{ChannelKind, Id, Timestamp};
@@ -25,6 +30,7 @@ use crate::{
     db::{
         self, ChannelUpdate, NewAuditEntry, NewChannel, audit_log, bans, channels, messages, users,
     },
+    events::{Cause, EventBus},
     limits::{self, KeyedLimiter, quota},
     perms::PermissionService,
     snapshot,
@@ -39,32 +45,46 @@ const MAX_NAME: usize = 64;
 /// Direct-message commands. Mutations patch [`PermissionService`].
 pub struct DirectMessages {
     perms: Arc<PermissionService>,
+    bus: EventBus,
     creations: KeyedLimiter<Id>,
 }
 
 impl DirectMessages {
-    /// Shares `perms` with the snapshot and the other handlers.
+    /// Shares `perms` with the snapshot and the other handlers. Changes are
+    /// published on `bus`.
     #[must_use]
-    pub fn new(perms: Arc<PermissionService>) -> Self {
+    pub fn new(perms: Arc<PermissionService>, bus: EventBus) -> Self {
         Self {
             perms,
+            bus,
             creations: KeyedLimiter::new(quota(limits::DM_CREATE_BURST, limits::DM_CREATE_PERIOD)),
         }
     }
 
     /// Dispatches a DM command. Guild `UpdateChannel` returns `None`.
-    pub async fn dispatch(
+    ///
+    /// The events are published already, for the session behind `cause` too.
+    /// The reply lists them only so that the session delivers them before it
+    /// reads its next command.
+    pub(crate) async fn dispatch(
         &self,
         actor: Id,
+        cause: Cause,
         msg: &v1::client_envelope::Msg,
     ) -> Option<Result<CommandReply, Error>> {
         match msg {
-            v1::client_envelope::Msg::CreateDm(command) => Some(self.create(actor, command).await),
-            v1::client_envelope::Msg::LeaveDm(command) => Some(self.leave(actor, command).await),
-            v1::client_envelope::Msg::AddDmMembers(command) => Some(self.add(actor, command).await),
+            v1::client_envelope::Msg::CreateDm(command) => {
+                Some(self.create(actor, cause, command).await)
+            }
+            v1::client_envelope::Msg::LeaveDm(command) => {
+                Some(self.leave(actor, cause, command).await)
+            }
+            v1::client_envelope::Msg::AddDmMembers(command) => {
+                Some(self.add(actor, cause, command).await)
+            }
             v1::client_envelope::Msg::ListDms(command) => Some(self.list(actor, command).await),
             v1::client_envelope::Msg::UpdateChannel(command) => {
-                self.rename_if_direct(actor, command).await
+                self.rename_if_direct(actor, cause, command).await
             }
             _ => None,
         }
@@ -75,7 +95,12 @@ impl DirectMessages {
     /// Reopening an existing one of the first two is answered from a read
     /// connection and costs no quota. Anything that would insert a channel
     /// spends one cell of the creation quota first.
-    async fn create(&self, actor: Id, command: &v1::CreateDm) -> Result<CommandReply, Error> {
+    async fn create(
+        &self,
+        actor: Id,
+        cause: Cause,
+        command: &v1::CreateDm,
+    ) -> Result<CommandReply, Error> {
         let people = participants(actor, &command.user_ids)?;
         if let [only] = people.as_slice() {
             let mut conn = self.perms.pool().read().await?;
@@ -117,10 +142,13 @@ impl DirectMessages {
         }
         let channel = insert_conversation(&mut tx, actor, &people).await?;
         let members = channels::members(&mut tx, channel.id).await?;
+        let reply = conversation(&channel, &members, None, true)?;
         tx.commit().await.map_err(db::Error::from)?;
         self.perms.set_direct(channel.id, channel.kind, &members);
+        self.announce(cause, &reply);
+        drop(guard);
         tracing::info!(%actor, channel_id = %channel.id, "dm created");
-        conversation(&channel, &members, None, true)
+        Ok(reply)
     }
 
     /// A page of the caller's conversations, most recently active first.
@@ -150,92 +178,104 @@ impl DirectMessages {
     /// Removes the caller from a group DM. The last member to leave deletes
     /// the group and its messages in the same transaction, and the upload
     /// cleanup then removes its files. Deleted accounts do not keep a group.
-    async fn leave(&self, actor: Id, command: &v1::LeaveDm) -> Result<CommandReply, Error> {
+    async fn leave(
+        &self,
+        actor: Id,
+        cause: Cause,
+        command: &v1::LeaveDm,
+    ) -> Result<CommandReply, Error> {
         let id = required_id(&command.channel_id)?;
-        let (channel, members, last, deleted) = {
-            let mut guard = self.perms.pool().write().await;
-            let mut tx = guard.begin().await.map_err(db::Error::from)?;
-            let (channel, _) = membership(&mut tx, id, actor).await?;
-            if channel.kind != ChannelKind::GroupDm {
-                return Err(Error::Invalid("a direct message cannot be left"));
-            }
-            channels::remove_member(&mut tx, id, actor).await?;
-            audit(&mut tx, actor, "dm.leave", id).await?;
-            let deleted = channels::delete_empty_group(&mut tx, id, Timestamp::now()).await?;
-            let members = if deleted {
-                Vec::new()
-            } else {
-                channels::members(&mut tx, id).await?
-            };
-            let last = messages::latest_id(&mut tx, id).await?;
-            tx.commit().await.map_err(db::Error::from)?;
-            self.perms.set_direct(id, channel.kind, &members);
-            (channel, members, last, deleted)
+        let mut guard = self.perms.pool().write().await;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        let (channel, _) = membership(&mut tx, id, actor).await?;
+        if channel.kind != ChannelKind::GroupDm {
+            return Err(Error::Invalid("a direct message cannot be left"));
+        }
+        channels::remove_member(&mut tx, id, actor).await?;
+        audit(&mut tx, actor, "dm.leave", id).await?;
+        let deleted = channels::delete_empty_group(&mut tx, id, Timestamp::now()).await?;
+        let members = if deleted {
+            Vec::new()
+        } else {
+            channels::members(&mut tx, id).await?
         };
-        tracing::info!(%actor, channel_id = %id, deleted, "dm left");
-        if deleted {
+        let last = messages::latest_id(&mut tx, id).await?;
+        let reply = if deleted {
             let wire = snapshot::wire_channel(&channel, &members, last)?;
-            return Ok(CommandReply {
+            CommandReply {
                 ack: ack::Result::Empty(v1::Empty {}),
                 events: vec![server_envelope::Msg::ChannelDeleted(v1::ChannelDeleted {
                     channel: Some(wire),
                 })],
-            });
-        }
-        updated(&channel, &members, last)
+            }
+        } else {
+            updated(&channel, &members, last)?
+        };
+        tx.commit().await.map_err(db::Error::from)?;
+        self.perms.set_direct(id, channel.kind, &members);
+        self.announce(cause, &reply);
+        drop(guard);
+        tracing::info!(%actor, channel_id = %id, deleted, "dm left");
+        Ok(reply)
     }
 
     /// Adds people to a group DM. Only the creator may call this.
-    async fn add(&self, actor: Id, command: &v1::AddDmMembers) -> Result<CommandReply, Error> {
+    async fn add(
+        &self,
+        actor: Id,
+        cause: Cause,
+        command: &v1::AddDmMembers,
+    ) -> Result<CommandReply, Error> {
         let id = required_id(&command.channel_id)?;
         let incoming = participants(actor, &command.user_ids)?;
-        let (channel, members, last) = {
-            let mut guard = self.perms.pool().write().await;
-            let mut tx = guard.begin().await.map_err(db::Error::from)?;
-            let (channel, members) = membership(&mut tx, id, actor).await?;
-            if channel.kind != ChannelKind::GroupDm {
-                return Err(Error::Invalid("only a group conversation can gain members"));
+        let mut guard = self.perms.pool().write().await;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        let (channel, members) = membership(&mut tx, id, actor).await?;
+        if channel.kind != ChannelKind::GroupDm {
+            return Err(Error::Invalid("only a group conversation can gain members"));
+        }
+        if channel.created_by != actor {
+            return Err(Error::Forbidden("only the creator can add members"));
+        }
+        super::moderation::require_no_timeout(&mut tx, actor).await?;
+        for person in &incoming {
+            if members.contains(person) {
+                return Err(Error::Invalid("already in the conversation"));
             }
-            if channel.created_by != actor {
-                return Err(Error::Forbidden("only the creator can add members"));
-            }
-            super::moderation::require_no_timeout(&mut tx, actor).await?;
-            for person in &incoming {
-                if members.contains(person) {
-                    return Err(Error::Invalid("already in the conversation"));
-                }
-                reachable(&mut tx, *person).await?;
-            }
-            if members.len().saturating_add(incoming.len()) > MAX_PEOPLE {
-                return Err(Error::Invalid(
-                    "a group conversation can include at most 9 other people",
-                ));
-            }
-            room_for(&mut tx, &incoming).await?;
-            for person in &incoming {
-                channels::add_member(&mut tx, id, *person).await?;
-            }
-            audit(&mut tx, actor, "dm.add", id).await?;
-            let members = channels::members(&mut tx, id).await?;
-            let last = messages::latest_id(&mut tx, id).await?;
-            tx.commit().await.map_err(db::Error::from)?;
-            self.perms.set_direct(id, channel.kind, &members);
-            (channel, members, last)
-        };
+            reachable(&mut tx, *person).await?;
+        }
+        if members.len().saturating_add(incoming.len()) > MAX_PEOPLE {
+            return Err(Error::Invalid(
+                "a group conversation can include at most 9 other people",
+            ));
+        }
+        room_for(&mut tx, &incoming).await?;
+        for person in &incoming {
+            channels::add_member(&mut tx, id, *person).await?;
+        }
+        audit(&mut tx, actor, "dm.add", id).await?;
+        let members = channels::members(&mut tx, id).await?;
+        let last = messages::latest_id(&mut tx, id).await?;
+        let reply = updated(&channel, &members, last)?;
+        tx.commit().await.map_err(db::Error::from)?;
+        self.perms.set_direct(id, channel.kind, &members);
+        self.announce(cause, &reply);
+        drop(guard);
         tracing::info!(%actor, channel_id = %id, "dm members added");
-        updated(&channel, &members, last)
+        Ok(reply)
     }
 
     /// Claims `UpdateChannel` when the target is a live DM.
     async fn rename_if_direct(
         &self,
         actor: Id,
+        cause: Cause,
         command: &v1::UpdateChannel,
     ) -> Option<Result<CommandReply, Error>> {
         let id = required_id(&command.channel_id).ok()?;
         // The permission snapshot holds every live channel's kind.
         if self.perms.direct_members(id).is_some() {
-            Some(self.rename(actor, id, command).await)
+            Some(self.rename(actor, cause, id, command).await)
         } else {
             None
         }
@@ -245,41 +285,50 @@ impl DirectMessages {
     async fn rename(
         &self,
         actor: Id,
+        cause: Cause,
         id: Id,
         command: &v1::UpdateChannel,
     ) -> Result<CommandReply, Error> {
-        let (channel, members, last) = {
-            let mut guard = self.perms.pool().write().await;
-            let mut tx = guard.begin().await.map_err(db::Error::from)?;
-            let (current, _) = membership(&mut tx, id, actor).await?;
-            if current.kind != ChannelKind::GroupDm {
-                return Err(Error::Invalid("only a group conversation can be renamed"));
-            }
-            let name = group_name(command)?;
-            let channel = channels::update(
-                &mut tx,
-                id,
-                ChannelUpdate {
-                    kind: current.kind,
-                    name,
-                    topic: current.topic.clone(),
-                    parent_id: current.parent_id,
-                    position: current.position,
-                    voice_profile: current.voice_profile,
-                    voice_bitrate: current.voice_bitrate,
-                    user_limit: current.user_limit,
-                    slow_mode_seconds: 0,
-                },
-            )
-            .await?;
-            audit(&mut tx, actor, "dm.rename", id).await?;
-            let members = channels::members(&mut tx, id).await?;
-            let last = messages::latest_id(&mut tx, id).await?;
-            tx.commit().await.map_err(db::Error::from)?;
-            (channel, members, last)
-        };
+        let mut guard = self.perms.pool().write().await;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        let (current, _) = membership(&mut tx, id, actor).await?;
+        if current.kind != ChannelKind::GroupDm {
+            return Err(Error::Invalid("only a group conversation can be renamed"));
+        }
+        let name = group_name(command)?;
+        let channel = channels::update(
+            &mut tx,
+            id,
+            ChannelUpdate {
+                kind: current.kind,
+                name,
+                topic: current.topic.clone(),
+                parent_id: current.parent_id,
+                position: current.position,
+                voice_profile: current.voice_profile,
+                voice_bitrate: current.voice_bitrate,
+                user_limit: current.user_limit,
+                slow_mode_seconds: 0,
+            },
+        )
+        .await?;
+        audit(&mut tx, actor, "dm.rename", id).await?;
+        let members = channels::members(&mut tx, id).await?;
+        let last = messages::latest_id(&mut tx, id).await?;
+        let reply = updated(&channel, &members, last)?;
+        tx.commit().await.map_err(db::Error::from)?;
+        self.announce(cause, &reply);
+        drop(guard);
         tracing::info!(%actor, channel_id = %id, "dm renamed");
-        updated(&channel, &members, last)
+        Ok(reply)
+    }
+
+    /// Publishes the events of `reply`. Call it between the commit and the
+    /// release of the writer.
+    fn announce(&self, cause: Cause, reply: &CommandReply) {
+        for event in &reply.events {
+            self.bus.publish_caused(Some(cause), event.clone());
+        }
     }
 }
 
