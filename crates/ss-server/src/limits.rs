@@ -25,6 +25,10 @@ use governor::{
 };
 use parking_lot::Mutex;
 
+/// Longest frame a connection may send before it has signed in. A `Hello` holds
+/// names, keys and a password: a few hundred bytes.
+pub const HELLO_FRAME: usize = 64 * 1024;
+
 /// Every `Hello` from one address, whatever the credential: a burst of 30,
 /// then one every two seconds. Profile sign-ins also pay the stricter
 /// quota in `auth`.

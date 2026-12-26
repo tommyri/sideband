@@ -26,8 +26,9 @@ pub const MAX_FRAME_LEN: usize = 1024 * 1024;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum FrameError {
-    /// The length prefix is larger than [`MAX_FRAME_LEN`].
-    #[error("frame of {len} bytes exceeds the {MAX_FRAME_LEN} byte limit")]
+    /// The length prefix is larger than [`MAX_FRAME_LEN`], or than the lower
+    /// limit the reader set.
+    #[error("frame of {len} bytes exceeds the limit")]
     TooLarge {
         /// Payload length from the prefix, in bytes.
         len: usize,

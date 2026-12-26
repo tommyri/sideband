@@ -360,6 +360,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | QUIC sessions, pending included | validated address | 32 | handshake refused |
 | QUIC connections accepted, whether or not they sign in | validated address | burst 64, then 1 per s; a refused one is not counted | handshake refused |
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
+| Message before sign-in | connection | 64 KiB | closed |
 | Unread stream data before sign-in | connection | 64 KiB, on the control stream only; datagrams are dropped | the sender waits |
 | Unread stream data after sign-in | connection | 4 MiB, 1.25 MB per stream, 64 incoming video streams | the sender waits |
 | Unread datagrams | connection | 512 KiB | oldest dropped |

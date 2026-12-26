@@ -137,6 +137,9 @@ struct Metadata {
 
 const PUBLIC_ICON: &str = "/api/v1/server/icon";
 const MAX_ICON: usize = 2 * 1024 * 1024;
+/// Memory for a logo's colour profile. A small file can unpack to a huge one,
+/// and the server that sends it is not trusted with this computer's memory.
+const MAX_ICON_PROFILE: u64 = 4 * 1024 * 1024;
 
 /// Connect once over QUIC and report the certificate the server presented
 /// and the trust that would apply to it.
@@ -439,6 +442,7 @@ pub async fn get_public_server_icon(
 }
 
 async fn public_server_icon(input: &ProbeInput, pins: &dyn PinStore) -> Result<String, ApiError> {
+    use image::ImageDecoder as _;
     let address = ss_client_core::ServerAddr::new(&input.host, input.port)
         .map_err(super::commands::api_error)?;
     let policy = pins
@@ -459,14 +463,10 @@ async fn public_server_icon(input: &ProbeInput, pins: &dyn PinStore) -> Result<S
         })
         .ok_or_else(|| ApiError::new("icon", "Unsupported server logo."))?;
     let bytes = read_bounded(response, MAX_ICON).await?;
-    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
-        .with_guessed_format()
-        .map_err(|_| ApiError::new("icon", "Invalid server logo."))?;
-    if reader.format() != Some(mime)
-        || !reader
-            .into_dimensions()
-            .is_ok_and(|(w, h)| (1..=4096).contains(&w) && (1..=4096).contains(&h))
-    {
+    if !logo(&bytes, mime).is_some_and(|logo| {
+        let (w, h) = logo.dimensions();
+        (1..=4096).contains(&w) && (1..=4096).contains(&h)
+    }) {
         return Err(ApiError::new("icon", "Invalid server logo."));
     }
     Ok(format!(
@@ -474,6 +474,21 @@ async fn public_server_icon(input: &ProbeInput, pins: &dyn PinStore) -> Result<S
         mime.to_mime_type(),
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
+}
+
+/// Opens a logo that must be in `format`, without decoding its pixels. A colour
+/// profile over [`MAX_ICON_PROFILE`] is left out.
+fn logo(bytes: &[u8], format: image::ImageFormat) -> Option<impl image::ImageDecoder + '_> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    if reader.format() != Some(format) {
+        return None;
+    }
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_ICON_PROFILE);
+    reader.limits(limits);
+    reader.into_decoder().ok()
 }
 
 /// Explicit migration: verify both transports before replacing a legacy pin.
@@ -1240,6 +1255,30 @@ mod tests {
         quic.abort();
         https.abort();
         endpoint.close(0, b"test complete");
+    }
+
+    #[test]
+    fn a_logo_cannot_unpack_a_huge_colour_profile() {
+        use image::{ImageDecoder, ImageEncoder, ImageFormat, codecs::png::PngEncoder};
+        let png = |profile: usize| {
+            let mut out = Vec::new();
+            let mut encoder = PngEncoder::new(&mut out);
+            encoder.set_icc_profile(vec![0; profile]).unwrap();
+            encoder
+                .write_image(&[0; 3], 1, 1, image::ExtendedColorType::Rgb8)
+                .unwrap();
+            out
+        };
+        let huge = png(64 * 1024 * 1024);
+        assert!(huge.len() < super::MAX_ICON);
+        let mut opened = super::logo(&huge, ImageFormat::Png).unwrap();
+        assert_eq!(opened.dimensions(), (1, 1));
+        assert_eq!(opened.icc_profile().unwrap(), None);
+        // An ordinary one is kept, so the limit is what left the other out.
+        let small = png(512 * 1024);
+        let mut opened = super::logo(&small, ImageFormat::Png).unwrap();
+        assert_eq!(opened.icc_profile().unwrap().unwrap().len(), 512 * 1024);
+        assert!(super::logo(&small, ImageFormat::Jpeg).is_none());
     }
 
     async fn assert_native_logo(client: &Client, input: &ProbeInput, pins: &dyn PinStore) {

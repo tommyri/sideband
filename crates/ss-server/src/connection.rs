@@ -563,12 +563,16 @@ impl Server {
         let mut stream = timeout(OPEN_TIMEOUT, connection.accept_control())
             .await
             .map_err(|_| Error::Timeout)??;
+        stream.limit_frames(limits::HELLO_FRAME);
         let (request_id, mut hello) = self.receive_hello(connection, &mut stream, peer).await?;
         match self
             .authenticate(&mut hello, connection.quic(), peer, request_id)
             .await
         {
-            Ok(authed) => Ok((stream, hello, request_id, authed)),
+            Ok(authed) => {
+                stream.limit_frames(ss_proto::frame::MAX_FRAME_LEN);
+                Ok((stream, hello, request_id, authed))
+            }
             Err(envelope) => reject(connection, &mut stream, &envelope).await,
         }
     }

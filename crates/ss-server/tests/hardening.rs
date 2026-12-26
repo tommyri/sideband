@@ -365,6 +365,40 @@ async fn every_session_of_an_address_can_reconnect_at_once() {
     }
 }
 
+/// The largest frame is for members. A stranger's first message is cut off at
+/// its length, before the server makes room for it.
+#[tokio::test]
+async fn a_long_message_is_refused_before_sign_in_only() {
+    let world = World::new().await;
+    let long = "x".repeat(ss_server::limits::HELLO_FRAME);
+    let mut stranger = world.session().await;
+    let mut hello = token_hello("unknown");
+    hello.client_name.clone_from(&long);
+    // The server may close the connection before all of it is sent.
+    let _ = stranger
+        .stream
+        .send(&v1::ClientEnvelope {
+            request_id: 1,
+            msg: Some(Msg::Hello(hello)),
+        })
+        .await;
+    let closed = timeout(DEADLINE, stranger.connection.quic().closed())
+        .await
+        .unwrap();
+    assert!(
+        closed.to_string().contains("invalid control frame"),
+        "{closed}"
+    );
+
+    let (_, mut member, general) = world.owner().await;
+    // Refused for its content, over a connection that stays open.
+    let refused = member.call(send(&general, &long, Vec::new())).await;
+    assert_eq!(error_of(&refused).code, i32::from(v1::ErrorCode::Invalid));
+    assert!(is_ack(
+        &member.call(send(&general, "short", Vec::new())).await
+    ));
+}
+
 #[tokio::test]
 async fn video_streams_open_only_after_sign_in() {
     let world = World::new().await;
