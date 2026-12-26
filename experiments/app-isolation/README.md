@@ -229,7 +229,9 @@ the 24 busy programs filled the processor.
 
 It uses its own identity and data folder, so a real Sideband profile is
 untouched. Keep the screen unlocked, or the drawing numbers mean nothing.
-Start from the repository root, with a clean `apps/desktop`.
+Start from the repository root, with a clean `apps/desktop`, at commit `9d9a688e`.
+Later versions have the [real runner](../../docs/plan/07-sideband-apps.md#running-app-code),
+and both would open the main window, so this test doesn't work there.
 
 ```bash
 git apply experiments/app-isolation/test.patch

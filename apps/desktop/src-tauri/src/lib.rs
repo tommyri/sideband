@@ -1,4 +1,5 @@
 mod admin;
+mod app_worker;
 mod attachments;
 mod audio;
 mod audit;
@@ -348,6 +349,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         state.diagnostics.restore(&folder);
     }
     app.manage(state);
+    app_worker::open_main_window(app)?;
     // macOS dispatches URL opens to the running app without a second
     // process. The main window may be minimized or hidden in the tray.
     #[cfg(target_os = "macos")]

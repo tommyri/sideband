@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { searchForWorkspaceRoot } from 'vite'
+import { searchForWorkspaceRoot, type Connect, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 // `pnpm build` runs once per window, so each window loads one script and one
@@ -8,8 +9,24 @@ import { defineConfig } from 'vitest/config'
 // share chunks and load `styles.css` before the feature styles it overrides.
 const pages: Record<string, string> = { viewer: 'viewer.html', diagnostics: 'diagnostics.html' }
 
+// Packaged builds get this header from src-tauri/src/app_worker.rs. Without it
+// the worker runs no app, so development needs the same one.
+const protectApps: Connect.NextHandleFunction = (request, response, next) => {
+  if (request.url?.split('?')[0] === '/app-worker.js')
+    response.setHeader(
+      'Content-Security-Policy',
+      readFileSync(new URL('app-worker-policy.txt', import.meta.url), 'utf8').trim(),
+    )
+  next()
+}
+const appWorker: Plugin = {
+  name: 'app-worker-policy',
+  configureServer: (server) => void server.middlewares.use(protectApps),
+  configurePreviewServer: (server) => void server.middlewares.use(protectApps),
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), appWorker],
   clearScreen: false,
   server: {
     port: 1420,
