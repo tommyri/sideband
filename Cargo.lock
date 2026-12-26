@@ -3034,10 +3034,10 @@ dependencies = [
  "bytes",
  "derive_more",
  "hex",
- "kio",
+ "kio 0.6.4",
  "lazy_static",
  "moq-json",
- "moq-net",
+ "moq-net 0.3.24",
  "regex",
  "serde",
  "serde_json",
@@ -3853,6 +3853,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "kio"
+version = "0.7.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9ba2cfebe0414acb3d6c6bb87b94f742715484078d90bfb67679dc3d7d6a375"
+dependencies = [
+ "crossbeam-epoch",
+ "kio-macros",
+ "libc",
+ "nix 0.32.0",
+ "parking_lot 0.13.0",
+ "rand 0.10.3",
+ "smallvec",
+]
+
+[[package]]
+name = "kio-macros"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b704c60eef53f3e1b501a0c18d62464320c4f2121685bb5c542cec4c712a5d41"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "kixel-net"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ae2e72fce4bf1e0da0ef97aa6aa38f7e2a78c80de40ae1b296e5ac88a0d93c7"
+dependencies = [
+ "arrayvec",
+ "bytes",
+ "kio 0.7.4",
+ "rand 0.10.3",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4262,9 +4302,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fea7beba2a385f47b536aedc0e3799544d5442f7643f3cde9cf9133c56f12e2"
 dependencies = [
  "bytes",
- "kio",
+ "kio 0.6.4",
  "moq-flate",
- "moq-net",
+ "moq-net 0.3.24",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -4287,9 +4327,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95bde5d77d2ddc9ab0c4d5f0cc26ac98f22393fa979ef2db73228b892061cedf"
 dependencies = [
  "bytes",
- "kio",
+ "kio 0.6.4",
  "moq-flate",
- "moq-net",
+ "moq-net 0.3.24",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -4304,7 +4344,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e9a1077910632796282e0087d9f11cbcee94dd19aed58dcbdecd8d913f82c67a"
 dependencies = [
  "bytes",
- "moq-net",
+ "moq-net 0.3.24",
  "thiserror 2.0.21",
 ]
 
@@ -4332,13 +4372,13 @@ dependencies = [
  "ebml-iterable",
  "h264-parser",
  "hang",
- "kio",
+ "kio 0.6.4",
  "memchr",
  "moq-binary",
  "moq-json",
  "moq-loc",
  "moq-msf",
- "moq-net",
+ "moq-net 0.3.24",
  "mp4-atom",
  "mpeg2ts",
  "num_enum",
@@ -4357,14 +4397,14 @@ dependencies = [
 
 [[package]]
 name = "moq-net"
-version = "0.3.21"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e069329fa033f1a336e61f3cff8042860b5108deb9a460c9d3f557cd831a21df"
+checksum = "cfa16dd464a514a51f04fd833addb027c1e87d6b67e3d7df4036eed64b6583c1"
 dependencies = [
  "arrayvec",
  "bytes",
  "futures",
- "kio",
+ "kio 0.6.4",
  "moq-pattern",
  "num_enum",
  "rand 0.10.3",
@@ -4374,6 +4414,27 @@ dependencies = [
  "tracing",
  "web-async",
  "web-transport-trait",
+]
+
+[[package]]
+name = "moq-net"
+version = "0.22.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b65a209a3fa47b8ce963c22e25594e36caf7a99bebd55b0a34dd463f20ffb405"
+dependencies = [
+ "arrayvec",
+ "bytes",
+ "flate2",
+ "hashbrown 0.17.1",
+ "kio 0.7.4",
+ "kixel-net",
+ "num_enum",
+ "rand 0.10.3",
+ "rangemap",
+ "serde",
+ "thiserror 2.0.21",
+ "tracing",
+ "url",
 ]
 
 [[package]]
@@ -4440,7 +4501,7 @@ dependencies = [
  "libloading 0.9.0",
  "linux-raw-sys",
  "moq-mux",
- "moq-net",
+ "moq-net 0.3.24",
  "moq-nvenc",
  "moq-v4l",
  "moq-vaapi",
@@ -4649,6 +4710,18 @@ name = "nix"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
 dependencies = [
  "bitflags 2.13.2",
  "cfg-if",
@@ -6382,6 +6455,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
+name = "rangemap"
+version = "1.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
 name = "rapidhash"
 version = "4.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7451,7 +7530,7 @@ dependencies = [
  "infer",
  "libc",
  "mach2 0.6.0",
- "moq-net",
+ "moq-net 0.22.4",
  "moq-video",
  "objc2",
  "objc2-app-kit",
@@ -8065,7 +8144,7 @@ version = "0.1.3"
 dependencies = [
  "bytes",
  "hang",
- "moq-net",
+ "moq-net 0.22.4",
  "moq-video",
  "thiserror 2.0.21",
  "tokio",
