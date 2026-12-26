@@ -107,6 +107,26 @@ Wayland portal behaviour (T-050 acceptance matrix).
   the wait before the first repeat, and buttons never repeat.
 - A numpad key counts as down under its virtual key for either NumLock state.
 
+### 26 December 2026
+
+- Tried on a Windows 11 PC (build 26300, not elevated) at `961420b5`. The
+  `ss-input` tests passed, including the one that sends real input.
+- A console probe printed every edge while a person pressed, without a
+  release delay. V, Mouse4 and Mouse5 held for over 5 seconds gave one press
+  and one release each. 82 quick taps all closed again. V stayed open while
+  other keys were pressed, and so did Numpad 1 with NumLock on and off.
+- With V held, Win+L gave a release about 0.2 seconds after the lock screen
+  appeared, and nothing more after sign-in. The elevation prompt gave a
+  release within 0.2 seconds, and a new press on return because V was still
+  held.
+- In a release build of the app with Mouse5 and the 150 ms release delay,
+  voice packets reached a local server for all 15 presses and at no other
+  time. They started 26 to 45 ms after the press and ended 188 to 225 ms
+  after the release.
+- Not tried: a release missed during sleep, a release delay of 0 ms in the
+  app, and remapped inputs. Nobody listened at the other end, and the window
+  in front was not recorded.
+
 ### Outstanding installed checks
 
 All three [platform cells](ACCEPTANCE.md) remain open. Use the
