@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { friendlyError } from '../onboarding/validation'
 import { retryPhoto, saveProfileDetails, type PhotoAction, type ProfileDetails } from './details'
 
+// `ss_core::photo` has the same limits: 512 px, and 144 KiB before base64.
+const photoSide = 512
+const photoLength = 'data:image/jpeg;base64,'.length + 192 * 1024
+
 async function readPhoto(file: File) {
   if (
     !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
@@ -19,12 +23,13 @@ async function readPhoto(file: File) {
       throw new Error('Could not open this photo.')
     }
     const size = Math.min(image.naturalWidth, image.naturalHeight)
+    const side = Math.min(size, photoSide)
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 128
+    canvas.width = canvas.height = side
     const context = canvas.getContext('2d')
     if (!context || !size) throw new Error('Could not open this photo.')
     context.fillStyle = '#202832'
-    context.fillRect(0, 0, 128, 128)
+    context.fillRect(0, 0, side, side)
     context.drawImage(
       image,
       (image.naturalWidth - size) / 2,
@@ -33,10 +38,16 @@ async function readPhoto(file: File) {
       size,
       0,
       0,
-      128,
-      128,
+      side,
+      side,
     )
-    return canvas.toDataURL('image/jpeg', 0.85)
+    let photo = ''
+    // Only a very detailed photo needs more than the first quality.
+    for (const quality of [0.85, 0.7, 0.5]) {
+      photo = canvas.toDataURL('image/jpeg', quality)
+      if (photo.length <= photoLength) break
+    }
+    return photo
   } finally {
     URL.revokeObjectURL(url)
   }

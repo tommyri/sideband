@@ -4,6 +4,7 @@ use super::{Record, record, storage_error};
 use crate::{persistence::SavedServer, types::ApiError};
 use serde::{Deserialize, Serialize};
 use ss_client_core::Client;
+use ss_core::photo;
 #[cfg(test)]
 use ss_net::pins::TrustPolicy;
 use ss_net::pins::{PinStore, ServerId};
@@ -63,7 +64,7 @@ pub(super) fn valid_photo(photo: Option<&str>) -> bool {
     let Some(encoded) = photo.strip_prefix("data:image/jpeg;base64,") else {
         return false;
     };
-    if encoded.len() > 64 * 1024 {
+    if encoded.len() > photo::MAX_UPLOAD.div_ceil(3) * 4 {
         return false;
     }
     let Ok(bytes) = STANDARD.decode(encoded) else {
@@ -71,7 +72,7 @@ pub(super) fn valid_photo(photo: Option<&str>) -> bool {
     };
     let reader =
         image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Jpeg);
-    matches!(reader.into_dimensions(), Ok((w, h)) if w == h && (1..=128).contains(&w))
+    matches!(reader.into_dimensions(), Ok((w, h)) if w == h && (1..=photo::MAX_SIDE).contains(&w))
         && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
 }
 
@@ -258,6 +259,30 @@ mod tests {
                 fingerprint: Fingerprint::try_from("ab".repeat(32)).unwrap(),
             },
         }
+    }
+
+    #[test]
+    fn photos_are_square_and_within_the_size_limits() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let encoded = |width, height, padding| {
+            let mut jpeg = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(width, height)
+                .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+                .unwrap();
+            let mut jpeg = jpeg.into_inner();
+            jpeg.resize(jpeg.len().max(padding), 0);
+            format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg))
+        };
+        for side in [128, photo::MAX_SIDE] {
+            assert!(valid_photo(Some(&encoded(side, side, photo::MAX_UPLOAD))));
+        }
+        assert!(!valid_photo(Some(&encoded(512, 256, 0))));
+        assert!(!valid_photo(Some(&encoded(513, 513, 0))));
+        assert!(!valid_photo(Some(&encoded(
+            512,
+            512,
+            photo::MAX_UPLOAD + 1
+        ))));
     }
 
     #[test]

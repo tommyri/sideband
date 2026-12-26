@@ -32,7 +32,7 @@ use base64::Engine;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use ss_core::{Id, Permissions};
+use ss_core::{Id, Permissions, photo};
 use tokio::{io::AsyncReadExt, sync::mpsc};
 
 use super::member::{HttpError, caller};
@@ -151,13 +151,13 @@ async fn upload_photo(
     let user = caller(&state.auth, &headers).await?.user.id;
     state.uploads.check(&user).map_err(HttpError::RateLimited)?;
     let _transfer = state.transfers.enter(user)?;
-    let bytes = axum::body::to_bytes(body, 48 * 1024)
+    let bytes = axum::body::to_bytes(body, photo::MAX_UPLOAD)
         .await
         .map_err(|_| HttpError::Payload("photo is too large"))?;
     let jpeg = tokio::task::spawn_blocking(move || normalize_photo(&bytes))
         .await
         .map_err(|_| HttpError::Internal)?
-        .ok_or(HttpError::BadRequest("use a square JPEG up to 128 pixels"))?;
+        .ok_or(HttpError::BadRequest("use a square JPEG up to 512 pixels"))?;
     let saved = state
         .files
         .save(user, "photo.jpg", &jpeg)
@@ -176,17 +176,20 @@ fn normalize_photo(bytes: &[u8]) -> Option<Vec<u8>> {
     let reader =
         image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
     let (w, h) = reader.into_dimensions().ok()?;
-    if w != h || !(1..=128).contains(&w) {
+    if w != h || !(1..=photo::MAX_SIDE).contains(&w) {
         return None;
     }
     let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
         .ok()?
         .into_rgb8();
-    let mut clean = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut clean, 90)
-        .encode_image(&rgb)
-        .ok()?;
-    (clean.len() <= 64 * 1024).then_some(clean)
+    // A noisy picture can grow when it is encoded again at a high quality.
+    [90, 75, 50].into_iter().find_map(|quality| {
+        let mut clean = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut clean, quality)
+            .encode_image(&rgb)
+            .ok()?;
+        (clean.len() <= photo::MAX_STORED).then_some(clean)
+    })
 }
 
 async fn upload(

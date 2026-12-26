@@ -591,7 +591,8 @@ no member, credential or room labels.
   removed emoji's route answers `404`).
 - Request deadline 30 s, 300 s for attachment transfers (`408`).
 - Body cap 64 KiB on every route; uploads alone keep their own cap (the
-  upload limit plus 256 KiB of multipart framing), and a custom emoji add
+  upload limit plus 256 KiB of multipart framing), a profile photo has
+  144 KiB, and a custom emoji add
   has the emoji image ceiling plus 64 KiB, with the image itself cut off at
   the server's current image limit.
 - `Content-Type`: webhook posts must be `application/json` (`415`); uploads

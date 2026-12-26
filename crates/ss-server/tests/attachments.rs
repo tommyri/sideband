@@ -456,9 +456,12 @@ fn photo(id: Option<Id>, revision: i64) -> Msg {
 
 async fn upload_photo(router: &axum::Router, token: &str, width: u32) -> (StatusCode, Value) {
     let mut bytes = std::io::Cursor::new(Vec::new());
-    image::RgbImage::new(width, width)
-        .write_to(&mut bytes, image::ImageFormat::Jpeg)
-        .unwrap();
+    // Detailed enough to pass the 64 KiB cap that other routes have.
+    image::RgbImage::from_fn(width, width, |x, y| {
+        image::Rgb([x ^ y, x * y / 64, y / 2].map(|v| v.to_le_bytes()[0]))
+    })
+    .write_to(&mut bytes, image::ImageFormat::Jpeg)
+    .unwrap();
     let mut jpeg = bytes.into_inner();
     jpeg.extend_from_slice(b"private-metadata");
     let response = router
@@ -488,7 +491,7 @@ async fn photo_is_private_until_published_and_stale_copies_cannot_undo_removal()
     let mut bea = world.connect().await;
     hello(&mut bea, bea_login).await;
     let router = world_router(&world).await;
-    let (status, response) = upload_photo(&router, &ada_token, 128).await;
+    let (status, response) = upload_photo(&router, &ada_token, 512).await;
     assert_eq!(status, StatusCode::OK);
     let id = id_from_b64(response["attachmentId"].as_str().unwrap());
     let uri = format!("/api/v1/attachments/{id}/photo.jpg");
@@ -517,12 +520,13 @@ async fn photo_is_private_until_published_and_stale_copies_cannot_undo_removal()
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        upload_photo(&router, &ada_token, 129).await.0,
+        upload_photo(&router, &ada_token, 513).await.0,
         StatusCode::BAD_REQUEST
     );
     let download = get_bytes(&router, Some(&bea_token), &uri).await;
     assert_eq!(download.status, StatusCode::OK);
     assert!(!download.body.ends_with(b"private-metadata"));
+    assert!((64 * 1024..=ss_core::photo::MAX_STORED).contains(&download.body.len()));
     ack_user(&command(&mut ada, 3, photo(None, 2)).await);
     assert!(
         next_member(&mut bea)

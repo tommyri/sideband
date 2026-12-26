@@ -5,7 +5,7 @@ use crate::commands::{api_error, parse_server_id};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use ss_client_core::{Client, ConnectionState, v1};
-use ss_core::{Id, Timestamp};
+use ss_core::{Id, Timestamp, photo};
 use ss_net::pins::ServerId;
 use std::{path::Path, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager, State};
@@ -249,12 +249,12 @@ pub async fn load_member_photo(
     }
     let session = client.attachment_session().await.map_err(api_error)?;
     let jpeg = session
-        .download_with_progress(avatar, "photo.jpg", 64 * 1024, |_| {})
+        .download_with_progress(avatar, "photo.jpg", photo::MAX_STORED, |_| {})
         .await
         .map_err(api_error)?;
     let reader =
         image::ImageReader::with_format(std::io::Cursor::new(&jpeg), image::ImageFormat::Jpeg);
-    if !matches!(reader.into_dimensions(), Ok((w,h)) if w == h && (1..=128).contains(&w))
+    if !matches!(reader.into_dimensions(), Ok((w,h)) if w == h && (1..=photo::MAX_SIDE).contains(&w))
         || state
             .client(&server)
             .is_none_or(|active| !Arc::ptr_eq(&active, &client))
