@@ -1,0 +1,101 @@
+/* The way to a review. Its colors are the same in both themes. */
+.review-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 96px;
+  margin-bottom: 20px;
+  padding-inline: 24px;
+  border-radius: 12px;
+  overflow: hidden;
+  color: #f2f5f6;
+  background: linear-gradient(#2b2553, #5d3a68 60%, #a85f70);
+  > div:not(.review-skyline, .review-train) {
+    display: grid;
+    gap: 2px;
+    margin-right: auto;
+    min-width: 0;
+    z-index: 1;
+  }
+  strong {
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 26px;
+  }
+  span {
+    font-size: 13px;
+    line-height: 20px;
+    opacity: 0.82;
+  }
+  .button {
+    z-index: 1;
+    flex: none;
+    width: 96px;
+    min-height: 40px;
+    padding-inline: 0;
+    border-color: transparent;
+  }
+  .button:not(.primary) {
+    background: #202a34;
+    color: #f2f5f6;
+  }
+  .button:not(.primary):hover {
+    background: #293641;
+  }
+}
+.review-skyline {
+  position: absolute;
+  inset: 0 238px 0 46%;
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  > span {
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+    opacity: 1;
+  }
+}
+.review-row[data-year='true'] {
+  background: linear-gradient(#1b2350, #4a4a80 60%, #b98199);
+}
+.review-train {
+  position: absolute;
+  inset: 0 193px 0 36%;
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  svg {
+    flex: none;
+    height: 100%;
+  }
+  &[data-size='compact'] {
+    right: 204px;
+    display: none;
+  }
+}
+.stats-screen .review-row {
+  margin-bottom: 16px;
+}
+.stats-screen .review-skyline {
+  right: 148px;
+}
+@container directory (width < 1100px) {
+  .review-row {
+    height: 84px;
+    margin-bottom: 12px;
+    padding-inline: 20px;
+  }
+  .review-train[data-size='desktop'] {
+    display: none;
+  }
+  .review-train[data-size='compact'] {
+    display: flex;
+  }
+}
+@container directory (width < 620px) {
+  .review-row :is(.review-skyline, .review-train) {
+    display: none;
+  }
+}

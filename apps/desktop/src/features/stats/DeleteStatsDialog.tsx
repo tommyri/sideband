@@ -64,7 +64,8 @@ export function DeleteStatsDialog({
         </button>
       </header>
       <p id={id + '-text'}>
-        This deletes everything Sideband has recorded about your time in voice and screen sharing.
+        This deletes everything Sideband has recorded about your time in voice, screen sharing and
+        messages. The messages themselves stay.
       </p>
       <p id={id + '-detail'} className="stats-delete-detail">
         {synced && 'Your other computers and sync servers delete theirs when they’re next online. '}

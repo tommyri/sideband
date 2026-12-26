@@ -1,4 +1,5 @@
-//! A member's own record of their time in voice and screen sharing.
+//! A member's own record of their time in voice and screen sharing, and of
+//! how much they write.
 //!
 //! Facts are recorded and stats are worked out later, so a new stat can cover
 //! time that has already passed. The host samples what is going on once a
@@ -6,16 +7,22 @@
 //! stats: they leave the computer encrypted, for the member's sync servers and
 //! backups.
 //!
+//! Text activity is counted by each server, see [`TextMonth`].
+//!
 //! Never add sound, message text, window titles or anything about a room the
 //! member is not in. The plan is in `docs/plan/notes/usage-stats.md`.
 
 mod month;
 mod part;
 mod recorder;
+mod text;
 
 pub use month::{Month, MonthError};
 pub use part::{PartId, pack, unpack};
 pub use recorder::{Entry, Recorder, Sample, ShareSample, VoiceSample, WatchSample};
+pub use text::{
+    EmojiCount, Reactions, TextCounts, TextMonth, TextRoom, TextRoomKind, TopMessage, text_due,
+};
 
 use std::collections::BTreeMap;
 
@@ -173,7 +180,7 @@ impl Record {
 pub struct Names {
     /// The server.
     pub server: String,
-    /// Voice rooms.
+    /// Voice rooms and text channels.
     #[serde(default)]
     pub rooms: BTreeMap<Id, String>,
     /// Members.

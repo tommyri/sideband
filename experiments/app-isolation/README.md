@@ -180,15 +180,50 @@ at normal priority. One run of each on the first Mac, with the speakers:
 | 14 other busy programs and 14 stuck apps | 122 ms | 3 ms |
 
 Other busy programs alone did no harm here, so on a Mac the fix matters for app
-code. That isn't measured on Windows.
+code. Windows 11 was the same with up to 14 stuck apps, [see below](#results-on-windows-11--26-december-2026).
 
 What this doesn't show:
 
-- **An ordinary Windows computer.** Windows Server shares out time between
-  programs differently from Windows 11.
 - **Memory on macOS 15 and 26.** The test app was set too small there, so one of
   the two memory checks never reached its limit.
-- Real speakers and an open microphone on any of these systems.
+- Real speakers on these systems, and an open microphone anywhere.
+
+## Results on Windows 11 · 26 December 2026
+
+One ordinary computer: Windows 11 Pro 26H2, Core i7-13700K with 24 logical
+processors, 32 GB, WebView2 159. Real speakers at volume zero, microphone closed.
+
+| Question | Result |
+|---|---|
+| Can app code get out? | **No.** Without protection it got out the same 8 ways |
+| Do harmful layouts get through? | **No**, 16 of 16 refused, the slowest in 22 ms |
+| Does a stuck app stop? | **Yes**, 76 of 76, usually in 2.3 s, slowest 2.5 s |
+| Longest freeze of the page with 20 live cards | 0.02 s |
+| Memory of an app stopped at 1 GB extra | Reached 2.9 GB extra, and all of it came back |
+
+Voice, in four runs with the fix and four without. One of each four also ran 24
+other busy programs.
+
+| While running | Silent gaps in each run, with the fix | Without it | Latest network thread, with the fix | Without it |
+|---|---|---|---|---|
+| 1 to 14 stuck apps | 0 | 0 | 16 ms | 17 ms |
+| **24 stuck apps, one for every logical processor** | **1 to 5** | **1 to 2** | 17 ms | 31 ms |
+| 10 stuck apps, restarting | 0 to 1 | 0 to 2 | 17 ms | 17 to 81 ms |
+
+- **The limit on working apps is what protects voice here.** With an app on every
+  logical processor, the thread that mixes sound also ran 22 to 35 ms late, and
+  the fix doesn't change that. With up to 14 there was no gap and no lost packet,
+  even beside 24 other busy programs. Nothing between 14 and 24 was tried.
+- **The fix still helps,** mostly when apps restart in a loop. Restarting apps
+  pile up, because each one runs for 2 more seconds. The one gap with the fix
+  came with the 24 other programs.
+- **Lost packets with 24 stuck apps are real at least once.** In one run with the
+  fix, Sideband missed 52 packets while the separate listener missed none. In the
+  other runs the test users fell behind too, so those losses prove nothing.
+- **About 15 ms is the resting value on this computer,** with nothing running.
+
+One computer and one evening. Other programs were open, and nobody checked that
+the 24 busy programs filled the processor.
 
 ## Run it again on a Mac
 

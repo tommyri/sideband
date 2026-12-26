@@ -365,9 +365,36 @@ skin tone for each server in the emoji picker.
 ## Your stats
 
 Sideband counts your time in voice rooms, who you spent it with, how much you
-talked, and the screens you shared or watched. It never records what anyone
-says, writes or shows. Nobody else can see your stats, and there is no page
-for them in the app yet.
+talked, the screens you shared or watched, and your messages and reactions. It
+never keeps what anyone says, writes or shows. Nobody else can see your stats.
+
+Choose **Your stats** on Home, or **Open your stats** in **Settings → Privacy**.
+The page shows one month or one year across all your servers. Use the arrows
+beside the month, or the Left and Right keys, to go back and forth. In the night
+sky, each tower is a day or a month: point at one for its numbers. Time alone in
+a room is shown apart and never counts as time with friends.
+
+A day runs from 06:00 to 06:00, so a late night belongs to the day it began.
+Parts without anything in them are left out. **Open** beside your most loved
+message goes to it, if you are connected to that server and it is still there.
+
+From 1 July 2027 at 06:00, Home has **Your first half of 2027**: January to June as
+a short story. Choose **Watch**, then **Next**, or use the Left and Right keys.
+Escape closes it. **Not now** removes it from Home. In August it leaves Home by
+itself. You always find it under **Your stats → Year** for 2027. Parts without enough in
+them are left out, and with very little there is no story.
+
+From 15 December 2027 at 06:00, Home has **Your 2027**: the whole year as one
+train ride. It works the same way, counts until New Year is over, and leaves Home
+in February. Under **Your stats → Year** you find it beside **First half**.
+
+On its last page, **Make a picture** gives a square picture of your year to save,
+or to copy and paste in a chat. Sideband makes it on your computer and never posts
+it. Your own name and photo are on it unless you turn them off. Names of friends
+and rooms are off until you turn them on, every time. Ask your friends first.
+
+Your servers count your messages and reactions when Sideband asks, so they go
+back to when you joined. The server needs a version that can do this.
 
 A message says so the first time you connect with a profile on a computer.
 Recording starts when that message is on screen. Open **Settings → Privacy →
@@ -376,7 +403,8 @@ what is there.
 
 With a sync server, your computers share your stats and the server keeps an
 encrypted copy. **Delete my stats** then also deletes them there and on your
-other computers, once they are online. Profile backups include your stats, and
+other computers, once they are online. Your messages stay, and only new ones
+are counted. Profile backups include your stats, and
 a backup file you have saved keeps its copy.
 
 ## Talk

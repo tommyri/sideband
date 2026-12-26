@@ -64,6 +64,7 @@ const ROUTES: &[(&str, &str, Input)] = &[
     ("POST", "/api/v1/messages/{id}/thumbnail", Nothing),
     ("GET", "/api/v1/messages/{id}/card/pictures/0", Nothing),
     ("GET", "/api/v1/me/photo", Nothing),
+    ("GET", "/api/v1/me/text-stats?from=0&to=1", Nothing),
     ("POST", "/api/v1/me/photo", Nothing),
     ("POST", "/api/v1/attachments", Form),
     ("GET", "/api/v1/attachments/{id}/a.png", Nothing),

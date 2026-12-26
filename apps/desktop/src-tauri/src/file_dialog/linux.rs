@@ -41,6 +41,7 @@ async fn choose(
     dialog.add_filter(filter);
     if let Some(name) = options.save_as {
         dialog.set_current_name(name);
+        dialog.set_do_overwrite_confirmation(true);
     }
     let result = match dialog.run_future().await {
         ResponseType::Accept => dialog.filename().map(Some).ok_or(()),

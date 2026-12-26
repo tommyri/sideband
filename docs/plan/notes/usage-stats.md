@@ -1,8 +1,8 @@
 # Your stats and the year in review
 
 Proposed on 25 December 2026. The recorder, the first notice, the settings, sync between
-computers and stats in backups are built. Text counts, the Your stats screen and the year in
-review are not.
+computers, stats in backups, text counts, the Your stats screen, the half-year review and the
+year in review are built. Nobody has used either review with a real half or whole year yet.
 
 Members get stats about their own time in Sideband all year, and a year in review in
 December 2027.
@@ -67,12 +67,25 @@ from a room the member isn't in.
 - the IDs of the five messages with the most reactions, never their text
 
 Quarter hours let the app sort counts into local days in every time zone, so the server doesn't
-need to know the member's. The server stores nothing new.
+need to know the member's. The server stores nothing new, and counts for one member at a time.
 
-The app keeps the answer for each month. It reads the current month again as it changes, and a
-finished month once more a week after it ends. After that the numbers stay, even if the member
-leaves the server or it shuts down. Deleted messages aren't counted if they were deleted before
-that last read.
+- **The member's own messages count in every room.** What others did counts only in rooms the member
+  can see now, so an answer never tells about a room they have lost.
+- **Not counted:** deleted messages, and reactions to your own messages from yourself. Links,
+  mentions and custom emoji aren't words. Languages without spaces get too few words.
+- **An older server** doesn't know the question. The app skips it without a message.
+
+The app asks for one UTC month at a time, newest first, back to when the member joined and at most
+ten years. It keeps each answer in that month's file. It asks about the current month again at most
+every six hours, about a finished month once when it has ended, and once more a week later. After
+that the numbers stay, even if the member leaves the server or it shuts down. Messages deleted
+before that last read aren't counted.
+One answer is enough for all of a member's computers that sync.
+
+Nothing is asked before the notice that mentions messages has been on screen, or while recording is
+off. Turning recording on again also counts what was written in between, since the server still has
+it. **Delete my stats** is different: nothing from before it is asked for again. The messages
+themselves stay.
 
 ### What counts as talking
 
@@ -93,6 +106,28 @@ is running, so counting there would lose time.
 ## The stats
 
 Everything here follows from the facts above.
+
+### On the Your stats screen
+
+The screen shows one month or one year across all servers. It opens from Home and from Settings →
+Privacy. It has the voice stats, your people with the time that was just the two of you, last one
+out, your week, home room, best streak, chat and screen sharing. For now it leaves out talking at
+once, new faces, long time no see, weeks in a row and the earliest morning. The facts for them are
+recorded, so they can come later.
+
+How the numbers are made:
+
+- **A day runs from 06:00 to 06:00.** A night then stays in one piece, also across the end of a month.
+  The first hours of 1 January belong to New Year's Eve and so to the old year.
+- **One evening** can have breaks of up to an hour.
+- **More or less than last month** is only said when all of that month was recorded. A month that is
+  still going on never gets "less than".
+- **Under a minute** is left out, and so is every part without anything in it.
+- **Reactions and replies** are counted by calendar month in UTC, because servers give them for the
+  month as a whole. Messages follow your own days.
+- **People are counted on each server.** Sideband can't tell that a member of two servers is one
+  person.
+- **A damaged month** is named on the screen where it is missing.
 
 ### Voice
 
@@ -202,7 +237,7 @@ so the app counts overlapping time once in totals.
 - **Nobody else sees your stats.** Hosts get no page for it, and there are no leaderboards. Apps
   and bots have no access.
 - **Sharing is a picture you choose to post.** It is made on your computer. Other people's names
-  and direct messages are left out unless you add them.
+  and room names are left out unless you add them. Direct and group conversations are never named.
 - Files on the computer are readable by anyone who can use that account, like
   other app data there.
 - We can't say "top 1% of listeners", because that needs everyone's data. Compare people with their
@@ -210,19 +245,67 @@ so the app counts overlapping time once in totals.
 
 ## Year in review
 
-- **Opens in mid-December** and keeps counting until New Year. It is made in the app and works offline.
-- **A story in about ten scenes:** hours, your people, your week, longest night, home room, chat,
-  emoji, sharing, a personality and one picture to share.
-- **A personality from simple rules**, such as Night owl, Host, Listener or Last one out. The app
-  shows the numbers behind it.
-- **Little data is fine.** Scenes without enough behind them are skipped. Someone who joined in
-  October gets "your first three months".
-- **Say what is missing.** If recording began in March, the review says "since March".
-- **Practice in July** with a half-year review for our own group. It tests real data with five
-  months left to fix things.
+The whole year, told as one train ride at night: January snow on the first scene, New Year on the
+last. The small train gets further with every scene. It is made in the app and works offline. The
+first one covers 2027.
+
+- **When.** It opens on 15 December at 06:00 local time and keeps counting until New Year's Eve is
+  over. Until then it says that it is still counting. Home shows the way in until February, or
+  until **Watch** or **Not now**, which is saved for each profile on each computer. After that it
+  stays on its year in Your stats, with **First half** beside it for the half-year review.
+- **Scenes:** first scene, time with friends, your people, your days, longest night, home station,
+  talking, chat, emoji, screen sharing, what you are, and everything in short.
+- **Enough for a scene:** the same limits as the [half-year review](#half-year-review). Your days
+  need 10 days with friends, and talking needs an hour of your own talk. With fewer than three
+  scenes between the first and the last, there is no review.
+- **Someone new** gets only their own months, such as "Your first three months".
+- **What you are** follows the same rules over the whole year. If the half-year review said
+  something else, the scene mentions it.
+- **From 2028,** the review says how much more time with friends there was than the year before.
+  It does so only when all of that year was recorded and there was more. Members are never
+  compared with each other.
+- **Make a picture** gives a square picture to save or copy. It is drawn on the computer, and
+  Sideband never posts it. The member's own name and photo are on it at first. Names of friends and
+  rooms are off every time until the member turns them on. Without them, it shows how many friends
+  there were and how long the longest night was. Direct and group conversations are never named.
 
 A review for a whole server can come later, from chat only. Voice would need members to agree to
 share theirs.
+
+## Half-year review
+
+January to June 2027, told as one night over the city from Your stats: dusk on the first scene,
+sunrise on the last. Everyone with enough stats gets it. It is worked out on their computer and
+works offline.
+
+- **When.** It opens on 1 July at 06:00 local time, when June's last night is over. Home shows the
+  way in until August, or until **Watch** or **Not now**, which is saved for each profile on each
+  computer. After that it stays on the 2027 page in Your stats.
+- **Scenes:** first scene, time with friends, your people, your week, longest night, home room,
+  chat, emoji, screen sharing, what you are, and everything in short.
+- **Enough for a scene:** 3 hours with friends for time and week, 1 hour for people, night, room and
+  screen sharing, 50 messages for chat, and 10 of one emoji. With fewer than three scenes between
+  the first and the last, there is no review.
+- **Someone new** gets only their own months, such as "Your first two months".
+- **Mistakes** are reported with **Report a problem** on the last scene. The report never includes
+  stats.
+
+What you are comes from the strongest of these. A second one is mentioned too. If none fits, the
+scene is left out. The rules about voice need 10 hours with friends on 10 evenings.
+
+| Name | Rule |
+|---|---|
+| Night owl | A quarter of the time with friends between 00:00 and 06:00 |
+| Early bird | A quarter of it between 06:00 and 12:00 |
+| Host | First to arrive on 3 of 10 evenings |
+| Last one out | Last to leave on 3 of 10 evenings |
+| Storyteller | Talks 1.5 times a fair share. In a room of four, that share is a quarter |
+| Listener | Talks half a fair share or less |
+| Showrunner | At least 5 hours of screen sharing, and a fifth of the time with friends |
+| Regular | There on 6 of 10 days since recording began |
+| Wordsmith | At least 500 messages, and less than 10 hours with friends |
+
+These limits are guesses until July. Check them against our own group before the year in review.
 
 ## Order of work
 
@@ -230,18 +313,20 @@ share theirs.
 |---|---|---|
 | 1 | Recorder, first notice, the on/off setting and Delete my stats. Built | Before 1 January 2027 |
 | 2 | Sync between computers, Delete my stats everywhere, and stats in backups. Built | With step 1 |
-| 3 | Text counts from servers, including history so far | January |
-| 4 | Your stats screen | Spring, after an approved FigCraft design |
-| 5 | Half-year review for our group | July |
-| 6 | Year in review | Design by September, ready by 1 December 2027 |
+| 3 | Text counts from servers, including history so far. Built | January |
+| 4 | Your stats screen. Built | Spring, after an approved FigCraft design |
+| 5 | Half-year review. Built, and opens on 1 July 2027 | July |
+| 6 | Year in review. Built, and opens on 15 December 2027 | Ready by 1 December 2027 |
 
 The later steps don't change what step 1 records, so the screens can be designed without hurry.
 
-**Step 1 in the code:** record types, recorder and calculations go in `ss-client-core`, without
+**In the code:** record types and the recorder are in `ss-client-core`, without
 files or a clock of their own, so tests can run a year in a moment. The
 [desktop shell](../../../apps/desktop/src-tauri/src/stats.rs) owns the files and tells the recorder what
 is going on once a second. A stay that a moderator moves to another room becomes two records, and the
-app joins them into one evening.
+app joins them into one evening. The
+[calculations](../../../apps/desktop/src-tauri/src/stats/summary.rs) are in the shell too, next to the types that the
+screen gets. They also have no files or clock of their own.
 
 **Checks that matter:** sleep and resume, a crash during a stay, midnight, New Year and clock
 changes, reconnecting, moving rooms, an open microphone in a quiet room, muting someone locally,
@@ -251,9 +336,12 @@ two computers, and deleting while another computer is offline.
 
 - **Sizes** come from generated records, not real use.
 - **Server cost:** with 500,000 messages over two years, counting one month for a very active member
-  took about 15 ms for each question, and a full year up to 175 ms. This ran on a Mac with the real
-  schema. A small VPS will be slower. The existing index on author is used.
-- **Not checked:** the talking level with real microphones, and the cost of counting words and links.
+  took about 0.2 seconds in all, words and links included. Most of it goes to reactions. This ran on
+  a Mac with the real schema and no new index. A small VPS will be slower.
+- **Opening the screen:** three years with 8 long stays a day and five busy servers took about 1.2
+  seconds in an unoptimized build on a Mac. Real use is far below that.
+- **Not checked:** the talking level with real microphones, and text counts on a real server with
+  years of messages.
 
 ## Decided
 

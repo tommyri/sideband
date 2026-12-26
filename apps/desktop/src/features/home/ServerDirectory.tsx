@@ -16,6 +16,9 @@ import {
 import { handle } from './accounts'
 import { Cover, Identity, Member, Modal } from './HomeControls'
 import { HomeProfiles } from './HomeProfiles'
+import { StatsIcon } from '../stats/StatsIcon'
+import { ReviewOffer } from '../stats/review/ReviewRow'
+import { returnedFromStats } from '../stats/returning'
 import { useServerActions } from './ServerActions'
 import './home.css'
 
@@ -135,6 +138,13 @@ export function ServerDirectory() {
       savedScroll = el.scrollTop
     }
   }, [])
+  useEffect(() => {
+    if (!returnedFromStats()) return
+    // The toolbar or the heading has the button, depending on the width.
+    for (const button of scroller.current!.querySelectorAll<HTMLElement>('[data-stats]'))
+      button.focus({ preventScroll: true })
+  }, [])
+  const { openStats } = useAppStore.getState()
   function change(layout: Layout) {
     setLayout(layout)
     try {
@@ -200,6 +210,10 @@ export function ServerDirectory() {
             <div>
               <House size={20} />
               Home
+              <button data-stats onClick={openStats}>
+                <StatsIcon />
+                Your stats
+              </button>
               <button onClick={() => setModal('profiles')}>
                 <Users size={20} />
                 Your profiles
@@ -215,6 +229,15 @@ export function ServerDirectory() {
                   {servers.filter((s) => s.status.kind === 'connected').length} connected
                 </p>
               </div>
+              <button
+                className="home-stats"
+                data-stats
+                aria-label="Your stats"
+                title="Your stats"
+                onClick={openStats}
+              >
+                <StatsIcon />
+              </button>
               <div role="group" aria-label="Layout">
                 <button
                   aria-label="Compact list"
@@ -235,6 +258,7 @@ export function ServerDirectory() {
               </div>
               {add}
             </header>
+            <ReviewOffer />
             {error && <p role="alert">{error}</p>}
             <p className="sr-only" role="status">
               {notice}

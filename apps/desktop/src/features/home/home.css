@@ -140,6 +140,12 @@
   margin-left: auto;
   min-height: 36px;
 }
+.home-toolbar button + button {
+  margin-left: 24px;
+}
+.home-stats {
+  display: none;
+}
 .home-toolbar svg,
 .home-heading p,
 .home-empty p,
@@ -650,6 +656,22 @@ button.home-switch {
   .home-heading h1 {
     font-size: 24px;
     line-height: 32px;
+  }
+  .home-stats {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin: 0 -4px 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+  }
+  .home-stats:hover {
+    background: var(--panel-hover);
+  }
+  .home-stats + [role='group'] {
+    margin-left: 0;
   }
   .home-startup {
     margin-top: 12px;

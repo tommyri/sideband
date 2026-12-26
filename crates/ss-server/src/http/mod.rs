@@ -25,5 +25,6 @@ pub mod profile_sync;
 pub mod role_admin;
 pub mod search;
 pub mod server_settings;
+pub mod text_stats;
 pub mod webhook_admin;
 pub mod webhooks;
