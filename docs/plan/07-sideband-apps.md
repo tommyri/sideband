@@ -169,13 +169,14 @@ on 25 December, with the changes in 4, 6 and 7. These parts are required, not op
    by seconds on Windows. [Built](../design/voice.md#playback-queue) for macOS and
    Windows. Linux needs nothing.
 7. A limit on how many apps may work at once, from the number of cores that
-   native code reports. Leave cores free: on Windows some voice packets are lost
-   when every core has a stuck app, even with the higher priority.
+   native code reports. Leave cores free: on Windows, voice gets gaps when every
+   core has a stuck app, even with the higher priority. On a Windows 11 computer
+   with 24 logical processors, 14 stuck apps did no harm and 24 did.
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
-Test it on an ordinary Windows 11 computer and on macOS 13, and with an open
-microphone, before anyone outside the project installs an app. If any of these fails, move app code
+It also held on an ordinary Windows 11 computer. Test it on macOS 13, and with an
+open microphone, before anyone outside the project installs an app. If either fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 
