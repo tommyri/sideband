@@ -27,6 +27,7 @@ import {
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
+import './apps.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'

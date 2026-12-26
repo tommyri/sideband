@@ -155,15 +155,18 @@ packaged build on one Mac on 22 December. It passed [during voice](../../experim
 and [on Windows, Linux, macOS 15 and macOS 26](../../experiments/app-isolation/README.md#results-on-other-systems--25-december-2026)
 on 25 December, with the changes in 4, 6 and 7. These parts are required, not optional:
 
-1. A worker for each app, with a policy that allows only that app's own script.
-2. A starter script that removes everything but plain JavaScript first.
-3. Size limits inside the worker, and a check of every view on the page.
+1. A worker for each app, with a policy that lets it load nothing at all. The page
+   gives it the app's code. The test let the worker load one script instead, but
+   then development and releases would have needed different policies. **Built.**
+2. A starter script that removes everything but plain JavaScript first. It runs no
+   app if the policy is missing. **Built.**
+3. Size limits inside the worker, and a check of every view on the page. **Built.**
 4. A time limit and a memory limit, measured in native code. The system has
    no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
    3.5 on Linux, so the limit is 4 seconds everywhere. The app keeps taking
    memory until then, so leave room for that. Never start an app again before the
    old one is gone.
-5. The same protection in development mode, which skips it today.
+5. The same protection in development mode. **Built.**
 6. Higher priority for Sideband's own network threads than for app code. Without
    it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
    by seconds on Windows. [Built](../design/voice.md#playback-queue) for macOS and
@@ -179,6 +182,26 @@ It also held on an ordinary Windows 11 computer. Test it on macOS 13, and with a
 open microphone, before anyone outside the project installs an app. If either fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
+
+The first part of the runner is in `apps/desktop/src/features/apps`, with the
+worker in `apps/desktop/public/app-worker.js`. Nothing in Sideband uses it yet. An
+app calls `app()` once. Its `view` gets data and returns parts in the
+[card format](notes/card-format.md), nested as it likes. A button names an action
+and can carry a value, and the action returns the changes the app wants:
+
+```js
+app({
+  view: ({ votes }) => [
+    { text: `${votes} votes`, as: 'title' },
+    { button: 'Vote', does: 'vote', with: 1 },
+  ],
+  actions: { vote: ({ votes }, more) => [{ set: 'votes', to: votes + more }] },
+})
+```
+
+The SDK will write this for authors. What a change looks like is decided with
+[shared data](https://github.com/tommyri/sideband/issues/243). Pictures are refused
+until apps can bring their own.
 
 ### Who checks what
 

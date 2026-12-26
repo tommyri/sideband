@@ -172,6 +172,15 @@ fn import_scanner_reads_named_and_multiline_imports() {
     );
 }
 
+/// Tauri would open the window before the shell can protect apps in it.
+#[test]
+fn the_shell_opens_the_main_window_itself() {
+    let windows = json("tauri.conf.json")["app"]["windows"].clone();
+    assert_eq!(windows.as_array().unwrap().len(), 1);
+    assert_eq!(windows[0]["label"], "main");
+    assert_eq!(windows[0]["create"], false);
+}
+
 /// Tauri merges `--config` files as a JSON merge patch, so the overlay's
 /// `windows` array replaces the base array instead of merging into it.
 #[test]
