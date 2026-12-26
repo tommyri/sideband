@@ -5,6 +5,10 @@
 // The policy in app-worker-policy.txt is the second layer. Without that policy
 // it refuses to run anything. The page sends one question at a time and gets
 // text back. docs/plan/07-sideband-apps.md has the reasons.
+//
+// App code must only run while it answers a question, or the page can't limit
+// it. So an answer waits until the app's promises have settled, and nothing is
+// left that could wake the app up later.
 ;(() => {
   const PARTS = 5000
   const DEPTH = 40
@@ -24,12 +28,17 @@
   const load = self.importScripts.bind(self)
   const post = self.postMessage.bind(self)
   const listen = self.addEventListener.bind(self)
+  const { name: lock, navigator } = self
+  const hold = navigator.locks && navigator.locks.request.bind(navigator.locks)
+  const { port1: here, port2: there } = new MessageChannel()
+  const later = there.postMessage.bind(there)
   const run = self.eval
   const { apply, getPrototypeOf, ownKeys } = Reflect
   const { isArray } = Array
   const { freeze, defineProperty, prototype: plain } = Object
   const { hasOwnProperty } = plain
   const { slice } = String.prototype
+  const { test } = RegExp.prototype
   const { stringify } = JSON
   const text = String
 
@@ -63,6 +72,20 @@
       }
     return left
   }
+
+  // Code that is made from text could use import(), which finishes later.
+  const removeNewCode = () => {
+    const refuse = function () {
+      throw new TypeError('An app can’t make new code while it runs.')
+    }
+    refuse.prototype = Function.prototype
+    const kinds = [function () {}, function* () {}, async function () {}, async function* () {}]
+    for (const kind of kinds) defineProperty(getPrototypeOf(kind), 'constructor', { value: refuse })
+    defineProperty(globalThis, 'Function', { value: refuse })
+  }
+  // import(), import.meta and the like, also with a comment in between. It can
+  // find the word in a text too, so the message says what to change.
+  const IMPORT = /(?:^|[^.]|\.\.\.)\bimport\s*(?:[(/<-]|\.\s*[a-z/<-])/
 
   // Copies what the app returned into text, and counts while doing so.
   const encode = (value) => {
@@ -108,6 +131,9 @@
   if (!isProtected()) broken = 'Apps can’t run here: the protection around them is missing.'
   const left = removeTheRest()
   if (left && !broken) broken = 'Apps can’t run here: something couldn’t be removed:' + left
+  if (!hold && !broken)
+    broken = 'Apps can’t run here: Sideband couldn’t tell when they have stopped.'
+  removeNewCode()
   if (!broken)
     defineProperty(globalThis, 'app', {
       value: freeze((definition) => {
@@ -120,6 +146,8 @@
     if (broken) throw broken
     switch (question.kind) {
       case 'start':
+        if (apply(test, IMPORT, [question.code]))
+          throw 'An app can’t use import. If the word is in a text, don’t put ( or . right after it.'
         run(question.code + '\n//# sourceURL=app.js')
         if (!app) throw 'The app never called app().'
         return null
@@ -133,9 +161,9 @@
       }
     }
   }
-  listen('message', (event) => {
-    const { n, question } = event.data
-    let reply
+  let reply
+  here.onmessage = () => post(reply)
+  const take = ({ n, question }) => {
     try {
       reply = { n, ok: encode(answer(question)) }
     } catch (error) {
@@ -147,6 +175,18 @@
       }
       reply = { n, error: apply(slice, why, [0, 500]) }
     }
-    post(reply)
+    // The app's promises run first.
+    later(0)
+  }
+  // The system lets go of the lock when this worker has really ended. That is
+  // how the page knows.
+  const forever = new Promise(() => {})
+  listen('message', ({ data }) => {
+    if (broken || data.question.kind !== 'start') take(data)
+    else
+      hold(lock, () => {
+        take(data)
+        return forever
+      })
   })
 })()

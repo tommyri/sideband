@@ -165,7 +165,7 @@ on 25 December, with the changes in 4, 6 and 7. These parts are required, not op
    no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
    3.5 on Linux, so the limit is 4 seconds everywhere. The app keeps taking
    memory until then, so leave room for that. Never start an app again before the
-   old one is gone.
+   old one is gone. [**Built.**](#limits-for-apps)
 5. The same protection in development mode. **Built.**
 6. Higher priority for Sideband's own network threads than for app code. Without
    it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
@@ -175,6 +175,7 @@ on 25 December, with the changes in 4, 6 and 7. These parts are required, not op
    native code reports. Leave cores free: on Windows, voice gets gaps when every
    core has a stuck app, even with the higher priority. On a Windows 11 computer
    with 24 logical processors, 14 stuck apps did no harm and 24 did.
+   [**Built.**](#limits-for-apps)
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
@@ -183,7 +184,7 @@ open microphone, before anyone outside the project installs an app. If either fa
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 
-The first part of the runner is in `apps/desktop/src/features/apps`, with the
+The runner is in `apps/desktop/src/features/apps`, with the
 worker in `apps/desktop/public/app-worker.js`. Nothing in Sideband uses it yet. An
 app calls `app()` once. Its `view` gets data and returns parts in the
 [card format](notes/card-format.md), nested as it likes. A button names an action
@@ -202,6 +203,30 @@ app({
 The SDK will write this for authors. What a change looks like is decided with
 [shared data](https://github.com/tommyri/sideband/issues/243). Pictures are refused
 until apps can bring their own.
+
+#### Limits for apps
+
+Decided on 26 December 2026. [Measured on one Mac](../../experiments/app-isolation/README.md#limits-in-the-real-runner--26-december-2026)
+so far. Measure them on Windows and Linux, and during voice, before an app runs there.
+
+| Limit | Value | Why |
+|---|---|---|
+| Time for one answer | 1 second | Ordinary apps needed 9 ms at most, also beside 28 other busy programs |
+| Memory that all apps together may add | 512 MB | 20 apps that are ready need about 40 MB |
+| Apps that work at once | Half of the cores, from 1 to 4 | An app works for about a millisecond at a time, so more only helps those that are stuck |
+| Apps that stay ready | 20 | One that isn't ready starts again in about 2 ms |
+
+- **A stopped app doesn't start again by itself.** It takes one of the working places
+  until the system has really ended it, so apps that restart can't pile up. Each
+  worker holds a browser lock that only its end releases. That is how Sideband knows.
+- **Nobody can say which app took the memory.** Sideband stops the ones that have been
+  busy for more than one look, 50 ms apart. The others start afresh, unseen.
+- **An app remembers nothing.** Sideband may start it afresh at any time, so what matters
+  belongs in the data. The guide must say so.
+- **App code runs only while it answers.** An answer waits until the app's promises have
+  settled. `import` and code made from text are refused, because they could wake the app
+  up later, outside every limit.
+- **Without the native clock and measurements, no app runs.**
 
 ### Who checks what
 
