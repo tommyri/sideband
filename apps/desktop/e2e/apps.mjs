@@ -1,5 +1,6 @@
-// Runs apps, hostile ones too, in the real worker (#239). The page comes from
-// the dev server, so this also shows that development has the protection.
+// Runs apps, hostile ones too, on the real hidden page and in the real worker
+// (#239). Both come from the dev server, so this also shows that development has
+// the protection. The limits are native: see src-tauri/src/apps/.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -7,8 +8,11 @@ import { createServer as listen } from 'node:http'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer, preview } from 'vite'
+import { checkView } from '../src/features/apps/view.ts'
 
-const POLICY = readFileSync(new URL('../app-worker-policy.txt', import.meta.url), 'utf8').trim()
+const policy = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8').trim()
+const POLICY = policy('app-worker-policy.txt')
+const HOST_POLICY = policy('app-host-policy.txt')
 const WORKER = readFileSync(new URL('../public/app-worker.js', import.meta.url), 'utf8')
 let browser, server, outside, port
 const hits = new Set()
@@ -38,23 +42,40 @@ after(async () => {
   outside?.close()
 })
 
-/** An empty page with Sideband's address and the runner. */
+/** The page that apps run on. The test takes the place of native code. */
 async function open(t, worker) {
   const page = await browser.newPage()
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   const url = `http://127.0.0.1:${server.httpServer.address().port}`
-  await page.route(url + '/empty', (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Apps</title>' }),
-  )
   if (worker) await page.route(url + '/app-worker.js', (route) => route.fulfill(worker))
-  await page.goto(url + '/empty')
-  await page.evaluate(async () => {
-    const { startApp } = await import('/src/features/apps/runner.ts')
+  await page.addInitScript(() => {
+    const waiting = new Map()
+    let count = 0
+    globalThis.commands = []
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (command, args) => {
+        commands.push([command, args])
+        waiting.get(args.n)?.(args)
+        waiting.delete(args.n)
+      },
+    }
+    const ask = (app, question) =>
+      new Promise((resolve, reject) => {
+        const n = ++count
+        waiting.set(n, ({ ok, error }) =>
+          ok === undefined ? reject(new Error(error)) : resolve(JSON.parse(ok)),
+        )
+        tellApps({ n, app, question })
+      })
     globalThis.start = async (code) => {
-      const app = startApp(code)
-      await app.ready
-      return app
+      const app = 'app ' + ++count
+      await ask(app, { kind: 'start', code })
+      return {
+        view: (data) => ask(app, { kind: 'view', data }),
+        act: (name, data, value = null) => ask(app, { kind: 'act', name, data, value }),
+        stop: () => tellApps({ end: app }),
+      }
     }
     /** What `ask` gives, or why it failed. */
     globalThis.tell = async (code, ask) => {
@@ -72,8 +93,45 @@ async function open(t, worker) {
     globalThis.show = (code) =>
       tell(`app({ view: (data) => { ${code} } })`, (app) => app.view({ votes: 2 }))
   })
+  await page.goto(url + '/app-host.html?7')
   return page
 }
+/** The view that Sideband would draw, or why it wouldn't. */
+const show = async (page, code) => {
+  const view = await page.evaluate((code) => globalThis.show(code), code)
+  if (typeof view === 'string') return view
+  try {
+    return checkView(view)
+  } catch (error) {
+    return 'Error: ' + error.message
+  }
+}
+
+test('the page says when it is ready, and gives every app a worker of its own', async (t) => {
+  const page = await open(t)
+  const count = 'let drawn = 0; app({ view: () => ++drawn })'
+  const seen = await page.evaluate(async (code) => {
+    const [first, second] = [await start(code), await start(code)]
+    const drawn = [await first.view(), await first.view(), await second.view()]
+    first.stop()
+    // This one never answers. Only native code can end it.
+    const stuck = await start('app({ view() { for (;;); } })')
+    void stuck.view()
+    // It answers, but its promises never settle, so that doesn't count.
+    const loop = 'app({ view() { const go = () => Promise.resolve().then(go); go(); return 1 } })'
+    void (await start(loop)).view()
+    drawn.push(await second.view())
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return { drawn, ready: commands[0], answers: commands.length - 1 }
+  }, count)
+  assert.deepEqual(seen, {
+    drawn: [1, 2, 1, 2],
+    ready: ['app_page_ready', { page: 7 }],
+    // Four apps that started, and four views.
+    answers: 8,
+  })
+  assert.equal(page.workers().length, 3)
+})
 
 test('an app gets data, returns a view and answers an action', async (t) => {
   const page = await open(t)
@@ -90,11 +148,12 @@ test('an app gets data, returns a view and answers an action', async (t) => {
       })`,
       async (app) => {
         const views = [await app.view({ votes: 2 }), await app.view({ votes: 7 })]
-        const { action, value } = views[0][1]
+        const { does: action, with: value } = views[0].at(-1)
         return { views, changes: await app.act(action, { votes: 2 }, value) }
       },
     ),
   )
+  seen.views = seen.views.map(checkView)
   const vote = { kind: 'action', label: 'Vote', action: 'vote', value: { more: 1 } }
   const text = (words, style) => ({ kind: 'text', text: words, style })
   assert.deepEqual(seen, {
@@ -151,7 +210,7 @@ test('an app that goes wrong says why, and harmful views are refused', async (t)
       'That has too many parts.',
     ],
   ])
-    assert.equal(await page.evaluate((code) => show(code), code), 'Error: ' + why, code)
+    assert.equal(await show(page, code), 'Error: ' + why, code)
 })
 
 /** Ways out of a worker. Each gives its result, or throws. */
@@ -203,16 +262,16 @@ test('no request gets out: not past the policy alone, and not from an app', asyn
   assert.deepEqual(await policy.evaluate(ask, [port, 'policy']), [])
 
   const page = await open(t)
-  const left = await page.evaluate(
-    ([port, ways]) =>
-      show(`const port = ${port}, tag = 'app'; ${ways}
-        const open = []
-        for (const name in ways) try { ways[name](); open.push(name) } catch {}
-        return [{ text: open.join() }]`),
-    [port, WAYS],
+  // import() is part of the language, so it can't be removed. It is refused.
+  const ways = WAYS.replaceAll('import(', 'gone(')
+  const left = await show(
+    page,
+    `const port = ${port}, tag = 'app'; ${ways}
+    const open = []
+    for (const name in ways) try { ways[name](); open.push(name) } catch {}
+    return [{ text: open.join() || 'nothing' }]`,
   )
-  // import() is part of the language, so it is there. The policy stops it.
-  assert.deepEqual(left, [{ kind: 'text', text: 'module,data', style: 'body' }])
+  assert.deepEqual(left, [{ kind: 'text', text: 'nothing', style: 'body' }])
   await page.waitForTimeout(500)
   assert.deepEqual([...hits], [])
 })
@@ -251,28 +310,59 @@ test('only plain JavaScript is left, and nothing brings the rest back', async (t
 test('without the policy, no app runs', async (t) => {
   const page = await open(t, { contentType: 'text/javascript', body: WORKER })
   assert.equal(
-    await page.evaluate(() => show('return []')),
+    await show(page, 'return []'),
     'Error: Apps can’t run here: the protection around them is missing.',
   )
 })
 
-test('stopping an app that is stuck leaves the others alone', async (t) => {
+test('no app code can wake up later', async (t) => {
   const page = await open(t)
-  const [stuck, other] = await page.evaluate(async () => {
-    const app = await start('app({ view() { for (;;); } })')
-    const view = app.view(null).catch((error) => error.message)
-    const other = await show('return [{ text: "Fine" }]')
-    app.stop()
-    return [await view, other]
-  })
-  assert.equal(stuck, 'The app was stopped.')
-  assert.deepEqual(other, [{ kind: 'text', text: 'Fine', style: 'body' }])
+  const view = (code) => show(page, code)
+  for (const code of [
+    'import("x")',
+    'import ("x")',
+    'import/**/("x")',
+    'import//\n("x")',
+    'import<!--\n("x")',
+    'import\n--> x\n("x")',
+    'import\u2028("x")',
+    'import.meta',
+    'import./**/meta',
+    'import.defer("x")',
+    '[...import("x")]',
+    '`${import("x")}`',
+  ])
+    assert.match(await view(code), /^Error: An app can’t use import\./, code)
+  // The word can't be written another way.
+  assert.match(await view('imp\\u006frt("x")'), /^Error: /)
+  const words = 'We import. Then we export, import and important(ly) rest'
+  assert.deepEqual(await view(`return [{ text: '${words}' }]`), [
+    { kind: 'text', text: words, style: 'body' },
+  ])
+  for (const code of [
+    'Function("return 1")',
+    'new Function("return 1")',
+    '(() => {}).constructor("return 1")',
+    '(function* () {}).constructor("return 1")',
+    '(async () => {}).constructor("return 1")',
+    '(async function* () {}).constructor("return 1")',
+    'Reflect.construct(Object.constructor, ["return 1"])',
+    'class A extends Function { constructor() { super("return 1") } } new A()',
+  ])
+    assert.equal(await view(code), 'Error: An app can’t make new code while it runs.', code)
+  assert.equal(await view('eval("1")'), 'Error: eval is not defined')
+  assert.equal(
+    (await view('return [{ text: "" + ((() => 1) instanceof Function) }]'))[0].text,
+    'true',
+  )
 })
 
-test('the built files have the policy too', async () => {
+test('the built files have the policies too', async () => {
   const built = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
   try {
     const url = `http://127.0.0.1:${built.httpServer.address().port}/app-worker`
+    const host = await fetch(url.replace('worker', 'host.html'))
+    assert.equal(host.headers.get('content-security-policy'), HOST_POLICY)
     const worker = await fetch(url + '.js')
     assert.equal(worker.headers.get('content-security-policy'), POLICY)
     assert.equal(await worker.text(), WORKER)

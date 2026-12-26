@@ -153,38 +153,43 @@ our components.
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
 packaged build on one Mac on 22 December. It passed [during voice](../../experiments/app-isolation/README.md#results-during-voice--25-december-2026)
 and [on Windows, Linux, macOS 15 and macOS 26](../../experiments/app-isolation/README.md#results-on-other-systems--25-december-2026)
-on 25 December, with the changes in 4, 6 and 7. These parts are required, not optional:
+on 25 December, with the changes in 5, 7 and 8. These parts are required, not optional:
 
-1. A worker for each app, with a policy that lets it load nothing at all. The page
+1. A worker for each app, with a policy that lets it load nothing at all. A page
    gives it the app's code. The test let the worker load one script instead, but
    then development and releases would have needed different policies. **Built.**
 2. A starter script that removes everything but plain JavaScript first. It runs no
    app if the policy is missing. **Built.**
 3. Size limits inside the worker, and a check of every view on the page. **Built.**
-4. A time limit and a memory limit, measured in native code. The system has
-   no memory limit of its own. Stopping takes 2 to 3 seconds on Windows and up to
-   3.5 on Linux, so the limit is 4 seconds everywhere. The app keeps taking
-   memory until then, so leave room for that. Never start an app again before the
-   old one is gone.
-5. The same protection in development mode. **Built.**
-6. Higher priority for Sideband's own network threads than for app code. Without
+4. A hidden page of its own for all apps, so that they share no process with
+   Sideband. While they still ran in its window, several apps that filled memory at
+   once made the whole window crash on Windows. The hidden page may only answer
+   Sideband. It can't use any of Sideband's commands. **Built.**
+5. A time limit and a memory limit, kept and measured in native code. The system
+   has no memory limit of its own, and can let stuck code run for seconds more.
+   So Sideband ends the hidden page's process, which works at once.
+   [**Built.**](#limits-for-apps)
+6. The same protection in development mode. **Built.**
+7. Higher priority for Sideband's own network threads than for app code. Without
    it, a stuck app on every core delays voice packets by up to 170 ms on macOS and
    by seconds on Windows. [Built](../design/voice.md#playback-queue) for macOS and
    Windows. Linux needs nothing.
-7. A limit on how many apps may work at once, from the number of cores that
+8. A limit on how many apps may work at once, from the number of cores that
    native code reports. Leave cores free: on Windows, voice gets gaps when every
    core has a stuck app, even with the higher priority. On a Windows 11 computer
    with 24 logical processors, 14 stuck apps did no harm and 24 did.
+   [**Built.**](#limits-for-apps)
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
 It also held on an ordinary Windows 11 computer. Test it on macOS 13, and with an
 open microphone, before anyone outside the project installs an app. If either fails, move app code
-to a separate helper program. Keep the contract simple enough to allow that:
+from the hidden page to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 
-The first part of the runner is in `apps/desktop/src/features/apps`, with the
-worker in `apps/desktop/public/app-worker.js`. Nothing in Sideband uses it yet. An
+The native part is in `apps/desktop/src-tauri/src/apps`, with the hidden page and the
+worker in `apps/desktop/public`. The window asks through
+`apps/desktop/src/features/apps`. Nothing in Sideband uses it yet. An
 app calls `app()` once. Its `view` gets data and returns parts in the
 [card format](notes/card-format.md), nested as it likes. A button names an action
 and can carry a value, and the action returns the changes the app wants:
@@ -202,6 +207,32 @@ app({
 The SDK will write this for authors. What a change looks like is decided with
 [shared data](https://github.com/tommyri/sideband/issues/243). Pictures are refused
 until apps can bring their own.
+
+#### Limits for apps
+
+Decided on 26 December 2026, and [measured](../../experiments/app-isolation/README.md#limits-on-the-hidden-page--26-december-2026)
+on a Mac, Windows and Linux, also during voice. They don't cover the memory that a large
+view takes in Sideband's own window, so limit the size of a view before apps are drawn.
+
+| Limit | Value | Why |
+|---|---|---|
+| Time for one answer | 1 second | Beside 28 busy programs on a Mac, starting an ordinary app took 13 ms at most, and drawing a large view 12 ms |
+| Memory that all apps together may add | 512 MB | 20 apps that are ready need 30 to 80 MB |
+| Apps that work at once | Half of the cores, from 1 to 4 | An app works for about a millisecond at a time, so more only helps those that are stuck |
+| Apps that stay ready | 20 | One that isn't ready starts again in a few milliseconds |
+
+- **Over a limit, the whole hidden page ends.** That is the only way to stop code at
+  once on every system. A new page is ready about 0.1 s later. Apps that did
+  nothing wrong start again there and are asked again, unseen.
+- **Only the app that did it is stopped.** For time, that is clear. For memory, the apps
+  that were busy run once more, one at a time and each on an empty page. The one that
+  takes too much again is stopped. It doesn't start again by itself.
+- **An app remembers nothing.** Sideband may start it afresh at any time, so what matters
+  belongs in the data. The guide must say so.
+- **App code runs only while it answers.** An answer waits until the app's promises have
+  settled. `import` and code made from text are refused, because they could wake the app
+  up later, outside every limit.
+- **If Sideband can't measure the page, no app runs.**
 
 ### Who checks what
 

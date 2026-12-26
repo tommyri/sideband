@@ -1,91 +1,67 @@
-// The page's side only. e2e/apps.mjs runs real apps in the real worker.
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { startApp } from './runner'
+// What the page asks of native code. The limits are tested in
+// src-tauri/src/apps/, and e2e/apps.mjs runs real apps in the real worker.
+import { beforeEach, expect, it, vi } from 'vitest'
+import { AppStopped, startApp } from './runner'
 
-type Sent = { n: number; question: Record<string, unknown> }
-class FakeWorker {
-  static last: FakeWorker
-  sent: Sent[] = []
-  terminate = vi.fn()
-  onmessage?: (event: { data: unknown }) => void
-  onerror?: (event: { preventDefault: () => void }) => void
-  constructor(readonly address: string) {
-    FakeWorker.last = this
-  }
-  postMessage(message: Sent) {
-    this.sent.push(structuredClone(message))
-  }
-  reply(data: unknown) {
-    this.onmessage?.({ data })
-  }
-}
-beforeEach(() => vi.stubGlobal('Worker', FakeWorker))
-afterEach(() => vi.unstubAllGlobals())
+const invokeBridge = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/tauri', () => ({ invokeBridge }))
 
-const started = async () => {
-  const app = startApp('code')
-  const worker = FakeWorker.last
-  worker.reply({ n: 1, ok: 'null' })
-  await app.ready
-  return { app, worker }
-}
-
-it('matches each answer to its question', async () => {
-  const { app, worker } = await started()
-  expect(worker.address).toBe('/app-worker.js')
-  const view = app.view({ votes: 2 })
-  const changes = app.act('vote', { votes: 2 }, 'tacos')
-  expect(worker.sent.map(({ question }) => question)).toEqual([
-    { kind: 'start', code: 'code' },
-    { kind: 'view', data: { votes: 2 } },
-    { kind: 'act', name: 'vote', data: { votes: 2 }, value: 'tacos' },
-  ])
-  worker.reply({ n: 3, ok: '[{"set":"votes"}]' })
-  worker.reply({ n: 2, ok: '[{"text":"Two"}]' })
-  expect(await view).toEqual([{ kind: 'text', text: 'Two', style: 'body' }])
-  expect(await changes).toEqual([{ set: 'votes' }])
+let answers: Record<string, () => unknown>
+beforeEach(() => {
+  answers = {}
+  invokeBridge.mockReset()
+  invokeBridge.mockImplementation(async (command: string) => answers[command]?.())
 })
+const fail = (why: string, message: string) => () => {
+  throw { why, message }
+}
+const calls = () => invokeBridge.mock.calls as [string, Record<string, unknown>][]
 
-it('doesn’t trust what the worker sends', async () => {
-  const { app, worker } = await started()
-  const answers = [
-    [{ ok: '{' }, 'The app failed.'],
-    [{ ok: { text: 'not text' } }, 'The app failed.'],
-    [{ ok: `"${'x'.repeat(262_144)}"` }, 'The app failed.'],
-    [{ error: 'x'.repeat(9000) }, 'x'.repeat(500)],
+it('gives an app its data and brings back views and changes', async () => {
+  const running = startApp('code')
+  const [, { app }] = calls()[0]!
+  answers.ask_app = () => '[{"text":"Two"}]'
+  expect(await running.view({ votes: 2 })).toEqual([{ kind: 'text', text: 'Two', style: 'body' }])
+  answers.ask_app = () => '[{"set":"votes"}]'
+  expect(await running.act('vote', { votes: 2 }, 'tacos')).toEqual([{ set: 'votes' }])
+  running.stop()
+  await running.ready
+  expect(calls()).toEqual([
+    ['start_app', { app, code: 'code' }],
+    ['ask_app', { app, question: { kind: 'view', data: { votes: 2 } } }],
     [
-      { ok: '[{"picture":"https://a.example/p.png"}]' },
-      'view[0] must be one text, button, row or column.',
+      'ask_app',
+      { app, question: { kind: 'act', name: 'vote', data: { votes: 2 }, value: 'tacos' } },
     ],
-  ] as const
-  for (const [answer, message] of answers) {
-    const view = app.view(null)
-    worker.reply(null)
-    worker.reply({ n: 99, ok: '[]' })
-    worker.reply({ n: worker.sent.at(-1)!.n, ...answer })
-    await expect(view).rejects.toThrow(new Error(message))
-  }
+    ['stop_app', { app }],
+  ])
 })
 
-it('answers everyone who waits when it stops, and stays stopped', async () => {
-  const { app, worker } = await started()
-  const view = app.view(null)
-  app.stop()
-  app.stop()
-  await expect(view).rejects.toThrow('The app was stopped.')
-  await expect(app.act('vote', null)).rejects.toThrow('The app was stopped.')
-  expect(worker.terminate).toHaveBeenCalledOnce()
+it('refuses a view that isn’t allowed', async () => {
+  answers.ask_app = () => '[{"picture":"https://a.example/p.png"}]'
+  await expect(startApp('code').view(null)).rejects.toThrow(
+    'view[0] must be one text, button, row or column.',
+  )
 })
 
-it('ends an app that can’t start', async () => {
-  const app = startApp('oops(')
-  const worker = FakeWorker.last
-  worker.reply({ n: 1, error: 'Unexpected token' })
-  await expect(app.ready).rejects.toThrow('Unexpected token')
-  await expect(app.view(null)).rejects.toThrow('Unexpected token')
-  expect(worker.terminate).toHaveBeenCalledOnce()
+it('says why an app was stopped', async () => {
+  const app = startApp('code')
+  answers.ask_app = fail('time', 'The app took too long.')
+  const stopped = await app.view(null).catch((error: unknown) => error)
+  expect(stopped).toBeInstanceOf(AppStopped)
+  expect(stopped).toMatchObject({ why: 'time', message: 'The app took too long.' })
+  answers.ask_app = fail('failed', 'No dice')
+  const failed = await app.act('roll', null).catch((error: unknown) => error)
+  expect(failed).not.toBeInstanceOf(AppStopped)
+  expect(failed).toMatchObject({ message: 'No dice' })
+})
 
-  const missing = startApp('')
-  FakeWorker.last.onerror?.({ preventDefault: () => undefined })
-  await expect(missing.ready).rejects.toThrow('The app couldn’t run.')
+it('fails everything asked of an app that couldn’t start', async () => {
+  answers.start_app = fail('failed', 'The app never called app().')
+  const app = startApp('1')
+  await expect(app.view(null)).rejects.toThrow('The app never called app().')
+  await expect(app.ready).rejects.toThrow('The app never called app().')
+  app.stop()
+  await vi.waitFor(() => expect(calls().at(-1)![0]).toBe('stop_app'))
+  expect(calls().map(([command]) => command)).toEqual(['start_app', 'stop_app'])
 })
