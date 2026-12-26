@@ -8014,6 +8014,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "image",
+ "image-webp",
  "infer",
  "metrics",
  "metrics-exporter-prometheus",

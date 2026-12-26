@@ -48,6 +48,15 @@ pub const BOT_REQUEST_PERIOD: Duration = Duration::from_millis(200);
 pub const BOT_STREAMS: usize = 2;
 /// Concurrent QUIC sessions, pending handshakes included, from one address.
 pub const SESSIONS_PER_IP: usize = 32;
+/// Connections accepted from one address, whether or not they sign in: a
+/// burst of 64, then one a second. That is twice [`SESSIONS_PER_IP`], so a
+/// full address can lose every session and get them all back at once, and
+/// twice the [`HELLO_BURST`] quota at both ends, so people who sign in meet
+/// that one first, with its answer of when to retry. A refused connection
+/// costs nothing, so waiting always helps.
+pub const CONNECT_BURST: u32 = 64;
+/// Refill interval for [`CONNECT_BURST`].
+pub const CONNECT_PERIOD: Duration = Duration::from_secs(1);
 /// Public HTTP requests from one address: a burst of 200, then fifty a second.
 pub const HTTP_BURST: u32 = 200;
 /// Refill interval for [`HTTP_BURST`].

@@ -56,7 +56,8 @@ impl Incoming {
 }
 
 impl Endpoint {
-    /// Binds with Sideband ALPN, datagrams, and future video stream capacity.
+    /// Binds with Sideband ALPN and datagrams. A connection takes video
+    /// streams once [`Connection::allow_media`] is called on it.
     pub fn bind(addr: SocketAddr, tls: TlsConfig) -> Result<Self, Error> {
         Self::bind_resolver(addr, Arc::new(CertResolver::new(tls)?))
     }

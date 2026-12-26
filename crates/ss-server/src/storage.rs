@@ -18,7 +18,6 @@ use std::{
 
 use base64::Engine;
 use hmac::{Hmac, KeyInit, Mac};
-use image::ImageDecoder;
 use sha2::{Digest, Sha256};
 use ss_core::{Id, Timestamp};
 use tokio::{
@@ -26,7 +25,10 @@ use tokio::{
     sync::{Notify, watch},
 };
 
-use crate::db::{self, NewAttachment, attachments, settings};
+use crate::{
+    db::{self, NewAttachment, attachments, settings},
+    image_header::ImageHeader,
+};
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const KEY_FILE: &str = "attachment.key";
@@ -628,31 +630,11 @@ async fn measured(path: &Path, mime: &str) -> Option<(u32, u32)> {
     .flatten()
 }
 
+/// Width and height as shown; see [`ImageHeader`].
 pub(crate) fn decode_image_size(
     source: impl std::io::BufRead + std::io::Seek,
 ) -> Option<(u32, u32)> {
-    let reader = image::ImageReader::new(source).with_guessed_format().ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
-    let (mut width, mut height) = decoder.dimensions();
-    let orientation = decoder
-        .orientation()
-        .unwrap_or(image::metadata::Orientation::NoTransforms);
-    if swaps_axes(orientation) {
-        std::mem::swap(&mut width, &mut height);
-    }
-    if width == 0 || height == 0 {
-        None
-    } else {
-        Some((width, height))
-    }
-}
-
-fn swaps_axes(orientation: image::metadata::Orientation) -> bool {
-    use image::metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH};
-    matches!(
-        orientation,
-        Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH
-    )
+    ImageHeader::read(source).map(|header| header.displayed())
 }
 
 fn sniffed_mime(bytes: &[u8]) -> &'static str {
@@ -862,6 +844,9 @@ mod tests {
         decode_image_size, is_blocked, issue_token, normalize_filename, sniffed_mime, verify,
         year_month,
     };
+    use crate::image_header::fixtures;
+
+    const MIB: usize = 1024 * 1024;
 
     const PNG_1X1: &[u8] = &[
         0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
@@ -902,6 +887,59 @@ mod tests {
         assert!(!is_blocked("image/png", "pixel.png", &[]));
     }
 
+    /// Peak heap bytes `decode_image_size` holds for `image`, and its answer.
+    fn measured_size(image: &[u8]) -> (u64, Option<(u32, u32)>) {
+        let mut size = None;
+        let used = allocation_counter::measure(|| size = decode_image_size(Cursor::new(image)));
+        (used.bytes_max, size)
+    }
+
+    #[test]
+    fn reading_dimensions_allocates_a_few_mib_at_most() {
+        let expanding = fixtures::png(1, 1, vec![0; 64 * MIB]);
+        assert!(expanding.len() < MIB, "{} bytes", expanding.len());
+        let (peak, size) = measured_size(&expanding);
+        println!(
+            "profile of 64 MiB in {} bytes: peak {peak}",
+            expanding.len()
+        );
+        assert!(peak < 10 * MIB as u64, "peak {peak}");
+        assert_eq!(size, Some((1, 1)));
+
+        let described = fixtures::gif_with_xmp(20 * MIB);
+        let (peak, size) = measured_size(&described);
+        println!("20 MiB of GIF metadata: peak {peak}");
+        assert!(peak < 10 * MIB as u64, "peak {peak}");
+        assert_eq!(size, Some((3, 2)));
+        assert_eq!(decode_image_size(Cursor::new(&described[..9])), None);
+
+        // The declared block is not there, so there is no rotation to apply.
+        let declaring = fixtures::webp_declaring_exif(256 * 1024 * 1024);
+        let (peak, size) = measured_size(&declaring);
+        println!(
+            "block of 256 MiB declared in {} bytes: peak {peak}",
+            declaring.len()
+        );
+        assert!(peak < 10 * MIB as u64, "peak {peak}");
+        assert_eq!(size, Some((2, 1)));
+    }
+
+    #[test]
+    fn dimensions_of_images_with_ordinary_colour_profiles_are_read() {
+        let photo = fixtures::png(30, 20, fixtures::display_p3());
+        assert_eq!(decode_image_size(Cursor::new(photo)), Some((30, 20)));
+        // Larger than the printer profiles in use, and it does not compress.
+        let mut state = 1_u32;
+        let printer: Vec<u8> = std::iter::repeat_with(|| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        })
+        .take(MIB)
+        .collect();
+        let scan = fixtures::png(30, 20, printer);
+        assert_eq!(decode_image_size(Cursor::new(scan)), Some((30, 20)));
+    }
+
     #[test]
     fn png_dimensions_and_exif_rotation_swap_axes() {
         assert_eq!(decode_image_size(Cursor::new(PNG_1X1)), Some((1, 1)));
@@ -917,6 +955,10 @@ mod tests {
         assert_eq!(decode_image_size(Cursor::new(&encoded)), Some((2, 1)));
         let turned = with_orientation(&encoded, 6);
         assert_eq!(decode_image_size(Cursor::new(&turned)), Some((1, 2)));
+        // Only the first part of a large JPEG is read, which may end anywhere
+        // in its pixels.
+        let start = &turned[..turned.len() - 8];
+        assert_eq!(decode_image_size(Cursor::new(start)), Some((1, 2)));
     }
 
     #[test]

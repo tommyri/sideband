@@ -38,7 +38,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 
 | Boundary | Who is on the other side | What they can do before any check | Main controls |
 |---|---|---|---|
-| Internet → QUIC | Anyone | Complete a handshake, send one `Hello` | Stateless Retry before any slot, 256 sessions total, 32 per validated address, 10 s handshake and Hello deadlines, Hello and profile sign-in quotas, 1 MiB frames |
+| Internet → QUIC | Anyone | Complete a handshake, send one `Hello` | Stateless Retry before any slot, 256 sessions total, 32 per validated address, connection, Hello and profile sign-in quotas, 10 s handshake and Hello deadlines, 1 MiB frames, no video streams and 64 KiB of unread stream data before sign-in |
 | Internet → HTTPS | Anyone | Complete a TLS handshake, then send requests; the server identity document, its opt-in public logo and webhook posts need no bearer | Same server certificate as QUIC (a reverse proxy may use another valid domain certificate for public-trust clients), handshake deadline, per-address quota, header and request deadlines, body caps, strict headers, attachments streamed from and to disk with 16 open transfers per account |
 | Members → server | Authenticated accounts | Every control command and REST call | `PermissionService::check` per command, role hierarchy, per-account quotas, input limits |
 | Bots → server | Holders of a bot token | The bot API (REST actions, event stream) and native QUIC, as the bot account | The same command handlers and visibility filters, capped by the token's scopes; no voice; per-bot budget and two streams; tokens revocable at once (sections 4 to 6) |
@@ -358,7 +358,11 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Unvalidated QUIC Initial | source address | none counted: answered with a stateless Retry | client retries with the token |
 | QUIC sessions, pending included | server | 256 validated | handshake refused |
 | QUIC sessions, pending included | validated address | 32 | handshake refused |
+| QUIC connections accepted, whether or not they sign in | validated address | burst 64, then 1 per s; a refused one is not counted | handshake refused |
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
+| Unread stream data before sign-in | connection | 64 KiB, on the control stream only; datagrams are dropped | the sender waits |
+| Unread stream data after sign-in | connection | 4 MiB, 1.25 MB per stream, 64 incoming video streams | the sender waits |
+| Unread datagrams | connection | 512 KiB | oldest dropped |
 | `Hello`, any credential | address | burst 30, then 1 per 2 s | `RATE_LIMITED` + retry, closed |
 | Profile sign-in, registration and recovery | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
 | Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` + retry; `429` + `Retry-After` |
@@ -389,6 +393,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
 | Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
 | Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 256 KiB output | image unavailable, link remains usable |
+| Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
 | Session `last_seen_at` write | session token | at most once per 60 s; a token Hello or HTTP request within that reads only | — |
@@ -413,6 +418,12 @@ Every QUIC connection whose source address has not been validated gets a
 stateless Retry before it is counted against any session slot, so spoofed
 source addresses cannot use up a victim's per-address slots or the server's
 pending-handshake budget.
+
+The connection quota is twice the session cap and twice the `Hello` quota.
+Everyone behind one address can lose their connection and return at once, and
+people who sign in reach the `Hello` quota first, which says when to retry.
+The receive limits after sign-in leave room for the highest screen-share
+preset, 16 Mb/s, at a 300 ms round trip with a group's worth to spare.
 
 T-091 bounded what one member can make others pay for. Before it, group
 DMs were unlimited and every one went into each member's `Welcome`, so about

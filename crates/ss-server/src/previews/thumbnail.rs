@@ -8,13 +8,16 @@ use std::{
 };
 
 use bytes::Bytes;
-use image::{ImageFormat, ImageReader, codecs::jpeg::JpegEncoder};
+use image::{DynamicImage, ImageDecoder, ImageFormat, codecs::jpeg::JpegEncoder};
 use parking_lot::Mutex;
 use reqwest::Url;
 use tokio::sync::{OnceCell, Semaphore};
 
 use super::{Fetcher, load_config};
-use crate::db;
+use crate::{
+    db,
+    image_header::{self, ImageHeader},
+};
 
 const TTL: Duration = Duration::from_hours(24);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -146,18 +149,22 @@ pub(super) fn valid_url(url: &Url) -> bool {
 // Rendering only one frame strips active content, metadata, appended payloads
 // and animations. Bound pixel count separately from downloaded bytes.
 fn thumbnail(bytes: &[u8], format: ImageFormat) -> Option<Bytes> {
-    let reader = || ImageReader::with_format(Cursor::new(bytes), format);
-    let (w, h) = reader().into_dimensions().ok()?;
-    if w == 0 || h == 0 || w.checked_mul(h)? > 12_000_000 {
+    let ImageHeader {
+        width: w,
+        height: h,
+        ..
+    } = ImageHeader::read_as(Cursor::new(bytes), format)?;
+    if w.checked_mul(h)? > 12_000_000 {
         return None;
     }
-    let mut limited = reader();
+    let mut decoder = image_header::decoder(Cursor::new(bytes), format)?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
-    limited.limits(limits);
-    let image = limited.decode().ok()?;
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    let image = DynamicImage::from_decoder(decoder).ok()?;
     let rgb = if w > 640 || h > 480 {
         image.thumbnail(640, 480).into_rgb8()
     } else {
@@ -173,6 +180,25 @@ fn thumbnail(bytes: &[u8], format: ImageFormat) -> Option<Bytes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image_header::fixtures;
+
+    #[test]
+    fn a_thumbnail_reads_dimensions_within_a_few_mib() {
+        const MIB: usize = 1024 * 1024;
+        let expanding = fixtures::png(1, 1, vec![0; 48 * MIB]);
+        let mut result = None;
+        let used = allocation_counter::measure(|| {
+            result = thumbnail(&expanding, ImageFormat::Png);
+        });
+        println!("thumbnail peak {}", used.bytes_max);
+        assert!(used.bytes_max < 10 * MIB as u64, "peak {}", used.bytes_max);
+        assert!(result.is_some(), "the image itself is fine");
+
+        let photo = fixtures::png(800, 400, fixtures::display_p3());
+        let small = thumbnail(&photo, ImageFormat::Png).unwrap();
+        let small = image::load_from_memory_with_format(&small, ImageFormat::Jpeg).unwrap();
+        assert_eq!((small.width(), small.height()), (640, 320));
+    }
 
     #[test]
     fn thumbnails_require_https_without_credentials_on_the_default_port() {

@@ -31,6 +31,7 @@ icu_casemap.workspace = true
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 image.workspace = true
+image-webp.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 miniz_oxide.workspace = true
