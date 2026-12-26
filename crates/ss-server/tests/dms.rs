@@ -285,26 +285,15 @@ async fn the_last_two_leaving_together_delete_the_group() {
     let mut laptop = world.connect().await;
     hello(&mut laptop, login("ada", "laptop")).await;
 
-    let leave = || {
-        Msg::LeaveDm(v1::LeaveDm {
-            channel_id: group.clone(),
-        })
-    };
-    let _ = command(&mut cy, 2, leave()).await;
-    let (first, second) =
-        tokio::join!(command(&mut ada, 4, leave()), command(&mut bea, 2, leave()));
-    for reply in [first, second] {
-        assert!(matches!(
-            reply.msg,
-            Some(Event::Ack(v1::Ack {
-                result: Some(v1::ack::Result::Empty(_)),
-                ..
-            }))
-        ));
-    }
-    for stream in [&mut ada, &mut bea, &mut laptop] {
-        assert_eq!(next_deleted(stream).await.id, group);
-    }
+    let leave = Msg::LeaveDm(v1::LeaveDm {
+        channel_id: group.clone(),
+    });
+    let _ = command(&mut cy, 2, leave).await;
+    tokio::join!(
+        leave_for_good(&mut ada, 4, &group),
+        leave_for_good(&mut bea, 2, &group)
+    );
+    assert_eq!(next_deleted(&mut laptop).await.id, group);
 
     let id = id_from_bytes(&group).unwrap();
     let mut conn = world.pool.read().await.unwrap();
@@ -765,6 +754,41 @@ async fn next_channel(stream: &mut common::Stream, created: bool) -> v1::Channel
         };
         if let Some(channel) = channel {
             return channel;
+        }
+    }
+}
+
+/// Leaves `group` and waits for the reply and for the news that the group is
+/// gone. The news can come first, when someone else leaves at the same time.
+async fn leave_for_good(stream: &mut common::Stream, request_id: u32, group: &Bytes) {
+    stream
+        .send(&v1::ClientEnvelope {
+            request_id,
+            msg: Some(Msg::LeaveDm(v1::LeaveDm {
+                channel_id: group.clone(),
+            })),
+        })
+        .await
+        .unwrap();
+    let (mut acked, mut gone) = (false, false);
+    while !acked || !gone {
+        let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
+        match frame.msg {
+            Some(Event::ChannelDeleted(message)) => {
+                assert_eq!(message.channel.unwrap().id, *group);
+                gone = true;
+            }
+            msg if frame.request_id == request_id => {
+                assert!(matches!(
+                    msg,
+                    Some(Event::Ack(v1::Ack {
+                        result: Some(v1::ack::Result::Empty(_)),
+                        ..
+                    }))
+                ));
+                acked = true;
+            }
+            _ => {}
         }
     }
 }
