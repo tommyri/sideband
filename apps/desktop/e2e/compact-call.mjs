@@ -3886,7 +3886,10 @@ for (const viewport of [
     await settings.getByText('Listening · Hold Mouse 4 to speak').waitFor()
     await button('Close settings').click()
     await settings.waitFor({ state: 'hidden' })
-    await page.locator('.call-status', { hasText: 'Hold Mouse 4 to speak' }).waitFor()
+    // The voice bar keeps the empty line, so the room name stays still when it fills.
+    const status = page.locator('.call-status:empty')
+    await status.waitFor()
+    assert.ok((await status.boundingBox()).height >= 18)
     // Close restores button focus. Test typing without activating that button again.
     await page.evaluate(() => document.activeElement.blur())
     await page.keyboard.press('Space')

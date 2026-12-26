@@ -144,6 +144,10 @@
 .voice-dock > .call-identity {
   grid-area: 1 / 1 / 2 / 3;
 }
+/* An empty status keeps its line, so the room name stays still. */
+.call-status {
+  min-height: 1lh;
+}
 .call-identity > svg {
   color: var(--mint);
   flex: none;

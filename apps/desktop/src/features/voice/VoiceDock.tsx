@@ -165,7 +165,7 @@ export function VoiceDock() {
             : mic.label === 'Listen only'
               ? 'Listen only · Mic off'
               : mic.label.startsWith('Hold ')
-                ? mic.label + ' to speak'
+                ? '' // Ready and quiet. People know their own key.
                 : mic.label
   const room = channel?.name ?? 'Voice'
   const details = [
@@ -275,7 +275,11 @@ export function VoiceDock() {
                     }
                   />
                   <span>
-                    <span role="status" className="call-status" title={mic.guidance}>
+                    <span
+                      role="status"
+                      className="call-status"
+                      title={stateLabel ? mic.guidance : undefined}
+                    >
                       {stateLabel}
                     </span>
                     <strong>{room}</strong>
