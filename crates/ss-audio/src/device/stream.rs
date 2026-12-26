@@ -21,7 +21,7 @@ use super::{
     convert::{
         CaptureLayout, Framer, note_signal, pull_playback, push_capture, push_unframed, push_whole,
     },
-    select::{GraphConfig, capture_channels, choose_format},
+    select::{GraphConfig, capture_channels, choose_format, playback_rate},
 };
 use crate::resample::{GRAPH_RATE, RateConverter};
 
@@ -317,7 +317,35 @@ impl PlaybackStream {
         config: GraphConfig,
         device_id: DeviceId,
     ) -> Result<(Self, Producer<f32>), Error> {
-        let chosen = choose_output(device, config)?;
+        let chosen = choose_output(device, config, playback_rate(output_rate(device)))?;
+        let error = match Self::open_chosen(device, config, device_id.clone(), &chosen) {
+            Ok(opened) => return Ok(opened),
+            Err(error) => error,
+        };
+        // The device refused the rate, or changed mode since it was read. It
+        // can still play at the rate it runs at now.
+        let retry = output_rate(device)
+            .and_then(|rate| choose_output(device, config, rate).ok())
+            .filter(|retry| retry.sample_rate != chosen.sample_rate);
+        let Some(retry) = retry else {
+            return Err(error);
+        };
+        tracing::warn!(
+            device = %device_id,
+            %error,
+            refused = chosen.sample_rate,
+            rate = retry.sample_rate,
+            "playback did not open; trying the device's current rate"
+        );
+        Self::open_chosen(device, config, device_id, &retry)
+    }
+
+    fn open_chosen(
+        device: &cpal::Device,
+        config: GraphConfig,
+        device_id: DeviceId,
+        chosen: &Chosen,
+    ) -> Result<(Self, Producer<f32>), Error> {
         let direct = chosen.sample_rate == GRAPH_RATE;
         let graph_channels = usize::from(config.channels);
         let device_channels = usize::from(chosen.channels);
@@ -343,7 +371,7 @@ impl PlaybackStream {
         let (stream, worker) = if direct {
             let stream = build_playback(PlaybackBuild {
                 device,
-                chosen: &chosen,
+                chosen,
                 device_channels,
                 graph_channels,
                 input: graph_rx,
@@ -358,7 +386,7 @@ impl PlaybackStream {
             ));
             let stream = build_playback(PlaybackBuild {
                 device,
-                chosen: &chosen,
+                chosen,
                 device_channels,
                 graph_channels,
                 input: device_rx,
@@ -540,7 +568,7 @@ fn choose_capture(
     ranges: &[cpal::SupportedStreamConfigRange],
     config: GraphConfig,
 ) -> Result<(Chosen, CaptureLayout), Error> {
-    let chosen = finish_choice(ranges, capture_channels(ranges, config))?;
+    let chosen = finish_choice(ranges, capture_channels(ranges, config), GRAPH_RATE)?;
     let device_channels = usize::from(chosen.channels);
     let layout = CaptureLayout {
         device: device_channels,
@@ -550,19 +578,26 @@ fn choose_capture(
     Ok((chosen, layout))
 }
 
-fn choose_output(device: &cpal::Device, config: GraphConfig) -> Result<Chosen, Error> {
+/// The rate the device plays at now, if its host says.
+fn output_rate(device: &cpal::Device) -> Option<u32> {
+    let current = device.default_output_config().ok()?;
+    Some(current.sample_rate())
+}
+
+fn choose_output(device: &cpal::Device, config: GraphConfig, rate: u32) -> Result<Chosen, Error> {
     let ranges = device
         .supported_output_configs()
         .map_err(Error::backend)?
         .collect::<Vec<_>>();
-    finish_choice(&ranges, config.channels)
+    finish_choice(&ranges, config.channels, rate)
 }
 
 fn finish_choice(
     ranges: &[cpal::SupportedStreamConfigRange],
     channels: u16,
+    rate: u32,
 ) -> Result<Chosen, Error> {
-    let chosen = choose_format(ranges, channels).ok_or(Error::Unsupported)?;
+    let chosen = choose_format(ranges, channels, rate).ok_or(Error::Unsupported)?;
     Ok(Chosen {
         sample_rate: chosen.sample_rate,
         channels: chosen.channels,
