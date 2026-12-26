@@ -89,7 +89,7 @@ impl ActiveVoice {
                     membership == Membership::Seated,
                     state.voice_states.get(&own).is_some_and(|s| s.server_mute),
                     others.clone(),
-                    crate::stats::names(state, room, others),
+                    crate::stats::names(state, [room], others),
                 )
             });
         VoiceSample {

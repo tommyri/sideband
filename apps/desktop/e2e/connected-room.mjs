@@ -49,6 +49,11 @@ export function connectRoom(options) {
     settingsReset = {},
     // Whether profiles still have to hear that stats are recorded.
     statsNotice = false,
+    // The answers of `stats_page` by profile and period, see stats-fixture.mjs.
+    statsPages = null,
+    // Reviews by profile, and the period that Home offers. As in July.
+    statsReviews = {},
+    statsOffer = '2027-H1',
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -86,8 +91,14 @@ export function connectRoom(options) {
     })
   const stats = {}
   const statsOf = (id) =>
-    (stats[id] ??= { recording: true, notice: statsNotice, empty: !statsNotice, synced: false })
+    (stats[id] ??= {
+      recording: true,
+      notice: statsNotice,
+      empty: !statsNotice && !statsPages,
+      synced: false,
+    })
   window.statsNotices = []
+  window.statsReviewsSeen = []
   let capture
   window.finishCapture = (choice) => {
     capture?.(choice)
@@ -132,7 +143,7 @@ export function connectRoom(options) {
             ],
           }
         : undefined,
-    connectedProfileId: statsNotice ? connectedIdentity.profileId : undefined,
+    connectedProfileId: statsNotice || statsPages ? connectedIdentity.profileId : undefined,
     status: { kind: savedProfile ? 'disconnected' : 'connected' },
     unread: 0,
   }
@@ -733,6 +744,8 @@ export function connectRoom(options) {
             expiresAt: Date.UTC(2026, 11, 23, 18),
           }
         case 'message_context':
+          if (args.messageId === 'gone')
+            throw { code: 'not_found', message: 'The message is unavailable.' }
           if (args.messageId === message.id && ['missing', 'deleted'].includes(replyOriginal))
             throw { code: 'not_found', message: 'The message is unavailable.' }
           return
@@ -786,6 +799,28 @@ export function connectRoom(options) {
           return
         case 'stats_settings':
           return { ...statsOf(args.profileId) }
+        case 'stats_page': {
+          if (window.failStatsPage) throw { code: 'stats', message: 'Disk full' }
+          const pages = statsPages[args.profileId]
+          const latest = pages['2027-10'] ?? Object.values(pages)[0]
+          const page = pages[args.period] ?? latest
+          const { recording } = statsOf(args.profileId)
+          return structuredClone({ ...page, recording, missed: !!window.statsMissed })
+        }
+        case 'stats_review': {
+          const period = args.period ?? statsOffer
+          const known = window.statsReviewsSeen.includes(`${args.profileId} ${period}`)
+          const found = [statsReviews[args.profileId] ?? []].flat()
+          const review = found.find((review) => review.period === period)
+          return !review || (known && !args.period) ? null : structuredClone(review)
+        }
+        case 'stats_review_seen':
+          window.statsReviewsSeen.push(`${args.profileId} ${args.period}`)
+          return
+        case 'save_stats_picture':
+          if (window.failPicture) throw { code: 'stats_picture', message: 'Read-only' }
+          window.savedPicture = args.data
+          return true
         case 'stats_notice':
           window.statsNotices.push([args.profileId, args.answered])
           if (args.answered) statsOf(args.profileId).notice = false

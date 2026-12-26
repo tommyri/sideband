@@ -1,13 +1,31 @@
 """Draw the switch, the first notice and deletion for Your stats. Run with python3 -B.
 
-The app records the member's own time in voice and screen sharing from the
-start, so it says so once and can be turned off. The plan and the reasons are
-in docs/plan/notes/usage-stats.md.
+The app records the member's own time in voice and screen sharing and counts
+their messages from the start, so it says so once and can be turned off. The
+plan and the reasons are in docs/plan/notes/usage-stats.md.
+
+Run it again with approve-your-stats.py to change the approved sections: it
+takes them off their pages first.
 """
 
-from voice_figcraft import box, clone, kids, label, link, new_page, node, part, save, walk
+import json
+
+from voice_figcraft import box, clone, doc, kids, label, link, new_page, node, nodes, part, save, walk
 
 page = new_page("Drafts · Your stats")
+APPROVED = {
+    "Settings": ("Privacy · Your stats · desktop", "Privacy · Your stats · compact"),
+    "Interaction plan": ("Your stats",),
+}
+for themed in map(node, doc["pages"]):
+    for old in [s for s in kids(themed) if s["name"] in APPROVED.get(themed["name"], ())]:
+        ids = {i["id"] for i in walk(old)}
+        comments = json.dumps(doc.get("comments", []))
+        assert not any(str(i) in comments for i in ids), "Preserve review threads"
+        themed["children"].remove(old["id"])
+        themed["flows"] = [f for f in themed.get("flows", []) if f["start"] not in ids]
+        for i in ids:
+            del nodes[str(i)]
 SIZES = {
     # Settings with previews on, home with a notice, content width.
     "desktop": (515614, 719331, 592),
@@ -15,7 +33,8 @@ SIZES = {
 }
 RECORDS = (
     "Counts your time in voice rooms, who you spent it with, how much you talked, "
-    "and the screens you shared or watched. Never what anyone says, writes or shows."
+    "the screens you shared or watched, and your messages and reactions. "
+    "Never keeps what anyone says, writes or shows."
 )
 PRIVATE = "Your stats stay on this computer. Servers and other members can’t see them."
 KEPT = "Recording is off. Earlier stats stay on this computer until you delete them."
@@ -70,7 +89,7 @@ def privacy(group, name, size, x, y, on=True, empty=False, profiles=(), synced=F
     pane.update(clip=True)
     for item in kids(pane):
         item["transform"][5] -= SCROLLED
-    lines = 2 if size == "desktop" else 3
+    lines = 3
     top = 412 - SCROLLED
     box(pane, "Divider", 0, top - 26, w, 1, "Edge")
     label(pane, "Your stats", 0, top, w, 3, "Ink")
@@ -104,16 +123,22 @@ def confirm(group, name, size, x, y, failed=False, profiles=(), synced=False):
     title_text = f"Delete {profiles[0][0]}’s stats?" if profiles else "Delete your stats?"
     box(f, "Backdrop", 0, 0, f["width"], f["height"], "Rail")["opacity"] = 0.72
     dialog = clone(f, node(590768))
-    height = 338 if failed else 310 if synced else 290
+    height = 362 if failed else 334 if synced else 314
     dialog.update(name=title_text, height=height)
     dialog["transform"][4:] = [(f["width"] - 484) / 2, (f["height"] - height) / 2]
     title, _, lead, detail, cancel, go = kids(dialog)
     words(title, title_text)
-    words(lead, "This deletes everything Sideband has recorded about your time in voice and screen sharing.")
+    words(
+        lead,
+        "This deletes everything Sideband has recorded about your time in voice, "
+        "screen sharing and messages. The messages themselves stay.",
+    )
+    lead["height"] += 24
+    detail["transform"][5] += 24
     words(detail, ELSEWHERE + DELETE if synced else DELETE)
     detail["height"] = 60 if synced else 40
     if failed:
-        label(dialog, "Couldn’t delete your stats. Some may be left. Try again.", 26, 202, 425, color="Alert")
+        label(dialog, "Couldn’t delete your stats. Some may be left. Try again.", 26, 226, 425, color="Alert")
     cancel["transform"][5] = go["transform"][5] = height - 64
     go["name"] = "Delete my stats"
     words(kids(go)[0], "Try again" if failed else "Delete my stats")
@@ -126,7 +151,17 @@ def notice(group, name, size, x, y):
     bar["name"] = "Your stats notice"
     texts = kids(bar)
     words(texts[0], "Sideband now records your stats.")
-    words(texts[1], "Voice time and who with, private to you. You can turn it off.")
+    words(texts[1], "Voice time and who with, messages and reactions. Private to you. You can turn it off.")
+    if size == "compact":
+        # The text needs a second line, so everything below moves down.
+        for item in kids(f):
+            if item is not bar:
+                item["transform"][5] += 20
+        bar["height"] += 20
+        texts[1]["height"] += 20
+        part(bar, "Divider")["transform"][5] += 20
+        for name in ("Open Audio", "Dismiss"):
+            part(bar, name)["transform"][5] += 10
     go = part(bar, "Open Audio")
     go["name"] = "Open Privacy"
     words(kids(go)[0], "Open Privacy")
@@ -189,7 +224,7 @@ board = clone(plan, node(227317))
 board.update(name="Say it once, then stay out of the way", transform=[1, 0, 0, 1, 40, 40])
 rows = [
     ("First notice", "Shown once for each profile on each computer, after joining a server and never during setup. Nothing is recorded before it is on screen. It waits behind Return to voice and Settings were reset. It never shows when recording is off."),
-    ("When it goes away", "Dismiss and opening Privacy both end it for good, and recording stays on. After quitting without either it shows again. It returns only if Sideband starts recording something new or handles stats differently."),
+    ("When it goes away", "Dismiss and opening Privacy both end it for good, and recording stays on. After quitting without either it shows again. It returns only if Sideband starts recording something new, as it did for messages, or handles stats differently."),
     ("The switch", "Each profile on each computer has its own. Off keeps earlier stats. With sync servers, say that stats are kept there, encrypted."),
     ("Delete my stats", "Asks first, with focus on Cancel. Escape and Cancel return to the button. It deletes here at once, and on other computers and sync servers when they are online. A failure stays in the dialog with Try again."),
 ]

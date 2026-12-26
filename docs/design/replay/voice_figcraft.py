@@ -1,6 +1,7 @@
 """Shared drawing tools for the Audio settings replays."""
 
 import json
+import re
 import zipfile
 from copy import deepcopy
 from hashlib import sha256
@@ -145,7 +146,8 @@ def new_page(title):
     # Rebuild only our own uncommented draft. Never disturb other concurrent work.
     for root in doc["pages"][:]:
         if node(root)["name"] == title:
-            comments = json.dumps(doc.get("comments", []))
+            # Whole numbers, so that an ID never matches the end of a timestamp.
+            comments = set(re.findall(r"\d+", json.dumps(doc.get("comments", []))))
             ids = [it["id"] for it in walk(node(root))]
             assert not any(str(i) in comments for i in ids), "Preserve review threads"
             doc["pages"].remove(root)
@@ -167,7 +169,8 @@ def save():
         for entry, data in entries:
             if entry.filename == "document.json":
                 data = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
-            archive.writestr(entry, data)
+            # The strongest level keeps the file under the repository's size limit.
+            archive.writestr(entry, data, compresslevel=9)
     assert zipfile.ZipFile(result).testzip() is None
     assert sha256(FILE.read_bytes()).digest() == digest, "Workspace changed during replay"
     FILE.write_bytes(result.getvalue())

@@ -28,6 +28,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use summary::{
+    Everything, Period, StatsSummary,
+    review::{self, StatsReview},
+};
 use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
@@ -44,8 +48,15 @@ const COMPUTERS: &str = "computers";
 struct Settings {
     recording: bool,
     notice: Notice,
+    /// The notice on screen said that text is counted too. An earlier one did
+    /// not, so it comes back once.
+    text: bool,
     /// Records from before this have been deleted, in Unix milliseconds.
     cleared: i64,
+    /// The member watched the half-year review or doesn't want it on Home.
+    half_year_seen: bool,
+    /// The same for the year in review: the latest year they know about.
+    year_seen: i32,
 }
 
 /// The one-time message that says that Sideband records stats.
@@ -64,18 +75,32 @@ impl Default for Settings {
         Self {
             recording: true,
             notice: Notice::New,
+            text: false,
             cleared: 0,
+            half_year_seen: false,
+            year_seen: 0,
         }
     }
 }
 
 impl Settings {
+    /// Whether the member has seen the way to the review of `period`.
+    fn knows(&self, period: Period) -> bool {
+        match period.year() {
+            Some(year) => self.year_seen >= year,
+            None => self.half_year_seen,
+        }
+    }
+
     /// Settings that cannot be read keep recording off: they may say so.
     fn read(profile: &Path) -> Self {
         let off = Self {
             recording: false,
             notice: Notice::Answered,
+            text: true,
             cleared: 0,
+            half_year_seen: true,
+            year_seen: i32::MAX,
         };
         match fs::read(folder(profile).join(SETTINGS)) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or(off),
@@ -86,6 +111,10 @@ impl Settings {
 
     fn records(self) -> bool {
         self.recording && self.notice != Notice::New
+    }
+
+    fn counts_text(self) -> bool {
+        self.records() && self.text
     }
 }
 
@@ -107,6 +136,33 @@ pub struct StatsSettings {
     synced: bool,
 }
 
+/// One month or year, and which others there are.
+#[derive(Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct StatsPage {
+    pub(crate) recording: bool,
+    /// Something in this period could not be read.
+    pub(crate) missed: bool,
+    /// Months with something in them, such as `2027-10`, oldest first.
+    pub(crate) months: Vec<String>,
+    /// The month or year in `summary`.
+    pub(crate) period: Option<String>,
+    pub(crate) summary: Option<StatsSummary>,
+    /// The first day in voice, such as `2026-12-25`.
+    voice_from: Option<String>,
+    /// The first day with messages, after the member deleted their stats.
+    text_from: Option<String>,
+}
+
+/// Every saved month of a profile.
+struct Saved {
+    months: Vec<(String, Month)>,
+    /// Months with something that cannot be read.
+    damaged: BTreeSet<String>,
+    settings: Settings,
+}
+
 struct Live {
     recorder: Recorder,
     /// Ended records that are not on disk yet.
@@ -126,6 +182,7 @@ pub(crate) struct Stats {
     /// Held for every change on disk. Take it before `live`.
     writer: Mutex<()>,
     exchanges: Mutex<sync::Exchanges>,
+    checks: Mutex<text::Checks>,
 }
 
 fn folder(profile: &Path) -> PathBuf {
@@ -202,8 +259,8 @@ fn storage(error: impl std::fmt::Display) -> ApiError {
     ApiError::new("stats", error.to_string())
 }
 
-/// Add `entries` to one month's file.
-fn write(profile: &Path, month: &str, entries: Vec<Entry>) -> io::Result<()> {
+/// Change this computer's file for one month.
+fn edit(profile: &Path, month: &str, change: impl FnOnce(&mut Month)) -> io::Result<()> {
     // Never bring back the folder of a removed profile.
     if !profile.try_exists()? {
         return Ok(());
@@ -219,9 +276,7 @@ fn write(profile: &Path, month: &str, entries: Vec<Entry>) -> io::Result<()> {
         }
         Err(error @ MonthError::Newer) => return Err(io::Error::other(error)),
     };
-    for entry in entries {
-        saved.save(entry);
-    }
+    change(&mut saved);
     safe_write::replace(&path, &saved.to_bytes()?)
 }
 
@@ -240,6 +295,7 @@ impl Stats {
             }),
             writer: Mutex::new(()),
             exchanges: Mutex::default(),
+            checks: Mutex::default(),
         }
     }
 
@@ -309,7 +365,13 @@ impl Stats {
             let ids: Vec<_> = entries.iter().map(|e| e.record.span().id).collect();
             let result = selection::path_for(&self.primary, &profile)
                 .map_err(|error| io::Error::other(error.message))
-                .and_then(|path| write(&path, &month, entries));
+                .and_then(|path| {
+                    edit(&path, &month, |saved| {
+                        for entry in entries {
+                            saved.save(entry);
+                        }
+                    })
+                });
             match result {
                 Ok(()) => saved.extend(ids),
                 Err(_) => failed = true,
@@ -345,10 +407,12 @@ impl Stats {
         let _writer = lock(&self.writer);
         let path = selection::path_for(&self.primary, profile)?;
         let saved = Settings::read(&path);
-        let mut empty = records(&path)
-            .map_err(storage)?
-            .iter()
-            .all(|path| path.file_name() == Some(sync::VERSIONS.as_ref()));
+        let mut empty = true;
+        for (_, file) in files(&path, "").map_err(storage)? {
+            // One that cannot be read holds something.
+            let month = read_month(&file).map_err(storage)?;
+            empty &= month.is_ok_and(|month| month.is_none_or(|month| month.is_idle()));
+        }
         if empty {
             let live = lock(&self.live);
             let running = live.recorder.running();
@@ -360,9 +424,119 @@ impl Stats {
         }
         Ok(StatsSettings {
             recording: saved.recording,
-            notice: saved.recording && saved.notice != Notice::Answered,
+            notice: saved.recording && (saved.notice != Notice::Answered || !saved.text),
             empty,
             synced: stats_owner(&path)?.is_some_and(|owner| owner.synced),
+        })
+    }
+
+    fn everything(&self, profile: &str) -> Result<Saved, ApiError> {
+        let _writer = lock(&self.writer);
+        let path = selection::path_for(&self.primary, profile)?;
+        let mut months = Vec::new();
+        let mut damaged = BTreeSet::new();
+        for (_, file) in files(&path, "").map_err(storage)? {
+            let name = file.file_stem().and_then(|name| name.to_str());
+            // One that was set aside still begins with its month.
+            let Some(month) = name.and_then(|name| name.get(..7)) else {
+                continue;
+            };
+            let read = if name == Some(month) {
+                read_month(&file).map_err(storage)?
+            } else {
+                Err(MonthError::Damaged)
+            };
+            match read {
+                Ok(read) => months.extend(read.map(|read| (month.to_owned(), read))),
+                Err(_) if Period::parse(month).is_some() => {
+                    damaged.insert(month.to_owned());
+                }
+                Err(_) => {}
+            }
+        }
+        Ok(Saved {
+            months,
+            damaged,
+            settings: Settings::read(&path),
+        })
+    }
+
+    /// Work out one period from every saved month. Without `period`, or when
+    /// there is nothing in it, that is the latest month with something.
+    pub(crate) fn page(
+        &self,
+        profile: &str,
+        period: Option<&str>,
+        now: i64,
+        offset: impl Fn(i64) -> i32,
+    ) -> Result<StatsPage, ApiError> {
+        let saved = self.everything(profile)?;
+        let all = Everything::new(saved.months, &offset);
+        let months = all.months();
+        let period = period
+            .filter(|period| {
+                let wanted = Period::parse(period);
+                wanted.is_some_and(|wanted| months.iter().any(|month| wanted.has_month(month)))
+            })
+            .or(months.last().map(String::as_str))
+            .and_then(|period| Some((period.to_owned(), Period::parse(period)?)));
+        Ok(StatsPage {
+            recording: saved.settings.recording,
+            missed: summary::missed(
+                &saved.damaged,
+                &months,
+                period.as_ref().map(|period| period.1),
+            ),
+            voice_from: all.voice_from(),
+            text_from: all.text_from(&offset),
+            summary: period
+                .as_ref()
+                .map(|(_, period)| all.summary(*period, now, offset(now))),
+            period: period.map(|period| period.0),
+            months,
+        })
+    }
+
+    /// `2027-H1` or a year such as `2027` as a story, once it is open. Without
+    /// `period`, the one that Home offers now.
+    pub(crate) fn review(
+        &self,
+        profile: &str,
+        period: Option<&str>,
+        now: i64,
+        offset: impl Fn(i64) -> i32,
+    ) -> Result<Option<StatsReview>, ApiError> {
+        let here = offset(now);
+        let wanted = match period {
+            Some(period) => {
+                Period::parse(period).filter(|period| review::is_open(*period, now, here))
+            }
+            None => review::offered(now, here),
+        };
+        let Some(wanted) = wanted else {
+            return Ok(None);
+        };
+        let saved = self.everything(profile)?;
+        if period.is_none() && saved.settings.knows(wanted) {
+            return Ok(None);
+        }
+        let all = Everything::new(saved.months, &offset);
+        let mut review = all.review(wanted, now, here);
+        if let Some(review) = &mut review {
+            review.missed = summary::missed(&saved.damaged, &all.months(), Some(wanted));
+            if saved.damaged.iter().any(|month| wanted.follows(month)) {
+                review.forget_before();
+            }
+        }
+        Ok(review)
+    }
+
+    /// Home no longer offers the review of `period`.
+    pub(crate) fn review_seen(&self, profile: &str, period: &str) -> Result<(), ApiError> {
+        let period = Period::parse(period).ok_or_else(|| storage("There is no such review."))?;
+        self.change(profile, |settings| match period.year() {
+            Some(year) => settings.year_seen = settings.year_seen.max(year),
+            None => settings.half_year_seen = true,
         })
     }
 
@@ -381,6 +555,7 @@ impl Stats {
         lock(&self.live)
             .recording
             .insert(profile.into(), settings.records());
+        self.count_text_soon(profile);
         Ok(())
     }
 
@@ -390,9 +565,10 @@ impl Stats {
         self.change(profile, |settings| {
             if answered {
                 settings.notice = Notice::Answered;
-            } else if settings.notice == Notice::New {
+            } else if settings.notice == Notice::New || !settings.text {
                 settings.notice = Notice::Shown;
             }
+            settings.text = true;
         })
     }
 
@@ -401,6 +577,7 @@ impl Stats {
         self.change(profile, |settings| {
             settings.recording = recording;
             settings.notice = Notice::Answered;
+            settings.text = true;
         })
     }
 
@@ -418,6 +595,7 @@ impl Stats {
             }
         }
         self.exchange_soon(&path);
+        self.count_text_soon(profile);
         Ok(())
     }
 
@@ -456,7 +634,7 @@ impl Stats {
             if !month.clear(cleared) {
                 continue;
             }
-            if month.records.is_empty() {
+            if month.is_blank() {
                 fs::remove_file(&file).map_err(storage)?;
             } else {
                 let bytes = month.to_bytes().map_err(storage)?;
@@ -481,6 +659,7 @@ impl Stats {
         self.discard(profile);
         lock(&self.live).recording.remove(profile);
         self.exchange_soon(path);
+        self.count_text_soon(profile);
         match fs::remove_dir_all(folder(path)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
@@ -527,19 +706,23 @@ pub(crate) fn restore(path: &Path, parts: Vec<(PartId, Month)>) -> io::Result<()
     Ok(())
 }
 
-/// The names of the server, a room and some of its members.
-pub(crate) fn names(state: &ServerState, room: Id, people: impl IntoIterator<Item = Id>) -> Names {
+/// The names of the server and of some rooms and members.
+pub(crate) fn names(
+    state: &ServerState,
+    rooms: impl IntoIterator<Item = Id>,
+    people: impl IntoIterator<Item = Id>,
+) -> Names {
     Names {
         server: state
             .server
             .as_ref()
             .map(|server| server.name.clone())
             .unwrap_or_default(),
-        rooms: state
-            .channels
-            .get(&room)
-            .map(|channel| (room, channel.name.clone()))
+        rooms: rooms
             .into_iter()
+            .filter_map(|id| Some((id, state.channels.get(&id)?.name.clone())))
+            // A direct conversation has none.
+            .filter(|(_, name)| !name.is_empty())
             .collect(),
         people: people
             .into_iter()
@@ -569,7 +752,7 @@ fn share(state: &AppState, sharing: &Sharing) -> Option<ShareSample> {
         profile,
         server: server.as_str().into(),
         room,
-        names: names(&store.read(), room, []),
+        names: names(&store.read(), [room], []),
         live: share.live,
         source: share.source,
         viewers: share.viewers,
@@ -592,7 +775,7 @@ fn watching(state: &AppState, viewers: &Viewers) -> Vec<WatchSample> {
                 profile,
                 server: server.as_str().into(),
                 room,
-                names: names(&store, room, [person]),
+                names: names(&store, [room], [person]),
                 // A paused share keeps its last state but has no media.
                 playing: playing && track.media_id != 0,
                 person,
@@ -638,6 +821,13 @@ pub(crate) async fn watch(app: AppHandle) {
     }
 }
 
+/// Minutes ahead of UTC here at `at`, summer time included.
+fn local_offset(at: i64) -> i32 {
+    chrono::DateTime::from_timestamp_millis(at).map_or(0, |at| {
+        at.with_timezone(&chrono::Local).offset().local_minus_utc() / 60
+    })
+}
+
 async fn blocking<T: Send + 'static>(
     state: &AppState,
     work: impl FnOnce(&Stats) -> Result<T, ApiError> + Send + 'static,
@@ -654,6 +844,45 @@ pub async fn stats_settings(
     profile_id: String,
 ) -> Result<StatsSettings, ApiError> {
     blocking(&state, move |stats| stats.settings(&profile_id)).await
+}
+
+/// One month or year of the member's stats, or the latest month.
+#[tauri::command]
+pub async fn stats_page(
+    state: State<'_, AppState>,
+    profile_id: String,
+    period: Option<String>,
+) -> Result<StatsPage, ApiError> {
+    blocking(&state, move |stats| {
+        let now = chrono::Utc::now().timestamp_millis();
+        stats.page(&profile_id, period.as_deref(), now, local_offset)
+    })
+    .await
+}
+
+/// The review of a year such as `2027` or of `2027-H1`, or nothing before it
+/// opens. Without `period`, the one that Home shows the way to now.
+#[tauri::command]
+pub async fn stats_review(
+    state: State<'_, AppState>,
+    profile_id: String,
+    period: Option<String>,
+) -> Result<Option<StatsReview>, ApiError> {
+    blocking(&state, move |stats| {
+        let now = chrono::Utc::now().timestamp_millis();
+        stats.review(&profile_id, period.as_deref(), now, local_offset)
+    })
+    .await
+}
+
+/// The member watched the review, or doesn't want it on Home.
+#[tauri::command]
+pub async fn stats_review_seen(
+    state: State<'_, AppState>,
+    profile_id: String,
+    period: String,
+) -> Result<(), ApiError> {
+    blocking(&state, move |stats| stats.review_seen(&profile_id, &period)).await
 }
 
 /// The first notice is on screen or, with `answered`, gone for good.
@@ -691,7 +920,10 @@ pub async fn delete_stats(state: State<'_, AppState>, profile_id: String) -> Res
     Ok(())
 }
 
+pub(crate) mod picture;
+mod summary;
 pub(crate) mod sync;
+pub(crate) mod text;
 
 #[cfg(test)]
 mod tests;

@@ -295,6 +295,10 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&perms),
             ))
+            .merge(crate::http::text_stats::router(
+                Arc::clone(&auth),
+                Arc::clone(&perms),
+            ))
             .merge(crate::http::audit::router(
                 Arc::clone(&auth),
                 Arc::clone(&perms),

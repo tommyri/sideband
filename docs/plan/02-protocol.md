@@ -686,6 +686,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries?cursor=` | Continue a history or search result with more than 100 reaction groups |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | GET | `/api/v1/recent-channels` | [Recent chat on Welcome](../message-search.md#recent-chat-on-welcome) for up to two visible text channels |
+| GET | `/api/v1/me/text-stats?from=&to=` | Session bearer. [Counts](notes/usage-stats.md#from-each-server) of the caller’s own messages, replies and reactions between two times in Unix milliseconds, at most 32 days apart, otherwise `400`. Never message text. `Cache-Control: no-store`. |
 | GET | `/api/v1/me/photo` | Authenticated caller’s most recent photo revision, including a removal. Zero if no photo was ever published. |
 | POST | `/api/v1/me/photo` | Authenticated square JPEG upload up to 128 px and 48 KiB. The server re-encodes without metadata and returns `{attachmentId}`. No signed link. Once published, members can read `photo.jpg` through the authenticated attachment route. |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |

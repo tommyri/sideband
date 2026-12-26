@@ -113,7 +113,7 @@ pub async fn reindex(conn: &mut SqliteConnection) -> Result<(), Error> {
     Ok(())
 }
 
-fn visibility_json(visible: &[Id]) -> Result<String, Error> {
+pub(super) fn visibility_json(visible: &[Id]) -> Result<String, Error> {
     // JSON avoids SQLite's bind-parameter limit for large server channel trees.
     let allowed: Vec<String> = visible
         .iter()

@@ -62,6 +62,7 @@ pub mod server_settings;
 pub mod state;
 pub mod stats;
 pub mod storage;
+mod text_stats;
 pub mod unread;
 pub mod upload_storage;
 pub mod voice;

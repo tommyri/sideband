@@ -25,6 +25,7 @@ pub mod roles;
 pub mod search;
 pub mod sessions;
 pub mod settings;
+pub mod text_stats;
 pub(crate) mod topics;
 pub mod users;
 pub(crate) mod waiting;

@@ -273,7 +273,10 @@ Members can keep [stats about their own time](../plan/notes/usage-stats.md) on t
 sync servers, encrypted. They are stored next to the profile copy and never
 inside it.
 
-A part is one computer's month of records, and only that computer adds to it.
+A part is one computer's month of records and of
+[text counts from servers](../plan/notes/usage-stats.md#from-each-server), and
+only that computer adds to it. The latest answer from a server counts, whichever
+computer asked.
 The plaintext is the computer's actor, the month and the records, compressed.
 A part is a format byte, a random 96-bit nonce, and ChaCha20-Poly1305
 ciphertext with its tag. The ciphertext holds a 32-bit length, the compressed
@@ -299,7 +302,8 @@ server.
 milliseconds. The latest mark wins, and one more than a day in the future is
 dropped. Every computer deletes records that began before it, before it
 exchanges parts, and removes or replaces old parts on each server. A computer
-or server that was offline therefore can't bring them back.
+or server that was offline therefore can't bring them back. Text from before the
+mark is not asked for again.
 
 ## Two sync servers and outages
 
