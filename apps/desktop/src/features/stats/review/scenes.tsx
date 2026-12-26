@@ -317,7 +317,7 @@ function Chat({ stage, review, loved }: SceneProps) {
   const words = useDateWords()
   const { fan, replyBuddy } = review.summary
   const { compact, width, left, base } = stage
-  const wide = compact ? 344 : 460
+  const wide = compact ? 356 : 460
   const pairs = [
     fan && { title: 'Biggest fan', ...fan, text: `with ${reactions(fan.amount)} to you` },
     replyBuddy && {
