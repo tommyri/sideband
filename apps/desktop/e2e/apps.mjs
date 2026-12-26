@@ -50,6 +50,14 @@ async function open(t, worker) {
   if (worker) await page.route(url + '/app-worker.js', (route) => route.fulfill(worker))
   await page.goto(url + '/empty')
   await page.evaluate(async () => {
+    // Native code keeps the time and measures. Two apps may work at once.
+    globalThis.memory = 0
+    globalThis.__TAURI_INTERNALS__ = {
+      invoke: async (_, { wait }) => {
+        await new Promise((resolve) => setTimeout(resolve, wait))
+        return { working: 2, memory: [memory] }
+      },
+    }
     const { startApp } = await import('/src/features/apps/runner.ts')
     globalThis.start = async (code) => {
       const app = startApp(code)
@@ -208,11 +216,11 @@ test('no request gets out: not past the policy alone, and not from an app', asyn
       show(`const port = ${port}, tag = 'app'; ${ways}
         const open = []
         for (const name in ways) try { ways[name](); open.push(name) } catch {}
-        return [{ text: open.join() }]`),
-    [port, WAYS],
+        return [{ text: open.join() || 'nothing' }]`),
+    // import() is part of the language, so it can't be removed. It is refused.
+    [port, WAYS.replaceAll('import(', 'gone(')],
   )
-  // import() is part of the language, so it is there. The policy stops it.
-  assert.deepEqual(left, [{ kind: 'text', text: 'module,data', style: 'body' }])
+  assert.deepEqual(left, [{ kind: 'text', text: 'nothing', style: 'body' }])
   await page.waitForTimeout(500)
   assert.deepEqual([...hits], [])
 })
@@ -256,17 +264,91 @@ test('without the policy, no app runs', async (t) => {
   )
 })
 
-test('stopping an app that is stuck leaves the others alone', async (t) => {
+test('no app code can wake up later', async (t) => {
   const page = await open(t)
-  const [stuck, other] = await page.evaluate(async () => {
-    const app = await start('app({ view() { for (;;); } })')
-    const view = app.view(null).catch((error) => error.message)
-    const other = await show('return [{ text: "Fine" }]')
-    app.stop()
-    return [await view, other]
+  const view = (code) => page.evaluate((code) => show(code), code)
+  for (const code of [
+    'import("x")',
+    'import ("x")',
+    'import/**/("x")',
+    'import//\n("x")',
+    'import<!--\n("x")',
+    'import\n--> x\n("x")',
+    'import\u2028("x")',
+    'import.meta',
+    'import./**/meta',
+    'import.defer("x")',
+    '[...import("x")]',
+    '`${import("x")}`',
+  ])
+    assert.match(await view(code), /^Error: An app can’t use import\./, code)
+  // The word can't be written another way.
+  assert.match(await view('imp\\u006frt("x")'), /^Error: /)
+  const words = 'We import. Then we export, import and important(ly) rest'
+  assert.deepEqual(await view(`return [{ text: '${words}' }]`), [
+    { kind: 'text', text: words, style: 'body' },
+  ])
+  for (const code of [
+    'Function("return 1")',
+    'new Function("return 1")',
+    '(() => {}).constructor("return 1")',
+    '(function* () {}).constructor("return 1")',
+    '(async () => {}).constructor("return 1")',
+    '(async function* () {}).constructor("return 1")',
+    'Reflect.construct(Object.constructor, ["return 1"])',
+    'class A extends Function { constructor() { super("return 1") } } new A()',
+  ])
+    assert.equal(await view(code), 'Error: An app can’t make new code while it runs.', code)
+  assert.equal(await view('eval("1")'), 'Error: eval is not defined')
+  assert.equal(
+    (await view('return [{ text: "" + ((() => 1) instanceof Function) }]'))[0].text,
+    'true',
+  )
+})
+
+test('a stuck app is stopped, and nothing takes its place before it is gone', async (t) => {
+  const page = await open(t)
+  const seen = await page.evaluate(async () => {
+    const stuck = [
+      'app({ view() { for (;;); } })',
+      // It answers first, and only then never stops.
+      'app({ view() { const go = () => Promise.resolve().then(go); go(); return [] } })',
+    ]
+    const from = performance.now()
+    const since = () => performance.now() - from
+    const stopped = stuck.map(async (code) => [await tell(code, (app) => app.view(null)), since()])
+    // Both places are taken, so this one waits.
+    while ((await navigator.locks.query()).held.length < 2) await new Promise((r) => setTimeout(r))
+    const other = [await show('return [{ text: "Fine" }]'), since()]
+    return { stopped: await Promise.all(stopped), other }
   })
-  assert.equal(stuck, 'The app was stopped.')
-  assert.deepEqual(other, [{ kind: 'text', text: 'Fine', style: 'body' }])
+  for (const [why, after] of seen.stopped) {
+    assert.equal(why, 'Error: The app took too long.')
+    assert(after > 900 && after < 2500, `stopped after ${after} ms`)
+  }
+  assert.deepEqual(seen.other[0], [{ kind: 'text', text: 'Fine', style: 'body' }])
+  // Chromium lets stuck code run for 2 more seconds.
+  assert(seen.other[1] > 2800, `waited ${seen.other[1]} ms`)
+})
+
+test('too much memory stops the app that is busy, and the rest start afresh', async (t) => {
+  const page = await open(t)
+  const seen = await page.evaluate(async () => {
+    const count = 'let drawn = 0; app({ view: () => [{ text: `${++drawn}` }] })'
+    const app = await start(count)
+    const views = [await app.view(null), await app.view(null)]
+    const hog = tell('app({ view() { for (;;); } })', (app) => app.view(null))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    memory = 600 * 1024 * 1024
+    const why = await hog
+    views.push(await app.view(null))
+    app.stop()
+    return { why, views: views.map(([{ text }]) => text) }
+  })
+  assert.deepEqual(seen, {
+    why: 'Error: The app used too much memory.',
+    views: ['1', '2', '1'],
+  })
 })
 
 test('the built files have the policy too', async () => {

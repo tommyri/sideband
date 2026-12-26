@@ -225,6 +225,28 @@ other busy programs.
 One computer and one evening. Other programs were open, and nobody checked that
 the 24 busy programs filled the processor.
 
+## Limits in the real runner · 26 December 2026
+
+Not this test, but [the limits in Sideband itself](../../docs/plan/07-sideband-apps.md#limits-for-apps),
+in a packaged build on the first Mac. Four apps may work at once there.
+
+| Question | Result |
+|---|---|
+| When does a stuck app stop? | After 1.1 s, or 1.2 s with the window hidden. 8 kinds, each once per state |
+| Is it really gone when its lock is? | **Yes.** The page used no processor time afterwards, except once: 0.4 of a core with the window hidden |
+| How long does ending take? | Under 0.5 s. With the window hidden, up to 0.9 s, and 2.5 s for runaway recursion |
+| Does an ordinary app get stopped? | **No.** Starting took 9 ms at most and a large view 4 ms, 1,805 times beside 28 busy programs |
+| How much can a hog take before it stops? | 0.5 to 1 GB for lists, objects and texts, up to 3 GB for raw buffers |
+| Four hogs at once? | 3.2 GB for raw buffers, 1.5 GB for lists |
+| Memory taken bit by bit, 30 MB in each of 120 quick answers? | Never more than 1.3 GB, and nobody was stopped |
+
+- **The first hog of raw buffers leaves 2 GB behind.** WebKit keeps it for reuse until
+  the next hog ends, and then gives it all back. It happened in each of three starts
+  of Sideband that were followed for longer. It doesn't grow.
+- **Looking every 100 ms was too slow.** The fastest hog then took 4 GB.
+
+Not measured: these limits on Windows and Linux, or during voice.
+
 ## Run it again on a Mac
 
 It uses its own identity and data folder, so a real Sideband profile is

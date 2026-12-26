@@ -1,4 +1,5 @@
 mod admin;
+mod app_limits;
 mod app_worker;
 mod attachments;
 mod audio;
@@ -148,6 +149,7 @@ fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         apply_display,
+        app_limits::watch_apps,
         stream::screen_sources,
         stream::screen_preview,
         stream::screen_snapshot,
