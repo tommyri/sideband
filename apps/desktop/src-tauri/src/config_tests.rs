@@ -172,19 +172,10 @@ fn import_scanner_reads_named_and_multiline_imports() {
     );
 }
 
-/// Tauri would open the window before the shell can protect apps in it.
-#[test]
-fn the_shell_opens_the_main_window_itself() {
-    let windows = json("tauri.conf.json")["app"]["windows"].clone();
-    assert_eq!(windows.as_array().unwrap().len(), 1);
-    assert_eq!(windows[0]["label"], "main");
-    assert_eq!(windows[0]["create"], false);
-}
-
 /// Tauri merges `--config` files as a JSON merge patch, so the overlay's
 /// `windows` array replaces the base array instead of merging into it.
 #[test]
-fn test_build_windows_keep_every_base_window_setting() {
+fn test_build_windows_have_the_same_settings() {
     let base = json("tauri.conf.json");
     let overlay = json("tauri.test.conf.json");
     let base = base["app"]["windows"].as_array().unwrap();
@@ -193,10 +184,10 @@ fn test_build_windows_keep_every_base_window_setting() {
     };
     assert_eq!(base.len(), test.len());
     for (base, test) in base.iter().zip(test) {
-        for (key, value) in base.as_object().unwrap() {
-            if key != "title" {
-                assert_eq!(&test[key], value, "test window `{key}`");
-            }
+        let (mut base, mut test) = (base.clone(), test.clone());
+        for window in [&mut base, &mut test] {
+            window.as_object_mut().unwrap().remove("title");
         }
+        assert_eq!(test, base);
     }
 }

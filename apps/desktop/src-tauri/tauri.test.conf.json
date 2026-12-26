@@ -3,7 +3,6 @@
     "windows": [
       {
         "label": "main",
-        "create": false,
         "title": "Sideband — Test build",
         "width": 1440,
         "height": 900,

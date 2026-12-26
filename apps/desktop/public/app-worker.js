@@ -3,10 +3,10 @@
 //
 // It removes everything but plain JavaScript, then runs the code it is given.
 // The policy in app-worker-policy.txt is the second layer. Without that policy
-// it refuses to run anything. The page sends one question at a time and gets
+// it refuses to run anything. app-host.js sends one question at a time and gets
 // text back. docs/plan/07-sideband-apps.md has the reasons.
 //
-// App code must only run while it answers a question, or the page can't limit
+// App code must only run while it answers a question, or Sideband can't limit
 // it. So an answer waits until the app's promises have settled, and nothing is
 // left that could wake the app up later.
 ;(() => {
@@ -28,8 +28,6 @@
   const load = self.importScripts.bind(self)
   const post = self.postMessage.bind(self)
   const listen = self.addEventListener.bind(self)
-  const { name: lock, navigator } = self
-  const hold = navigator.locks && navigator.locks.request.bind(navigator.locks)
   const { port1: here, port2: there } = new MessageChannel()
   const later = there.postMessage.bind(there)
   const run = self.eval
@@ -131,8 +129,6 @@
   if (!isProtected()) broken = 'Apps can’t run here: the protection around them is missing.'
   const left = removeTheRest()
   if (left && !broken) broken = 'Apps can’t run here: something couldn’t be removed:' + left
-  if (!hold && !broken)
-    broken = 'Apps can’t run here: Sideband couldn’t tell when they have stopped.'
   removeNewCode()
   if (!broken)
     defineProperty(globalThis, 'app', {
@@ -178,15 +174,5 @@
     // The app's promises run first.
     later(0)
   }
-  // The system lets go of the lock when this worker has really ended. That is
-  // how the page knows.
-  const forever = new Promise(() => {})
-  listen('message', ({ data }) => {
-    if (broken || data.question.kind !== 'start') take(data)
-    else
-      hold(lock, () => {
-        take(data)
-        return forever
-      })
-  })
+  listen('message', ({ data }) => take(data))
 })()

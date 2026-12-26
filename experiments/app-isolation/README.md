@@ -227,8 +227,9 @@ the 24 busy programs filled the processor.
 
 ## Limits in the real runner · 26 December 2026
 
-Not this test, but [the limits in Sideband itself](../../docs/plan/07-sideband-apps.md#limits-for-apps),
-in a packaged build on the first Mac. Four apps may work at once there.
+**Replaced the same day** by [the hidden page](#limits-on-the-hidden-page--26-december-2026),
+because of what happened on Windows below. Apps still ran in Sideband's own window
+here. Measured in a packaged build on the first Mac, where four may work at once.
 
 | Question | Result |
 |---|---|
@@ -245,7 +246,71 @@ in a packaged build on the first Mac. Four apps may work at once there.
   of Sideband that were followed for longer. It doesn't grow.
 - **Looking every 100 ms was too slow.** The fastest hog then took 4 GB.
 
-Not measured: these limits on Windows and Linux, or during voice.
+**On the Windows 11 computer, Sideband's whole window crashed**, in both of its voice
+runs, while apps that loop in promises were stopped and replaced. One of the two crash
+reports said that V8 was out of memory. Everything on a page shares about 4 GB of it, and
+Windows lets a stopped worker run for 2 more seconds. The other limits held there: 16
+stuck apps stopped after 1.3 s, and no ordinary app was stopped by mistake. Four hogs of
+raw buffers took 13 GB. Chromium on the Mac crashed the same way with four hogs, and one
+alone took 3.9 GB.
+
+## Limits on the hidden page · 26 December 2026
+
+[The limits in Sideband itself](../../docs/plan/07-sideband-apps.md#limits-for-apps), with all
+apps on a hidden page that has its own process. Sideband ends that process when an app
+is over a limit. Packaged builds on the first Mac, and in CI on Windows Server 2025 and
+Ubuntu 24.04. Four apps may work at once on the Mac, and two in CI.
+
+| Question | Mac | Windows, CI | Linux, CI |
+|---|---|---|---|
+| When does a stuck app stop? 8 kinds, with the window shown and hidden | 1.1 s, hidden up to 1.8 s | 1.2 to 1.3 s | 1.1 s |
+| When is it really gone? | 1.1 to 1.2 s | 1.2 to 1.3 s | 1.1 s |
+| How soon does the next app answer, new page included? | 0.01 s, hidden up to 0.2 s | 0.1 s | 0.1 s |
+| Was an ordinary app ever stopped? | No, 3,161 runs | No, 195 runs | No, 317 runs |
+| Most memory with one hog, six kinds | 1 GB | 0.7 GB | 0.6 GB |
+| Most memory with four at once, five kinds | 1.4 GB | 1 GB | 0.6 GB |
+| Memory taken bit by bit, 30 MB in each of 120 quick answers | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped |
+| Did a request get out? | No | No | No |
+
+Memory was read every 5 ms. On Linux it is what came on top of an empty page, which
+uses 175 MB there, shared parts included. An empty page uses 12 to 26 MB on the Mac and
+20 MB on Windows.
+
+- **Sideband's own window kept working in every run**, on all three systems.
+- **An app that did nothing wrong only waits.** Beside three stuck apps on the Mac, one
+  answer took 0.07 s at most. With two places in CI, both taken, it waited until those
+  apps had been stopped. The worst case was four hostile apps that all started at once
+  on Windows: everyone else waited up to 7 s, once.
+- **After a rest, the page still works.** An app that nobody had used for 100 s, with the
+  window hidden, answered in 0.2 s on the Mac and at once on the others.
+- **Closing Sideband's window still quits**, if that is how it is set.
+
+### During voice
+
+Two rounds each, with the worst that the limits allow: apps that are stuck, loop in
+promises, flood Sideband with large views, or take memory, always replaced by new ones.
+
+| Where | Result |
+|---|---|
+| Mac | **No gaps, nothing lost.** The control, which pauses Sideband on purpose, gave 5 gaps each time |
+| Windows, CI | No loss in 8 of 10 cases, and the control lost sound each time. Both cases with memory full of objects lost some, but the listener fell behind there too, so they prove nothing |
+| Linux, CI | **Nothing lost.** The control lost sound each time |
+
+CI has no speakers, so there the test sees lost and late sound but no gaps.
+
+### What each system taught us
+
+- **Windows:** asking WebView2 which process runs the page needs a newer WebView2 than
+  Sideband does. Where that is missing, no app runs.
+- **Linux:** windows share one source of files unless they have their own data folder. The
+  hidden page first got the worker without its policy, and refused to run any app.
+- **Linux:** a window whose process was just ended can't load anything for a while, so
+  Sideband opens a new one. Before it did, every new page took 4 seconds.
+- **Memory of apps that have ended can stay for a while** when the computer is busy. In CI
+  that once filled the limit, and the page was replaced. Nobody was stopped, and one
+  start took 0.6 s.
+
+Not measured: this version on the Windows 11 computer, macOS 13, and an open microphone.
 
 ## Run it again on a Mac
 
@@ -282,6 +347,28 @@ python3 experiments/app-isolation/voice.py /tmp/app-voice 1
 Other phases are `frames`, `hang`, `bigint`, `guarded`, `unguarded` and `repeat`. `hang`
 takes about three minutes. The `bigint` case replaces one that didn't work in
 the first `hang` run.
+
+### Measure the limits in Sideband itself
+
+This works on the current version. It needs a clean checkout, and builds the test app
+from it:
+
+```bash
+python3 experiments/app-isolation/limits.py
+```
+
+```bash
+cd apps/desktop && pnpm install && pnpm tauri build --bundles app --config ../../target/limits.json
+```
+
+```bash
+python3 experiments/app-isolation/drive.py results.jsonl limits 120
+```
+
+The other phases are `rest`, which takes over two minutes, and `close`. `voice.py` now
+runs the new cases, and needs the server and test users as above. To undo it, restore the
+changed files and remove `spike.rs`, `src/spike`, `public/app-worker` and
+`public/spike-open` in `apps/desktop`.
 
 ### On Windows and Linux
 

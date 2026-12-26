@@ -1,6 +1,5 @@
 mod admin;
-mod app_limits;
-mod app_worker;
+mod apps;
 mod attachments;
 mod audio;
 mod audit;
@@ -109,7 +108,17 @@ pub fn run() {
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
                 .build(),
         )
-        .invoke_handler(ipc_handler())
+        .invoke_handler({
+            let handle = ipc_handler();
+            move |invoke| {
+                let message = &invoke.message;
+                if apps::may_use(message.webview_ref().label(), message.command()) {
+                    return handle(invoke);
+                }
+                invoke.resolver.reject("This window can’t use that command");
+                true
+            }
+        })
         .setup(setup)
         .on_window_event(window_event)
         .build(tauri::generate_context!())
@@ -149,7 +158,11 @@ fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         apply_display,
-        app_limits::watch_apps,
+        apps::start_app,
+        apps::ask_app,
+        apps::stop_app,
+        apps::app_page_ready,
+        apps::app_page_answered,
         stream::screen_sources,
         stream::screen_preview,
         stream::screen_snapshot,
@@ -351,7 +364,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         state.diagnostics.restore(&folder);
     }
     app.manage(state);
-    app_worker::open_main_window(app)?;
+    apps::init(app.handle());
     // macOS dispatches URL opens to the running app without a second
     // process. The main window may be minimized or hidden in the tray.
     #[cfg(target_os = "macos")]
@@ -433,6 +446,9 @@ fn window_event(window: &tauri::Window, event: &WindowEvent) {
             api.prevent_close();
             let _ = window.hide();
         }
+    }
+    if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
+        apps::close(window.app_handle());
     }
 }
 

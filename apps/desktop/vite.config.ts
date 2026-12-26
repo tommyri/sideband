@@ -9,24 +9,29 @@ import { defineConfig } from 'vitest/config'
 // share chunks and load `styles.css` before the feature styles it overrides.
 const pages: Record<string, string> = { viewer: 'viewer.html', diagnostics: 'diagnostics.html' }
 
-// Packaged builds get this header from src-tauri/src/app_worker.rs. Without it
-// the worker runs no app, so development needs the same one.
+// Packaged builds get these headers from src-tauri/src/apps/page.rs. Without
+// its policy the worker runs no app, so development needs the same ones.
+const policies: Record<string, string> = {
+  '/app-host.html': 'app-host-policy.txt',
+  '/app-worker.js': 'app-worker-policy.txt',
+}
 const protectApps: Connect.NextHandleFunction = (request, response, next) => {
-  if (request.url?.split('?')[0] === '/app-worker.js')
+  const policy = policies[request.url?.split('?')[0] ?? '']
+  if (policy)
     response.setHeader(
       'Content-Security-Policy',
-      readFileSync(new URL('app-worker-policy.txt', import.meta.url), 'utf8').trim(),
+      readFileSync(new URL(policy, import.meta.url), 'utf8').trim(),
     )
   next()
 }
-const appWorker: Plugin = {
-  name: 'app-worker-policy',
+const appPolicies: Plugin = {
+  name: 'app-policies',
   configureServer: (server) => void server.middlewares.use(protectApps),
   configurePreviewServer: (server) => void server.middlewares.use(protectApps),
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss(), appWorker],
+  plugins: [react(), tailwindcss(), appPolicies],
   clearScreen: false,
   server: {
     port: 1420,
