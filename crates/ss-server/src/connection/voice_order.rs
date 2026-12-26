@@ -11,6 +11,7 @@
 mod common;
 
 mod access;
+mod groups;
 
 use std::{
     collections::{BTreeMap, BTreeSet},

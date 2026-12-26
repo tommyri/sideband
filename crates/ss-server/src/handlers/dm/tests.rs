@@ -28,14 +28,24 @@ async fn world() -> (TestPool, DirectMessages) {
 
 async fn commands(db: &TestPool) -> DirectMessages {
     let pool = Arc::new(db::Pool::open(db.path()).await.unwrap());
-    DirectMessages::new(Arc::new(PermissionService::open(pool).await.unwrap()))
+    DirectMessages::new(
+        Arc::new(PermissionService::open(pool).await.unwrap()),
+        EventBus::new(),
+    )
+}
+
+fn cause() -> Cause {
+    Cause {
+        conn: id(99),
+        request_id: 1,
+    }
 }
 
 async fn create(dms: &DirectMessages, actor: u8, others: &[u8]) -> Id {
     let command = v1::CreateDm {
         user_ids: others.iter().map(|n| id_to_bytes(id(*n))).collect(),
     };
-    let reply = dms.create(id(actor), &command).await.unwrap();
+    let reply = dms.create(id(actor), cause(), &command).await.unwrap();
     let ack::Result::DmChannel(channel) = reply.ack else {
         panic!("expected a conversation")
     };
@@ -45,6 +55,7 @@ async fn create(dms: &DirectMessages, actor: u8, others: &[u8]) -> Id {
 async fn leave(dms: &DirectMessages, actor: u8, channel: Id) -> Result<CommandReply, Error> {
     dms.leave(
         id(actor),
+        cause(),
         &v1::LeaveDm {
             channel_id: id_to_bytes(channel),
         },
@@ -60,6 +71,7 @@ async fn add(
 ) -> Result<CommandReply, Error> {
     dms.add(
         id(actor),
+        cause(),
         &v1::AddDmMembers {
             channel_id: id_to_bytes(channel),
             user_ids: vec![id_to_bytes(id(person))],

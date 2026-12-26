@@ -14,7 +14,8 @@
 //! them publishes before releasing that lock ([`EventBus::publish_voice`],
 //! [`EventBus::publish_caused`]), so the bus carries the changes in the order
 //! they happened. The session that caused one gets it from the bus as well,
-//! after the reply to its command.
+//! after the reply to its command. A change to a DM is published the same way,
+//! before its command releases the database writer.
 
 use std::sync::Arc;
 

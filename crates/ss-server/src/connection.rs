@@ -198,7 +198,7 @@ impl Server {
             bots: Arc::clone(&bots),
             sessions,
             roles: Roles::new(Arc::clone(&perms)),
-            dms: DirectMessages::new(Arc::clone(&perms)),
+            dms: DirectMessages::new(Arc::clone(&perms), bus.clone()),
             channels: Channels::new(Arc::clone(&perms)),
             messages,
             webhooks,
@@ -1297,16 +1297,16 @@ async fn finish(
         }
         send(outbound, frame).await?;
     }
-    for event in &answer.events {
-        if direct_channel(event).is_some() {
-            apply_direct(server, context, view, outbound, event).await?;
-        }
-    }
     if let Some(event) = caused {
         on_event(server, context, view, outbound, &event).await?;
     }
-    if refresh {
-        // Members leave a deleted room before the room goes.
+    let direct = answer
+        .events
+        .iter()
+        .any(|event| direct_channel(event).is_some());
+    if refresh || direct {
+        // Members leave a deleted room before the room goes. A change to a
+        // DM comes from the bus too, after the older ones ahead of it there.
         for _ in 0..subscription.len() {
             match subscription.try_recv() {
                 Ok(event) => on_event(server, context, view, outbound, &event).await?,
@@ -1316,6 +1316,8 @@ async fn finish(
                 Err(_) => break,
             }
         }
+    }
+    if refresh {
         sync_channels(server, context, view, outbound).await?;
     }
     Ok(())
@@ -1327,11 +1329,15 @@ async fn finish(
 /// bus and close every other session.
 ///
 /// `MessageCreated` is skipped: `Messages::send` published it under the bus
-/// hold, before its commit could be seen by a session signing in.
+/// hold, before its commit could be seen by a session signing in. So are the
+/// events of a DM: `DirectMessages` published them in the order of the
+/// commits.
 fn publish(server: &Server, context: &AuthedContext, events: Vec<server_envelope::Msg>) {
     let mut guild_published = false;
     for event in events {
-        if let server_envelope::Msg::MessageCreated(_) = &event {
+        if matches!(event, server_envelope::Msg::MessageCreated(_))
+            || direct_channel(&event).is_some()
+        {
             continue;
         }
         // The member's own business: straight to their other connections.
@@ -1346,7 +1352,7 @@ fn publish(server: &Server, context: &AuthedContext, events: Vec<server_envelope
             }
             continue;
         }
-        if channel_event(&event) && direct_channel(&event).is_none() {
+        if channel_event(&event) {
             if guild_published {
                 continue;
             }
@@ -2042,7 +2048,7 @@ async fn handle(
     if let Some(result) = server.roles.dispatch(user, msg).await {
         return Some(result);
     }
-    if let Some(result) = server.dms.dispatch(user, msg).await {
+    if let Some(result) = server.dms.dispatch(user, cause, msg).await {
         return Some(result);
     }
     if let Some(result) = server.channels.dispatch(user, msg).await {
