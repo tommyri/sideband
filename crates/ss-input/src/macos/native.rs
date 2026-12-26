@@ -119,7 +119,7 @@ impl Tap {
         })
     }
 }
-impl super::Source for Tap {
+impl super::Tap for Tap {
     fn permitted(&self) -> bool {
         permitted()
     }

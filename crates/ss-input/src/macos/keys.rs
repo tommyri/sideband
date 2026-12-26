@@ -1,5 +1,5 @@
 //! Carbon virtual-key positions to USB HID codes. No layout/text translation.
-use crate::{Code, InputEvent, MouseButton};
+use crate::{Code, MouseButton};
 
 // Carbon Events.h, kVK_* constants. Unmapped media/Fn/JIS-only keys are ignored.
 #[allow(
@@ -145,74 +145,29 @@ const MODIFIERS: [(u16, u64, u64); 8] = [
     (54, 0x0010, 1 << 20),
 ];
 
-pub(super) struct Decoder {
-    keys: [bool; 128],
-    buttons: [bool; 5],
-    /// The next event is the first since a pause.
-    pub resumed: bool,
+/// The state of every side-specific modifier in an event's flags. Aggregate
+/// flags alone are not enough: releasing left Shift while right Shift is held
+/// must release only left.
+pub(super) fn modifiers(flags: u64) -> impl Iterator<Item = (Code, bool)> {
+    MODIFIERS
+        .into_iter()
+        .filter_map(move |(code, side, aggregate)| {
+            Some((key(code)?, flags & side != 0 && flags & aggregate != 0))
+        })
 }
-impl Default for Decoder {
-    fn default() -> Self {
-        Self {
-            keys: [false; 128],
-            buttons: [false; 5],
-            resumed: false,
-        }
-    }
+
+/// The Carbon position of a key, for physical-state reads.
+pub(super) fn position(wanted: Code) -> Option<u16> {
+    (0..128).find(|&code| key(code) == Some(wanted))
 }
-impl Decoder {
-    pub fn key(&mut self, code: u16, down: bool) -> Option<InputEvent> {
-        let mapped = key(code)?;
-        let old = self.keys.get_mut(usize::from(code))?;
-        if *old == down {
-            return None;
-        }
-        *old = down;
-        Some(InputEvent::key(mapped, down))
-    }
-    pub fn mouse(&mut self, number: i64, down: bool) -> Option<InputEvent> {
-        let mapped = mouse(number)?;
-        let old = self.buttons.get_mut(usize::try_from(number).ok()?)?;
-        if *old == down {
-            return None;
-        }
-        *old = down;
-        Some(InputEvent::mouse(mapped, down))
-    }
-    /// Snapshot side-specific modifiers on every event, including a listener
-    /// started while a modifier was already held. Never toggle aggregate flags:
-    /// releasing left Shift while right Shift is held must release only left.
-    pub fn modifiers(&mut self, flags: u64, mut emit: impl FnMut(InputEvent)) {
-        for (code, side, aggregate) in MODIFIERS {
-            if let Some(event) = self.key(code, flags & side != 0 && flags & aggregate != 0) {
-                emit(event);
-            }
-        }
-    }
-    /// Repair releases missed during normal operation or a tap outage. Held inputs retain
-    /// their suppression until an up; do not invent a fresh down on recovery.
-    pub fn reconcile(
-        &mut self,
-        mut key_down: impl FnMut(u16) -> bool,
-        mut mouse_down: impl FnMut(u8) -> bool,
-        mut emit: impl FnMut(InputEvent),
-    ) {
-        for code in 0_u16..128 {
-            if self.keys[usize::from(code)]
-                && !key_down(code)
-                && let Some(event) = self.key(code, false)
-            {
-                emit(event);
-            }
-        }
-        for button in 0_u8..5 {
-            if self.buttons[usize::from(button)]
-                && !mouse_down(button)
-                && let Some(event) = self.mouse(i64::from(button), false)
-            {
-                emit(event);
-            }
-        }
+
+pub(super) fn button_number(button: MouseButton) -> u8 {
+    match button {
+        MouseButton::Left => 0,
+        MouseButton::Right => 1,
+        MouseButton::Middle => 2,
+        MouseButton::Mouse4 => 3,
+        MouseButton::Mouse5 => 4,
     }
 }
 
@@ -240,41 +195,30 @@ mod tests {
         }
     }
     #[test]
-    fn both_sides_of_a_modifier_are_independent_and_duplicates_are_ignored() {
-        let mut decoder = Decoder::default();
-        let mut events = Vec::new();
-        let shift = 1 << 17;
-        decoder.modifiers(shift | 2, |e| events.push(e));
-        decoder.modifiers(shift | 6, |e| events.push(e));
-        decoder.modifiers(shift | 4, |e| events.push(e));
-        decoder.modifiers(shift | 4, |e| events.push(e));
-        decoder.modifiers(0, |e| events.push(e));
-        assert_eq!(
-            events,
-            [
-                InputEvent::key_down(Code::ShiftLeft),
-                InputEvent::key_down(Code::ShiftRight),
-                InputEvent::key_up(Code::ShiftLeft),
-                InputEvent::key_up(Code::ShiftRight)
-            ]
-        );
+    fn physical_state_reads_use_the_position_that_reported_the_input() {
+        for code in 0..=u16::MAX {
+            if let Some(mapped) = key(code) {
+                assert_eq!(position(mapped), Some(code));
+            }
+        }
+        assert_eq!(position(Code::F24), None);
+        for number in 0..5 {
+            assert_eq!(i64::from(button_number(mouse(number).unwrap())), number);
+        }
     }
     #[test]
-    fn recovery_synthesizes_only_missing_ups() {
-        let mut decoder = Decoder::default();
-        decoder.key(105, true);
-        decoder.key(9, true);
-        decoder.mouse(3, true);
-        let mut events = Vec::new();
-        decoder.reconcile(|code| code == 9, |_| false, |e| events.push(e));
-        assert_eq!(
-            events,
-            [
-                InputEvent::key_up(Code::F13),
-                InputEvent::mouse_up(MouseButton::Mouse4)
-            ]
-        );
-        assert_eq!(decoder.key(9, true), None);
-        assert_eq!(decoder.key(9, false), Some(InputEvent::key_up(Code::KeyV)));
+    fn both_sides_of_a_modifier_are_independent() {
+        let down = |flags| {
+            modifiers(flags)
+                .filter_map(|(code, down)| down.then_some(code))
+                .collect::<Vec<_>>()
+        };
+        let shift = 1 << 17;
+        assert_eq!(down(shift | 2), [Code::ShiftLeft]);
+        assert_eq!(down(shift | 6), [Code::ShiftLeft, Code::ShiftRight]);
+        assert_eq!(down(shift | 4), [Code::ShiftRight]);
+        assert_eq!(down(shift), []);
+        assert_eq!(down(6), []);
+        assert_eq!(modifiers(0).count(), 8);
     }
 }

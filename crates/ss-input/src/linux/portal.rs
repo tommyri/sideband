@@ -3,21 +3,25 @@ use super::{SourceEvent, unavailable};
 
 #[cfg(test)]
 mod tests;
-use crate::{Code, Error, InputEvent};
+use crate::{Code, Error, InputEvent, Trigger};
 use ashpd::desktop::{
     Session,
     global_shortcuts::{GlobalShortcuts, NewShortcut},
 };
 use futures::StreamExt;
 use std::{
+    collections::HashSet,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::runtime::Runtime;
+
+/// The key that stands in for the compositor's push-to-talk shortcut.
+pub(super) const STAND_IN: Code = Code::F24;
 
 /// An application action produced by a compositor shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +117,7 @@ pub(super) struct Source {
     receiver: mpsc::Receiver<Message>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     on_action: Option<Arc<dyn Fn(Action) + Send + Sync>>,
+    active: bool,
 }
 
 impl Source {
@@ -139,6 +144,7 @@ impl Source {
             receiver,
             stop: Some(stop),
             on_action,
+            active: false,
         };
         initialized
             .recv_timeout(Duration::from_secs(125))
@@ -150,9 +156,18 @@ impl Source {
         for message in self.receiver.try_iter().take(256) {
             match message {
                 Message::Input(pressed) => {
-                    events.push(SourceEvent::Input(InputEvent::key(Code::F24, pressed)));
+                    self.active = pressed;
+                    events.push(SourceEvent::Input(
+                        InputEvent::key(STAND_IN, pressed),
+                        Instant::now(),
+                    ));
                 }
-                Message::Reset => events.push(SourceEvent::Reset),
+                Message::Reset => {
+                    self.active = false;
+                    events.push(SourceEvent::Reset);
+                    // Later messages, also a failure, wait for the next poll.
+                    return Ok(events);
+                }
                 Message::Action(action) => {
                     if let Some(handler) = &self.on_action {
                         handler(action);
@@ -165,6 +180,14 @@ impl Source {
             return Err(unavailable("portal input session ended"));
         }
         Ok(events)
+    }
+    /// The compositor reports each shortcut's end. Its physical key is unknown.
+    pub fn released(&self, held: &HashSet<Trigger>) -> Vec<Trigger> {
+        if self.active {
+            Vec::new()
+        } else {
+            held.iter().copied().collect()
+        }
     }
 }
 impl Drop for Source {
@@ -305,7 +328,7 @@ async fn session_loop(
         let _ = ready.send(Ok(()));
     }
     let mut tick = tokio::time::interval(Duration::from_millis(50));
-    let mut held = std::collections::HashSet::new();
+    let mut held = HashSet::new();
     loop {
         tokio::select! {
             event = activated.next() => {

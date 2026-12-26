@@ -197,7 +197,7 @@ impl PttStateMachine {
     /// A physical check found a missed up. Only close a chord this repair
     /// actually broke. Another held binding or an ordinary key-up's existing
     /// release tail must survive e.g. a missing release on an unrelated key.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub(crate) fn repair_release(&mut self, event: InputEvent, now: Instant) -> Option<PttEvent> {
         if matches!(
             event,
@@ -216,7 +216,7 @@ impl PttStateMachine {
 
     /// Count an input as held without pressing it. It was already down when
     /// the backend began to see input, so ignore it until the matching up.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub(crate) fn suppress(&mut self, event: InputEvent) {
         match event {
             InputEvent::Key {

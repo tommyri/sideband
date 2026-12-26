@@ -1,8 +1,8 @@
 use super::{SourceEvent, keys, unavailable};
 use crate::{Code, Error, InputEvent, MouseButton, Trigger};
 use std::{
-    collections::{HashMap, hash_map::Entry},
-    time::{Duration, Instant},
+    collections::{HashMap, HashSet, hash_map::Entry},
+    time::Instant,
 };
 use x11rb::{
     connection::Connection,
@@ -18,11 +18,8 @@ use x11rb::{
 pub(super) struct Source {
     connection: RustConnection,
     keys: HashMap<u32, Code>,
-    held: Held,
-    last_check: Instant,
+    pressed: Pressed,
 }
-
-const GUARD_INTERVAL: Duration = Duration::from_millis(250);
 
 fn require_raw_grab_events(major: u16, minor: u16) -> Result<(), Error> {
     // XI 2.0 can drop raw releases while a game or menu owns a grab.
@@ -47,68 +44,65 @@ pub(super) fn available() -> bool {
     connect().is_ok()
 }
 
-/// Only check keys and buttons whose raw press we saw. Physical-state reads
-/// can repair a release but must never open the gate themselves.
+/// The X11 names of each input at its last raw press, for physical-state
+/// reads. An input without one cannot be confirmed as held.
 #[derive(Default)]
-struct Held {
+struct Pressed {
     keys: HashMap<Code, u32>,
     buttons: HashMap<MouseButton, (xinput::DeviceId, u32)>,
 }
 
-impl Held {
-    fn missing(
-        &self,
-        keymap: impl FnOnce() -> Result<[u8; 32], Error>,
-        pointer: impl Fn(xinput::DeviceId) -> Result<Vec<u32>, Error>,
-    ) -> Result<Vec<Trigger>, Error> {
-        let mut missing = Vec::new();
-        if !self.keys.is_empty() {
-            let keys = keymap()?;
-            for (&code, &detail) in &self.keys {
-                if !key_down(&keys, detail) {
-                    missing.push(Trigger::Key(code));
-                }
-            }
-        }
-        // A core QueryPointer mask stops at button 5. XIQueryPointer on
-        // the event's master pointer includes side buttons 8 and 9.
-        let mut masks = HashMap::new();
-        for (&button, &(device, detail)) in &self.buttons {
-            let mask = match masks.entry(device) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => entry.insert(pointer(device)?),
-            };
-            if !button_down(mask, detail) {
-                missing.push(Trigger::Mouse(button));
-            }
-        }
-        Ok(missing)
-    }
-
-    fn press(&mut self, trigger: Trigger, device: xinput::DeviceId, detail: u32) -> InputEvent {
+impl Pressed {
+    fn observe(&mut self, trigger: Trigger, device: xinput::DeviceId, detail: u32) {
         match trigger {
             Trigger::Key(code) => {
                 self.keys.insert(code, detail);
-                InputEvent::key_down(code)
             }
             Trigger::Mouse(button) => {
                 self.buttons.insert(button, (device, detail));
-                InputEvent::mouse_down(button)
             }
         }
     }
 
-    fn release(&mut self, trigger: Trigger) -> InputEvent {
-        match trigger {
-            Trigger::Key(code) => {
-                self.keys.remove(&code);
-                InputEvent::key_up(code)
-            }
-            Trigger::Mouse(button) => {
-                self.buttons.remove(&button);
-                InputEvent::mouse_up(button)
+    fn released(
+        &self,
+        held: &HashSet<Trigger>,
+        keymap: impl Fn() -> Result<[u8; 32], Error>,
+        pointer: impl Fn(xinput::DeviceId) -> Result<Vec<u32>, Error>,
+    ) -> Result<Vec<Trigger>, Error> {
+        let mut keys = None;
+        // A core QueryPointer mask stops at button 5. XIQueryPointer on
+        // the event's master pointer includes side buttons 8 and 9.
+        let mut masks = HashMap::new();
+        let mut released = Vec::new();
+        for &trigger in held {
+            let down = match trigger {
+                Trigger::Key(code) => match self.keys.get(&code) {
+                    Some(&detail) => {
+                        let keys = match &keys {
+                            Some(keys) => keys,
+                            None => keys.insert(keymap()?),
+                        };
+                        key_down(keys, detail)
+                    }
+                    None => false,
+                },
+                Trigger::Mouse(button) => match self.buttons.get(&button) {
+                    Some(&(device, detail)) => {
+                        let mask = match masks.entry(device) {
+                            Entry::Occupied(entry) => entry.into_mut(),
+                            Entry::Vacant(entry) => entry.insert(pointer(device)?),
+                        };
+                        button_down(mask, detail)
+                    }
+                    None => false,
+                },
+            };
+            if !down {
+                released.push(trigger);
             }
         }
+        Ok(released)
     }
 }
 
@@ -137,8 +131,7 @@ impl Source {
         let mut source = Self {
             connection,
             keys: HashMap::new(),
-            held: Held::default(),
-            last_check: Instant::now(),
+            pressed: Pressed::default(),
         };
         source.refresh_keys()?;
         for screen in &source.connection.setup().roots {
@@ -197,33 +190,6 @@ impl Source {
 
     pub fn poll(&mut self) -> Result<Vec<SourceEvent>, Error> {
         let mut events = Vec::new();
-        // Read state before draining pending edges. A matching raw release
-        // queued during the round trip takes the normal release-delay path.
-        let mut missing = if self.last_check.elapsed() >= GUARD_INTERVAL {
-            self.last_check = Instant::now();
-            self.held.missing(
-                || {
-                    Ok(self
-                        .connection
-                        .query_keymap()
-                        .map_err(unavailable)?
-                        .reply()
-                        .map_err(unavailable)?
-                        .keys)
-                },
-                |device| {
-                    Ok(self
-                        .connection
-                        .xinput_xi_query_pointer(self.connection.setup().roots[0].root, device)
-                        .map_err(unavailable)?
-                        .reply()
-                        .map_err(unavailable)?
-                        .buttons)
-                },
-            )?
-        } else {
-            Vec::new()
-        };
         // Bound each batch so input floods cannot starve stop or release timers.
         for _ in 0..256 {
             let Some(event) = self.connection.poll_for_event().map_err(unavailable)? else {
@@ -248,32 +214,46 @@ impl Source {
                     (Trigger::Mouse(button), e.deviceid, e.detail, pressed)
                 }
                 Event::MappingNotify(_) | Event::XinputHierarchy(_) => {
-                    self.held = Held::default();
-                    missing.clear();
-                    events.clear();
+                    self.pressed = Pressed::default();
                     self.refresh_keys()?;
-                    events.push(SourceEvent::Reset);
-                    continue;
+                    // Edges after the change wait for the next poll.
+                    return Ok(vec![SourceEvent::Reset]);
                 }
                 _ => continue,
             };
-            missing.retain(|&t| t != trigger);
-            let input = if pressed {
-                self.held.press(trigger, device, detail)
-            } else {
-                self.held.release(trigger)
+            let input = match trigger {
+                Trigger::Key(code) => InputEvent::key(code, pressed),
+                Trigger::Mouse(button) => InputEvent::mouse(button, pressed),
             };
-            events.push(SourceEvent::Input(input));
-        }
-        // Repair lost modifiers before any fresh press can complete a
-        // chord using one. An observed edge for that trigger won above.
-        if !missing.is_empty() {
-            let repairs = missing
-                .into_iter()
-                .map(|trigger| SourceEvent::Repair(self.held.release(trigger)));
-            events.splice(..0, repairs);
+            if pressed {
+                self.pressed.observe(trigger, device, detail);
+            }
+            events.push(SourceEvent::Input(input, Instant::now()));
         }
         Ok(events)
+    }
+
+    pub fn released(&mut self, held: &HashSet<Trigger>) -> Result<Vec<Trigger>, Error> {
+        let connection = &self.connection;
+        self.pressed.released(
+            held,
+            || {
+                Ok(connection
+                    .query_keymap()
+                    .map_err(unavailable)?
+                    .reply()
+                    .map_err(unavailable)?
+                    .keys)
+            },
+            |device| {
+                Ok(connection
+                    .xinput_xi_query_pointer(connection.setup().roots[0].root, device)
+                    .map_err(unavailable)?
+                    .reply()
+                    .map_err(unavailable)?
+                    .buttons)
+            },
+        )
     }
 }
 
@@ -319,12 +299,12 @@ mod tests {
     }
 
     #[test]
-    fn lost_ups_are_repaired_once_without_synthesizing_presses() {
-        let mut held = Held::default();
+    fn physical_state_is_read_only_for_held_inputs() {
         let key = Trigger::Key(Code::KeyQ);
         let button = Trigger::Mouse(MouseButton::Mouse5);
-        held.press(key, 3, 24);
-        held.press(button, 2, 9);
+        let mut pressed = Pressed::default();
+        pressed.observe(key, 3, 24);
+        pressed.observe(button, 2, 9);
         let pointer = |device| {
             assert_eq!(device, 2);
             Ok(vec![1 << 9])
@@ -332,21 +312,34 @@ mod tests {
         // Q is up, while an unrelated physical key and Mouse5 are held.
         let mut keys = [0; 32];
         keys[3] = 2;
-        assert_eq!(held.missing(|| Ok(keys), pointer).unwrap(), [key]);
-        assert_eq!(held.release(key), InputEvent::key_up(Code::KeyQ));
+        let both = HashSet::from([key, button]);
         assert_eq!(
-            held.missing(|| panic!("no held keys"), pointer).unwrap(),
-            []
+            pressed.released(&both, || Ok(keys), pointer).unwrap(),
+            [key]
         );
+        let held = HashSet::from([button]);
+        let no_keys = || panic!("no held keys");
+        assert_eq!(pressed.released(&held, no_keys, pointer).unwrap(), []);
         assert_eq!(
-            held.missing(|| panic!(), |_| Ok(vec![1 << 8])).unwrap(),
+            pressed
+                .released(&held, no_keys, |_| Ok(vec![1 << 8]))
+                .unwrap(),
             [button]
         );
+        let nothing = HashSet::new();
         assert_eq!(
-            held.release(button),
-            InputEvent::mouse_up(MouseButton::Mouse5)
+            pressed.released(&nothing, no_keys, |_| panic!()).unwrap(),
+            []
         );
-        assert_eq!(held.missing(|| panic!(), |_| panic!()).unwrap(), []);
+        // A device or mapping change makes the old names meaningless.
+        let pressed = Pressed::default();
+        assert_eq!(
+            pressed
+                .released(&both, no_keys, |_| panic!())
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -407,49 +400,40 @@ mod tests {
         game
     }
 
-    fn poll_guard(raw: &mut Source) -> Vec<SourceEvent> {
-        raw.last_check = Instant::now().checked_sub(GUARD_INTERVAL).unwrap();
-        raw.poll().unwrap()
-    }
-
     // Check the raw edges separately from the listener's PTT output. Then
-    // replay the held state as though the raw up never reached the decoder.
-    fn check_grabbed_press(raw: &mut Source, down: InputEvent) {
+    // compare the held state as though the worker never saw the raw up.
+    fn check_grabbed_press(raw: &mut Source, trigger: Trigger, down: InputEvent) {
         assert!(
             raw.poll()
                 .unwrap()
                 .iter()
-                .any(|event| matches!(event, SourceEvent::Input(input) if *input == down))
+                .any(|event| matches!(event, SourceEvent::Input(input, _) if *input == down))
         );
-        assert!(poll_guard(raw).is_empty());
+        assert_eq!(raw.released(&HashSet::from([trigger])).unwrap(), []);
     }
 
-    fn check_grabbed_release(raw: &mut Source, up: InputEvent) {
-        let held = std::mem::take(&mut raw.held);
+    fn check_grabbed_release(raw: &mut Source, trigger: Trigger, up: InputEvent) {
         assert!(
             raw.poll()
                 .unwrap()
                 .iter()
-                .any(|event| matches!(event, SourceEvent::Input(input) if *input == up))
+                .any(|event| matches!(event, SourceEvent::Input(input, _) if *input == up))
         );
-        raw.held = held;
-        assert!(matches!(
-            poll_guard(raw).as_slice(),
-            [SourceEvent::Repair(input)] if *input == up
-        ));
-        assert!(poll_guard(raw).is_empty());
+        assert_eq!(raw.released(&HashSet::from([trigger])).unwrap(), [trigger]);
     }
 
     #[test]
     #[ignore = "requires an isolated Xvfb display and xdotool"]
     fn x11_native_key_mouse_capture_and_stop() {
-        use super::super::{LinuxListener, Options, Selected, Shared};
-        use crate::{Binding, Listener, PttEvent};
-        use std::sync::mpsc;
+        use super::super::{LinuxListener, Options, Selected};
+        use crate::{Binding, Listener, PttEvent, worker::Slot};
+        use std::{sync::mpsc, time::Duration};
         let _game = game_window();
+        let q = Trigger::Key(Code::KeyQ);
+        let mouse5 = Trigger::Mouse(MouseButton::Mouse5);
         let mut raw = Source::open().unwrap();
         let listener = LinuxListener {
-            shared: std::sync::Arc::new(Shared::default()),
+            slot: Slot::default(),
             selected: Selected::X11,
             options: Options::default(),
         };
@@ -475,13 +459,13 @@ mod tests {
             receiver.recv_timeout(Duration::from_secs(3)).unwrap(),
             PttEvent::Pressed
         );
-        check_grabbed_press(&mut raw, InputEvent::key_down(Code::KeyQ));
+        check_grabbed_press(&mut raw, q, InputEvent::key_down(Code::KeyQ));
         send(&["keyup", "q"]);
         assert_eq!(
             receiver.recv_timeout(Duration::from_secs(3)).unwrap(),
             PttEvent::Released
         );
-        check_grabbed_release(&mut raw, InputEvent::key_up(Code::KeyQ));
+        check_grabbed_release(&mut raw, q, InputEvent::key_up(Code::KeyQ));
         handle
             .update_bindings(&[Binding::mouse(MouseButton::Mouse5)])
             .unwrap();
@@ -490,13 +474,17 @@ mod tests {
             receiver.recv_timeout(Duration::from_secs(3)).unwrap(),
             PttEvent::Pressed
         );
-        check_grabbed_press(&mut raw, InputEvent::mouse_down(MouseButton::Mouse5));
+        check_grabbed_press(
+            &mut raw,
+            mouse5,
+            InputEvent::mouse_down(MouseButton::Mouse5),
+        );
         send(&["mouseup", "9"]);
         assert_eq!(
             receiver.recv_timeout(Duration::from_secs(3)).unwrap(),
             PttEvent::Released
         );
-        check_grabbed_release(&mut raw, InputEvent::mouse_up(MouseButton::Mouse5));
+        check_grabbed_release(&mut raw, mouse5, InputEvent::mouse_up(MouseButton::Mouse5));
         send(&["mousedown", "9"]);
         assert_eq!(
             receiver.recv_timeout(Duration::from_secs(3)).unwrap(),
