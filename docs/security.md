@@ -44,6 +44,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 | Bots → server | Holders of a bot token | The bot API (REST actions, event stream) and native QUIC, as the bot account | The same command handlers and visibility filters, capped by the token's scopes; no voice; per-bot budget and two streams; tokens revocable at once (sections 4 to 6) |
 | Moderators and admins → server | Accounts with management bits | Kick, ban, mute, move, roles, channels, webhooks, invites | Bits plus strict hierarchy (`can_act_on`), or equal-or-lower for moves (`can_move`); only `ADMINISTRATOR` grants `ADMINISTRATOR`; audit log |
 | Server → previewed sites | Arbitrary web servers | Return any bytes to the preview fetcher | SSRF address filter after DNS, pinned socket address, proxy variables ignored, 3 redirects re-checked, 5 s, 1 MiB, fuzzed parser |
+| Apps → desktop | Code written by anyone, on a member's own device | Nothing before the protection around it is in place | A hidden page with its own process, a worker with no access to anything, checked views, and limits on time and memory (section 8.3) |
 | Operator → server | Whoever has shell on the host | Everything | Out of scope. The data dir is the trust root |
 
 The unauthenticated voice spike (`ss-server spike`) accepts any username. It
@@ -670,6 +671,56 @@ a `429`'s `Retry-After`. Removing an emoji drops its files and removing a
 server drops its folder. A cached image of a removed emoji is never served,
 even while the app is offline.
 
+### 8.3 App code
+
+Sideband Apps are programs that anyone can write. They run on each member's
+device, not on the server. **Nothing in Sideband starts an app yet**: the
+runner (issue #239) is there, and installing and drawing apps are not. The
+[plan](plan/07-sideband-apps.md#running-app-code) has the reasons, and the
+[isolation test](../experiments/app-isolation/README.md) has the measurements.
+
+An app is treated as hostile. Between its code and the member there are these
+layers:
+
+1. **A process of its own.** All apps run on a hidden page, away from the
+   window that holds the chat. The page may send Sideband two things: that it
+   is ready, and an answer. The desktop refuses every other command from it,
+   and it can't leave its own address.
+2. **A worker with a policy that allows nothing.** Each app has its own. The
+   policy is `default-src 'none'`, so the app can't load, send or connect to
+   anything. If the policy is missing, no app runs.
+3. **Only plain JavaScript.** Network, storage, timers, messages and the rest
+   of what a worker offers are removed before the app's code runs. It can't
+   get them back, import code or make new code from text.
+4. **Checked answers.** An app returns data, never HTML. A view can have 5,000
+   parts, 40 levels and 256 KB, and the window checks every part again before
+   it is used. Links must start with `https://` and can't hold a user name or
+   password.
+5. **Limits in native code.** One second for an answer, 512 MB for all apps
+   together, and at most four apps at work. Over a limit, Sideband ends the
+   hidden page's process and stops the app that caused it. If the desktop
+   can't measure that process, no app runs.
+
+Development builds have the same layers. Hostile apps are part of the desktop's
+browser tests (`apps/desktop/e2e/apps.mjs`), which also check that the same
+attempts do get out when the protection is off.
+
+What this does not protect against:
+
+- **A flaw in the browser engine.** It could let an app out of its worker. It
+  would then be in the hidden page's process and see the data of other apps
+  there. The engine's own sandbox is the next layer, and we haven't tested how
+  well it holds on each system. Keep WebView2, macOS and WebKitGTK updated.
+- **What an app is given.** It sees the data that Sideband hands it, and can
+  put that in a link. Nothing is sent until a member presses the link.
+- **What an app says.** It can write anything in its own place, including
+  something untrue. Drawing apps must keep it apart from Sideband's own
+  controls and words.
+- **Short bursts.** An app can use its cores for a second, and memory can pass
+  the limit before the process ends: 1.4 GB was the most we measured. Nothing
+  limits how often an app sends a large view, which uses memory in Sideband's
+  own window (section 12).
+
 ## 9. Link previews (SSRF)
 
 The server considers the first three distinct HTTP, HTTPS or public `nostr:` links in a new
@@ -924,6 +975,11 @@ ship code inside a signed release, but it cannot use or take the key.
   whole 4,000-character message) can still pass 1 MiB, and the desktop then shows a search
   error; a page of 100 hits, the most a request may ask for, passes it
   sooner. Bots have no search route.
+- Nothing limits how often an app may send a large view (section 8.3). Ten apps
+  that did so without pause made Sideband's window grow to about 0.6 GB for some
+  seconds. This must be closed before apps are drawn (issue #244).
+- App isolation is not tested on macOS 13, or with an open microphone (issue
+  #239). Both must pass before anyone outside the project installs an app.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 long profiles with 32-byte usernames, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so
