@@ -285,7 +285,7 @@ Run the fast build on your own branch as usual. GitHub looks for the
 Rust dependencies on that branch, then on `main`. A cache created on a
 sibling branch is [outside the search scope](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
 The test job always compiles the selected revision and verifies the new
-executable. The release jobs have separate cache keys.
+executable. Only runs on `main` save the cache, and release jobs use none.
 
 [Windows test cache](../.github/workflows/windows-test.yml) runs on
 `main` when the Rust manifests, lockfile, toolchain, Cargo configuration
