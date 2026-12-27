@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Runs hostile apps in the packaged test app while it is in a real voice room.
 
-usage: voice.py OUT_DIR [ROUNDS] [boost=none|high|critical|audio] [busy=N]    from the repository root
+usage: voice.py OUT_DIR [ROUNDS] [boost=none|high|critical|audio] [busy=N] [mic=plain|cleaned]    from the repository root
 
 Starts a throwaway server, six talking test users and a separate listener, all
 on this computer. Playback uses the real speakers at volume zero. The
 microphone stays closed. `boost=none` runs without Sideband's protection for
 its network threads. `busy=N` also runs N other programs that never rest.
+`mic=plain` opens the microphone and sends what it hears to that server.
+`mic=cleaned` also removes echo and noise. Only numbers are saved. Both need
+the build from `limits.py`.
 """
 import json, os, signal, socket, subprocess, sys, time
 
@@ -57,7 +60,10 @@ try:
     tokens = {f[1]: f[3] for f in (line.split() for line in open(state)) if f and f[0] == 'user'}
     spare = [tokens[name] for name in sorted(tokens, key=lambda n: (len(n), n))[TALKERS:USERS]]
     voice = '|'.join([str(quic), pins, *spare])
-    load(quic, TALKERS, 150 * rounds + 30, 'talkers.log')
+    mic = next((a.partition('=')[2] for a in sys.argv[3:] if a.startswith('mic=')), '')
+    # Leaves five minutes to answer when the system asks about the microphone.
+    limit = 150 * rounds + (300 if mic else 0)
+    load(quic, TALKERS, limit + 30, 'talkers.log')
     time.sleep(2)
     start([exe], 'listener.log', SPIKE_VOICE=voice, SPIKE_PEER=f'{out}/heard.jsonl')
     results = f'{out}/results.jsonl'
@@ -65,6 +71,8 @@ try:
         os.remove(results)
     own = {k: v for k, v in os.environ.items() if k.startswith('SPIKE_')}
     own |= {'SPIKE_OUT': results, 'SPIKE_VOICE': voice, 'SPIKE_PORT': '1', 'SPIKE_PHASES': ','.join(['voice'] * rounds)}
+    if mic:
+        own['SPIKE_MIC'] = mic
     for name, _, value in (arg.partition('=') for arg in sys.argv[3:]):
         if name == 'boost':
             own['SPIKE_BOOST'] = value
@@ -77,7 +85,7 @@ try:
     else:
         main = start([exe], 'app.log', **own)
     try:
-        main.wait(timeout=150 * rounds)
+        main.wait(timeout=limit)
     except subprocess.TimeoutExpired:
         print('TIMED OUT, stopping the test app')
         subprocess.run(['pkill', '-f', exe]) if mac else main.kill()
@@ -105,7 +113,7 @@ def lost(before, after, which):
 # The talkers joined first, then the listener and the app, whose tone has the highest track.
 print(f'{"":36}{"in Sideband":^60}{"at the listener":^24}')
 print(f'{"while running":36}{"silent gaps":>12}{"cuts":>6}{"lost":>6}{"mix max":>9}{"net p99":>9}{"net max":>9}{"over 40":>9}{"app tone lost":>16}{"others lost":>13}')
-boosts = set()
+boosts, sent = set(), []
 for line in open(f'{out}/results.jsonl'):
     r = json.loads(line)
     if r['kind'] == 'boost':
@@ -120,6 +128,14 @@ for line in open(f'{out}/results.jsonl'):
     own = max(tracks(during[-1]))
     print(f'{r["name"]:36}{b["underruns"] - a["underruns"]:>12}{cuts:>6}{lost(a, b, lambda t: t != own):>6}{r["mix"]["max"]:>9.1f}{r["net"]["p99"]:>9.1f}{r["net"]["max"]:>9.1f}{r["net"]["over40"]:>9}'
           f'{lost(during[0], during[-1], lambda t: t == own):>16}{lost(during[0], during[-1], lambda t: t != own):>13}')
+    if a.get('mic'):
+        voice = sorted(tracks(during[-1]))[-2]
+        m = r['mic']
+        sent.append(f'{r["name"]:36}{m["ofMs"] - m["gotMs"]:>12.0f}{m["max"]:>12.1f}{m["over40"]:>9}{b["overruns"] - a["overruns"]:>10}{b["overBudget"] - a["overBudget"]:>10}'
+                    f'{b["sent"] - a["sent"]:>8}{lost(during[0], during[-1], lambda t: t == voice):>18}{b["more"]["inputDbfs"]:>10.0f}')
+if sent:
+    print(f'\n{"from the microphone":36}{"missing ms":>12}{"longest gap":>12}{"over 40":>9}{"overruns":>10}{"too slow":>10}{"sent":>8}{"lost at listener":>18}{"level dB":>10}')
+    print('\n'.join(sent), end='\n\n')
 print('"Mix" is the same for the thread that mixes sound. "Silent gaps" and "cuts" need speakers.')
 print('"Net" is how many ms late Sideband\'s own network threads ran.')
 print('"Others lost" is the test itself falling behind. Rows where it is not 0 prove nothing.')

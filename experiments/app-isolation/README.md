@@ -108,7 +108,7 @@ the fix. Voice buffers 40 ms here, so a longer wait can be heard.
 
 What this doesn't show:
 
-- **The microphone.** It stayed closed, so recording wasn't tested.
+- **The microphone.** It stayed closed here. [It was open on 27 December](#with-the-microphone-open--27-december-2026).
 - **Lost packets with 8 or more stuck apps.** The test users ran on the same Mac
   and fell behind too, so the "lost" columns prove nothing there. A second
   computer would settle it.
@@ -186,7 +186,7 @@ What this doesn't show:
 
 - **Memory on macOS 15 and 26.** The test app was set too small there, so one of
   the two memory checks never reached its limit.
-- Real speakers on these systems, and an open microphone anywhere.
+- Real speakers on these systems, and an open microphone there.
 
 ## Results on Windows 11 · 26 December 2026
 
@@ -319,7 +319,35 @@ about 0.6 GB while 10 apps flooded it with views of 2,400 rows, and fell back so
 later. These limits only cover the hidden page. A view can have 5,000 parts and 256 KB at
 most, but nothing limits how often an app sends one. That is needed before apps are drawn.
 
-Not measured: macOS 13, and an open microphone.
+### With the microphone open · 27 December 2026
+
+Four rounds on the first Mac, with macOS 27.0.1 and its built-in microphone open. Six
+people talked, and Sideband sent what the microphone heard to a server on the same Mac.
+Only numbers were kept. Two rounds ran as Sideband ships. Two also removed echo and noise
+and evened out the volume, which is the most work Sideband's own sound cleaning can do.
+
+| While running, for 8 seconds or more in each round | Longest wait for the microphone | Sound missing from it | Gaps in playback |
+|---|---|---|---|
+| Nothing | 13 ms | None | 0 |
+| Stuck apps, always more waiting | 11 ms | None | 0 |
+| Apps that loop in promises | 11 ms | None | 0 |
+| 10 apps flooding with large views | 11 ms | None | 0 |
+| Apps that take memory, over and over | 11 ms | None | 0 |
+| Apps that fill memory with objects | 11 ms | None | 0 |
+| Control: Sideband paused 5 times for 150 ms | **171 ms** | **0.8 s** | **9 or 10** |
+
+The microphone gives sound every 10 ms, so 11 ms is as good as it gets. The control shows
+that the test notices missing sound.
+
+- **Cleaning the sound kept up.** No step took more than 0.3 ms of the 10 ms it has.
+- **A few packets came too late in three rounds.** At most 2 of the microphone's 424 to 700
+  packets were lost in any case with apps. The first round, right after a build, lost up
+  to 36 of other people's packets, and 27 of them with no app running. The separate listener
+  lost packets in the same cases, so this doesn't show that apps caused it. The last
+  round lost nothing.
+
+Not measured: macOS 13, an open microphone on Windows and Linux, a Bluetooth headset, and
+Apple's own voice processing.
 
 ## Run it again on a Mac
 
@@ -343,7 +371,7 @@ python3 experiments/app-isolation/drive.py results.jsonl probes,trees,load 120
 
 The voice test also needs a server and test users. It takes about two minutes for
 each round. Sideband now ships with the fix, so add `boost=none` to see how it was
-before. `busy=14` also runs 14 other programs that never rest.
+before. `busy=14` also runs 14 other programs that never rest. The microphone stays closed.
 
 ```bash
 cargo build --release -p ss-server -p ss-cli
@@ -375,7 +403,9 @@ python3 experiments/app-isolation/drive.py results.jsonl limits 120
 ```
 
 The other phases are `rest`, which takes over two minutes, and `close`. `voice.py` now
-runs the new cases, and needs the server and test users as above. To undo it, restore the
+runs the new cases, and needs the server and test users as above. Add `mic=plain` to open
+the microphone, or `mic=cleaned` to remove echo and noise too. The test waits up to five
+minutes for you to allow it. To undo it, restore the
 changed files and remove `spike.rs`, `src/spike`, `public/app-worker` and
 `public/spike-open` in `apps/desktop`.
 

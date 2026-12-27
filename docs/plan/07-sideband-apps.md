@@ -182,9 +182,10 @@ on 25 December, with the changes in 5, 7 and 8. These parts are required, not op
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
-It also held on an ordinary Windows 11 computer. Test it on macOS 13, and with an
-open microphone, before anyone outside the project installs an app. If either fails, move app code
-from the hidden page to a separate helper program. Keep the contract simple enough to allow that:
+It also held on an ordinary Windows 11 computer, and
+[with an open microphone](../../experiments/app-isolation/README.md#with-the-microphone-open--27-december-2026)
+on a Mac. Test it on macOS 13 before anyone outside the project installs an app. If it fails,
+move app code from the hidden page to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.
 
 The native part is in `apps/desktop/src-tauri/src/apps`, with the hidden page and the
