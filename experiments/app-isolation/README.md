@@ -60,7 +60,8 @@ The page then checks each layout against a list of known elements.
 ### Not tested
 
 - **Voice.** Tested on 25 December. [See below](#results-during-voice--25-december-2026).
-- Intel Macs. macOS 13 and 14 are no longer supported. macOS 15 and 26, Windows and Linux were tested
+- Intel Macs, so Sideband runs no apps there. macOS 13 and 14 are no longer supported.
+  macOS 15 and 26, Windows and Linux were tested
   [on 25 December](#results-on-other-systems--25-december-2026). WebKit changes with macOS, and
   [an open WebKit report](https://bugs.webkit.org/show_bug.cgi?id=328618)
   describes stuck JavaScript that doesn't stop in Safari 27.0.1. We didn't

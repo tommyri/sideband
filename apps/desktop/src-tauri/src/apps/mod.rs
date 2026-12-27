@@ -9,6 +9,7 @@
 mod page;
 mod process;
 mod runner;
+mod system;
 
 use std::{num::NonZero, thread};
 
@@ -22,6 +23,8 @@ use runner::{AppFailure, Event};
 pub struct Apps {
     events: mpsc::UnboundedSender<Event>,
     ready: mpsc::UnboundedSender<u32>,
+    /// Why no app may run on this computer.
+    refusal: Option<&'static str>,
 }
 
 impl Apps {
@@ -36,7 +39,11 @@ impl Apps {
 pub fn init(app: &tauri::AppHandle) {
     let (events, asked) = mpsc::unbounded_channel();
     let (ready, opened) = mpsc::unbounded_channel();
-    app.manage(Apps { events, ready });
+    app.manage(Apps {
+        events,
+        ready,
+        refusal: system::refusal(),
+    });
     let cores = thread::available_parallelism().map_or(1, NonZero::get);
     let page = page::HiddenPage::new(app.clone(), opened);
     tauri::async_runtime::spawn(runner::run(page, runner::most_working(cores), asked));
@@ -50,6 +57,9 @@ pub fn may_use(window: &str, command: &str) -> bool {
 /// Settles when the app's code has run.
 #[tauri::command]
 pub async fn start_app(apps: State<'_, Apps>, app: String, code: String) -> Result<(), AppFailure> {
+    if let Some(why) = apps.refusal {
+        return Err(AppFailure::failed(why));
+    }
     apps.ask(|tell| Event::Start { app, code, tell })
         .await
         .map(|_| ())

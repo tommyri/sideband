@@ -7477,6 +7477,7 @@ dependencies = [
  "webview2-com",
  "wgpu",
  "windows",
+ "windows-version",
  "x11rb",
  "xattr",
  "zeroize",
