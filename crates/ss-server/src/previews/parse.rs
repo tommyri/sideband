@@ -17,6 +17,9 @@ pub(crate) struct Card {
     pub description: Option<String>,
     /// Absolute image URL.
     pub image: Option<String>,
+    /// Other addresses the page gives for the same image, best first. Distinct
+    /// photos belong in `details.images`.
+    pub alternates: Vec<String>,
     /// Site name.
     pub site_name: Option<String>,
     /// Structured metadata, never executable embed markup.
@@ -78,6 +81,7 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
         twitter_description,
         meta_description,
         og_image,
+        og_secure_image,
         twitter_image,
         site_name,
     } = slots;
@@ -90,7 +94,10 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
     details.avatar = structured.details.avatar;
     details.quote = structured.details.quote;
     details.quote_author = structured.details.quote_author;
-    let image = absolute(page, og_image.or(twitter_image).as_deref()).or(structured.image.clone());
+    let mut addresses = [og_image, og_secure_image, twitter_image]
+        .into_iter()
+        .filter_map(|raw| absolute(page, raw.as_deref()));
+    let image = addresses.next().or(structured.image.clone());
     for candidate in structured
         .image
         .into_iter()
@@ -120,6 +127,8 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
             TEXT_CHARS,
         ),
         image,
+        // Repeats are dropped when the card is stored.
+        alternates: addresses.collect(),
         site_name: clip(site_name, TITLE_CHARS),
         oembed: oembed.and_then(|href| absolute(page, Some(&href))),
     }
@@ -233,8 +242,12 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
     if card.description.is_none() {
         card.description = clip(text("description"), TEXT_CHARS);
     }
-    if card.image.is_none() {
-        card.image = absolute(page, text("thumbnail_url").as_deref());
+    if let Some(thumbnail) = absolute(page, text("thumbnail_url").as_deref()) {
+        if card.image.is_none() {
+            card.image = Some(thumbnail);
+        } else {
+            card.alternates.push(thumbnail);
+        }
     }
     if card.site_name.is_none() {
         card.site_name = clip(text("provider_name"), TITLE_CHARS);
@@ -411,6 +424,7 @@ struct MetaSlots {
     twitter_description: Option<String>,
     meta_description: Option<String>,
     og_image: Option<String>,
+    og_secure_image: Option<String>,
     twitter_image: Option<String>,
     site_name: Option<String>,
 }
@@ -453,7 +467,9 @@ fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, pa
         "og:description" => &mut slots.og_description,
         "twitter:description" => &mut slots.twitter_description,
         "description" => &mut slots.meta_description,
-        "og:image" | "og:image:url" | "og:image:secure_url" => &mut slots.og_image,
+        "og:image" | "og:image:url" => &mut slots.og_image,
+        // The same picture as the `og:image` before it.
+        "og:image:secure_url" if details.images.is_empty() => &mut slots.og_secure_image,
         "twitter:image" | "twitter:image:src" => &mut slots.twitter_image,
         "og:site_name" => &mut slots.site_name,
         _ => return,
@@ -709,6 +725,39 @@ mod tests {
             card.details.images,
             ["https://example.org/two", "https://example.org/three"]
         );
+    }
+
+    #[test]
+    fn other_addresses_of_the_main_image_are_kept_apart_from_photos() {
+        let page = Url::parse("https://example.org/item").unwrap();
+        let mut card = parse_html(
+            r#"<meta property="og:image" content="/one">
+          <meta property="og:image:secure_url" content="/one-secure">
+          <meta property="og:image" content="/two">
+          <meta property="og:image:secure_url" content="/two-secure">
+          <meta name="twitter:image" content="/one-small">"#,
+            &page,
+        );
+        let oembed = r#"{"thumbnail_url":"/one-thumb"}"#;
+        merge_oembed(&mut card, oembed, &page);
+        assert_eq!(card.image.as_deref(), Some("https://example.org/one"));
+        assert_eq!(card.details.images, ["https://example.org/two"]);
+        assert_eq!(
+            card.alternates,
+            [
+                "https://example.org/one-secure",
+                "https://example.org/one-small",
+                "https://example.org/one-thumb",
+            ]
+        );
+        // An address that can't be used doesn't hide the next one.
+        let card = parse_html(
+            r#"<meta property="og:image" content="data:image/png,x">
+          <meta name="twitter:image" content="/small">"#,
+            &page,
+        );
+        assert_eq!(card.image.as_deref(), Some("https://example.org/small"));
+        assert_eq!(card.alternates, Vec::<String>::new());
     }
 
     #[test]

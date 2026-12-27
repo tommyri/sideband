@@ -53,7 +53,8 @@ message_search   FTS5(content) over view searchable_messages (rowid, content of
 attachments      (id PK, uploader_id FK, message_id FK NULL, filename, mime, size,
                   sha256, width NULL, height NULL, storage_path, created_at)
 link_previews    (url_hash PK, url, status INTEGER, title NULL, description NULL,
-                  image_url NULL, site_name NULL, fetched_at, expires_at)
+                  image_url NULL, site_name NULL, fetched_at, expires_at,
+                  alternates NULL /*json; 0033: server only*/)
 message_links    (message_id FK, url_hash FK, position INTEGER,
                   PRIMARY KEY(message_id, url_hash))
 read_states      (user_id FK, channel_id FK, last_read_message_id,

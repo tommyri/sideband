@@ -43,6 +43,8 @@ enum Preview {
         url: String,
         #[serde(default)]
         slot: u8,
+        #[serde(default)]
+        alone: bool,
     },
     /// A picture in a post its author is still writing.
     Post {
@@ -216,7 +218,12 @@ async fn transfer(
     if let Some(preview) = &request.preview {
         let bytes = match preview {
             Preview::Card { message, picture } => session.card_picture(*message, *picture).await,
-            Preview::Link { message, url, slot } => session.thumbnail(*message, url, *slot).await,
+            Preview::Link {
+                message,
+                url,
+                slot,
+                alone,
+            } => session.thumbnail(*message, url, *slot, *alone).await,
             Preview::Post {
                 webhook,
                 post,
@@ -384,7 +391,14 @@ mod tests {
         let preview: Preview =
             serde_json::from_value(serde_json::json!({"message": id.to_string(), "url": url}))
                 .unwrap();
-        assert!(matches!(preview, Preview::Link { message, slot: 0, .. } if message == id));
+        assert!(
+            matches!(preview, Preview::Link { message, slot: 0, alone: false, .. } if message == id)
+        );
+        let preview: Preview = serde_json::from_value(
+            serde_json::json!({"message": id.to_string(), "url": url, "alone": true}),
+        )
+        .unwrap();
+        assert!(matches!(preview, Preview::Link { alone: true, .. }));
         let preview: Preview =
             serde_json::from_value(serde_json::json!({"message": id.to_string(), "picture": 2}))
                 .unwrap();

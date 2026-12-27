@@ -231,6 +231,8 @@ pub struct LinkPreview {
     pub description: Option<String>,
     /// Preview image URL.
     pub image_url: Option<String>,
+    /// Other addresses for the preview image, best first. Never sent to clients.
+    pub alternates: Vec<String>,
     /// Site name.
     pub site_name: Option<String>,
     /// Additional structured metadata from a public preview.

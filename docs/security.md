@@ -797,11 +797,22 @@ the image address from stored metadata. The requested slot can only
 select the main image, two additional images or the author portrait. The preview switch and host rules
 on the server apply to this request as well.
 
-Images require public HTTPS on port 443 with no redirects. The server
+When the main image fails, the server tries other addresses the page gives
+for it: the secure Open Graph address, the Twitter card and the oEmbed
+thumbnail, keeping at most two. A card that shows a single picture can also
+use one of the page's other photos. A gallery never does, so no photo appears
+twice. At most four addresses are tried within one ten-second deadline. The
+app is never told which one was used or what the alternatives are.
+
+Images require public HTTPS on port 443. Each address may redirect up to
+three times, and every hop passes the same HTTPS, port, credential, host rule
+and DNS checks as the first. The server
 accepts PNG, JPEG, GIF and WebP images of at most 12 million pixels and
 8,192 pixels on each axis. It re-encodes a single frame as a JPEG up to
 640 × 480, discarding metadata and trailing data. Readers share a bounded
-in-memory cache of 96 entries. Successful images expire after 24 hours,
+in-memory cache of 96 entries. An entry holds the result for a picture and its
+alternatives, so a broken main image isn't requested again for each reader.
+Successful images expire after 24 hours,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
 
