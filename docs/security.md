@@ -112,7 +112,10 @@ what the server learns, how it authorizes a device and how to revoke one.
 - **Optional server password** defaults off, including on Open servers.
   A member with Manage server can enable or rotate it in Open mode. The
   server verifies it over QUIC after TLS on every human sign-in, recovery
-  and resume. A password never grants a role or identifies a member.
+  and resume, after the credential itself, so an unknown session or device
+  never starts the slow check. On an Open server a new profile still can,
+  within the sign-in quota of its address.
+  A password never grants a role or identifies a member.
   The server and any proxy terminating the admin HTTPS connection can see
   the password when set. Use a distinct secret for each server. The database
   contains a randomly salted Argon2id verifier. The server rechecks it before

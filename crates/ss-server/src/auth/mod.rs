@@ -228,9 +228,12 @@ impl Auth {
     pub async fn hello(&self, hello: &v1::Hello) -> Result<Authenticated, Error> {
         match hello.auth.as_ref() {
             Some(v1::hello::Auth::SessionToken(token) | v1::hello::Auth::ResumeToken(token)) => {
+                // An unknown token never reaches the slow password check.
+                let session = self.live_session(token).await?;
                 let admission =
                     server_password::Admission::verify(&self.pool, &hello.server_password).await?;
-                self.resume(token, Access::Connection(admission)).await
+                self.resume(session, token, Access::Connection(admission))
+                    .await
             }
             Some(v1::hello::Auth::BotToken(token)) => self.authenticate_bot(token).await,
             Some(v1::hello::Auth::Profile(_) | v1::hello::Auth::RecoverProfile(_)) => {
@@ -269,7 +272,8 @@ impl Auth {
     /// minute.
     pub async fn authenticate_bearer(&self, token: &str) -> Result<Authenticated, Error> {
         let (token, grant) = token.split_once('.').unwrap_or((token, ""));
-        self.resume(token, Access::Http(grant)).await
+        let session = self.live_session(token).await?;
+        self.resume(session, token, Access::Http(grant)).await
     }
 
     /// Whether bot token row `token` is still live for `bot`, and the bot may
@@ -304,7 +308,8 @@ impl Auth {
             .map_err(|retry_after| Error::RateLimited { retry_after })
     }
 
-    async fn resume(&self, token: &str, access: Access<'_>) -> Result<Authenticated, Error> {
+    /// The unexpired session `token` belongs to.
+    async fn live_session(&self, token: &str) -> Result<db::Session, Error> {
         if token.is_empty() || token.len() > 512 {
             return Err(Error::Unauthenticated);
         }
@@ -317,10 +322,19 @@ impl Auth {
                 .await?
                 .ok_or(Error::Unauthenticated)?
         };
-        let now = Timestamp::now();
-        if !session_alive(&session, now) {
+        if !session_alive(&session, Timestamp::now()) {
             return Err(Error::Unauthenticated);
         }
+        Ok(session)
+    }
+
+    async fn resume(
+        &self,
+        session: db::Session,
+        token: &str,
+        access: Access<'_>,
+    ) -> Result<Authenticated, Error> {
+        let now = Timestamp::now();
         // A token seen in the last minute keeps its stamp and expiry, so
         // HTTP requests and reconnects do not queue on the single writer.
         if now
