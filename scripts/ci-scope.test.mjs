@@ -72,6 +72,7 @@ test('skipping stays in standalone CI and can be turned off by hand', async () =
   assert.match(ci, /workflow_call:\n    inputs:\n      full:\n        type: boolean\n        default: true/)
   assert.match(ci, /RUN_EVERYTHING: \$\{\{ inputs\.full \|\| inputs\.benchmarks \}\}/)
   assert.doesNotMatch(task, /skip:/)
+  assert.match(await read('scripts/ci-scope.mjs'), /skippedChecks\(changedFiles\('origin\/main'\)\)/, 'the whole branch counts, not its last commit')
   const used = [...platforms.matchAll(/contains\(inputs\.skip, '(\w+)'\)/g)].map(match => match[1])
   assert.deepEqual([...new Set(used)].sort(), [...all].sort())
 })
