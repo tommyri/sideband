@@ -79,6 +79,13 @@ allow = ["MPL-2.0"]
 name = "selectors"
 allow = ["MPL-2.0"]
 
+# notify watches the server's certificate files and always includes this crate
+# for its polling watcher. BSL-1.0 is permissive and asks for no notice in
+# binaries; copies of the source must keep the licence text.
+[[licenses.exceptions]]
+name = "xxhash-rust"
+allow = ["BSL-1.0"]
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
