@@ -19,7 +19,7 @@ D = 'apps/desktop/'
 edit(D + 'src-tauri/src/lib.rs',
   ('mod server_settings;\n', 'mod server_settings;\nmod spike;\n'),
   ('    network_threads::install().expect("failed to start the network threads");\n', '    if spike::peer() { return; }\n    if !spike::boost() { network_threads::install().expect("failed to start the network threads"); }\n'),
-  ('        apps::start_app,\n', '        apps::start_app,\n        spike::spike_watch, spike::spike_close, spike::spike_busy, spike::spike_hide, spike::spike_voice, spike::spike_pause, spike::spike_net, spike::spike_mix, spike::spike_hog, spike::spike_short, spike::spike_log, spike::spike_port, spike::spike_next, spike::spike_quit, spike::spike_stats, spike::spike_ticks, spike::spike_footprint,\n'),
+  ('        apps::start_app,\n', '        apps::start_app,\n        spike::spike_watch, spike::spike_close, spike::spike_busy, spike::spike_mic, spike::spike_hide, spike::spike_voice, spike::spike_pause, spike::spike_net, spike::spike_mix, spike::spike_hog, spike::spike_short, spike::spike_log, spike::spike_port, spike::spike_next, spike::spike_quit, spike::spike_stats, spike::spike_ticks, spike::spike_footprint,\n'),
   ('    tray.build(app)?;\n    Ok(())\n', '    tray.build(app)?;\n    spike::open(app)?;\n    Ok(())\n'))
 p = D + 'src-tauri/src/spike.rs'; s = open(p, **U).read().replace('\r\n', '\n')
 i = s.index('    let config = app.config().app.windows[0].clone();'); j = s.index('    find_pid(&window);\n    Ok(())')
@@ -61,7 +61,31 @@ pub async fn spike_watch(wait: u32, reset: bool) -> serde_json::Value {
 #[tauri::command]
 pub fn spike_close(window: tauri::WebviewWindow) { use tauri::Manager; window.state::<crate::state::AppState>().close_to_tray.store(false, std::sync::atomic::Ordering::Relaxed); window.close().unwrap() }
 '''
+# An open microphone, for `voice.py ... mic=plain` or `mic=cleaned`.
+for a, b in [
+  ('start_muted: source != AudioSource::Test,', 'start_muted: source != AudioSource::Test && env("SPIKE_MIC").is_empty(), processing: cleaning(),'),
+  ('"sent": stats.sent_packets,', '"sent": stats.sent_packets, "overruns": stats.overruns, "overBudget": stats.processing_over_budget, "mic": env("SPIKE_MIC"),'),
+]:
+    assert s.count(a) == 1, a; s = s.replace(a, b)
+s += '''
+fn cleaning() -> ss_audio::processing::ProcessingConfig {
+    use ss_audio::processing::{NoiseSuppression, ProcessingConfig};
+    if env("SPIKE_MIC") == "cleaned" { ProcessingConfig { echo_cancellation: true, noise_suppression: NoiseSuppression::RnNoise, gain_control: true } } else { ProcessingConfig::OFF }
+}
+/// When each 10 ms from the microphone arrived since the last question. Keeps no sound.
+#[tauri::command]
+pub fn spike_mic() -> serde_json::Value {
+    static SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let now = std::time::Instant::now(); let since = SINCE.lock().unwrap().replace(now).unwrap_or(now);
+    let mut at = std::mem::take(&mut *ss_client_core::voice::SPIKE_CAPTURE.lock()); at.insert(0, since); at.push(now.max(since));
+    let gaps: Vec<f64> = at.windows(2).map(|w| w[1].saturating_duration_since(w[0]).as_secs_f64() * 1000.0).collect();
+    serde_json::json!({ "gotMs": (at.len() - 2) * 10, "ofMs": now.duration_since(since).as_secs_f64() * 1000.0, "max": gaps.iter().copied().fold(0.0, f64::max), "over40": gaps.iter().filter(|g| **g > 40.0).count() })
+}
+'''
 open(p, 'w', **U).write(s)
+V = 'crates/ss-client-core/src/voice/'
+edit(V + 'mod.rs', ('pub static SPIKE_LATE:', 'pub static SPIKE_CAPTURE: parking_lot::Mutex<Vec<std::time::Instant>> = parking_lot::Mutex::new(Vec::new());\n/// Test only.\npub static SPIKE_LATE:'))
+edit(V + 'worker.rs', ('                self.capture_once(now);\n', '                if self.config.source == AudioSource::Device { super::SPIKE_CAPTURE.lock().push(now); }\n                self.capture_once(now);\n'))
 edit(D + 'src-tauri/src/apps/mod.rs', ('mod process;\n', 'pub(crate) mod process;\npub use process::Process;\n'))
 edit(D + 'src-tauri/src/apps/page.rs', ('            if self.process.is_some() {\n', '            if let Some(process) = &self.process {\n                crate::spike::opened(process.number());\n'))
 q = D + 'src-tauri/src/apps/process.rs'; t = open(q, **U).read().replace('\r\n', '\n').replace('pub(super) fn new(', 'pub fn new(')
@@ -103,8 +127,10 @@ PHASES = r'''
   async limitvoice() {
     for (let i = 0; i < 100 && !(await invoke('spike_voice')); i++) await sleep(100)
     if (!(await invoke('spike_voice'))) return log('failed', { name: 'voice', error: 'could not join' })
+    // macOS may still be asking whether this app may use the microphone.
+    for (let i = 0; i < 600; i++) { const { play } = await invoke('spike_voice'); if (!play.mic || play.more.inputDbfs > -95) break; if (i === 599) return log('failed', { name: 'microphone', error: 'no sound from it' }); await sleep(500) }
     await sleep(4000)
-    const listen = async (name, work) => { await sleep(2500); const from = Date.now(), before = await invoke('spike_voice'); await invoke('spike_net'); await invoke('spike_mix'); const result = await work(); const net = await invoke('spike_net'), mix = await invoke('spike_mix'); await sleep(700); await log('voice', { name, net, mix, from, to: Date.now(), before, after: await invoke('spike_voice'), result }) }
+    const listen = async (name, work) => { await sleep(2500); const from = Date.now(), before = await invoke('spike_voice'); await invoke('spike_net'); await invoke('spike_mix'); await invoke('spike_mic'); const result = await work(); const mic = await invoke('spike_mic'), net = await invoke('spike_net'), mix = await invoke('spike_mix'); await sleep(700); await log('voice', { name, net, mix, mic, from, to: Date.now(), before, after: await invoke('spike_voice'), result }) }
     const keep = async (lanes, one) => { const end = performance.now() + 8000; let n = 0; await Promise.all(Array.from({ length: lanes }, async () => { while (performance.now() < end) { await one(); n++ } })); return n }
     const big = () => make('return Array.from({ length: 2400 }, (_, i) => ({ text: "Row " + i + " " + data }))')
     await listen('nothing', () => sleep(8000))
