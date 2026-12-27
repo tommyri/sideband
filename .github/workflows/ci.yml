@@ -3,12 +3,19 @@ name: CI
 on:
   workflow_dispatch:
     inputs:
+      full:
+        description: Run every check, including those this branch cannot affect
+        type: boolean
+        default: false
       benchmarks:
         description: Run release-profile audio benchmarks on all platforms (extra build time)
         type: boolean
         default: false
   workflow_call:
     inputs:
+      full:
+        type: boolean
+        default: true
       benchmarks:
         type: boolean
         default: false
@@ -21,6 +28,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Choose checks for this branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.scope.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+      # The run summary lists what was left out and how to run it anyway.
+      - id: scope
+        env:
+          RUN_EVERYTHING: ${{ inputs.full || inputs.benchmarks }}
+        run: node scripts/ci-scope.mjs
+
   preflight:
     uses: ./.github/workflows/preflight.yml
     with:
@@ -29,6 +55,8 @@ jobs:
   # Standalone CI collects failures together. Release builds still wait
   # for both preflight checks in their own fail-fast workflows.
   ci:
+    needs: scope
     uses: ./.github/workflows/check-platforms.yml
     with:
+      skip: ${{ needs.scope.outputs.skip }}
       benchmarks: ${{ inputs.benchmarks }}

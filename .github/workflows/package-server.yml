@@ -39,10 +39,7 @@ jobs:
       - name: musl toolchain
         timeout-minutes: 10
         run: bash scripts/install-linux-deps.sh musl
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: server-${{ matrix.target }}
-          cache-on-failure: true
+      # No Rust cache: shipped binaries are compiled from source every time.
       - name: Static binary
         env:
           SIDEBAND_INSTALL_URL: ${{ inputs.install_url }}

@@ -112,7 +112,8 @@ mark those checks passed on the strength of a mock or synthetic audio test.
 
 ### Running CI
 
-CI and releases start manually. The only automatic workflow maintains the
+CI and releases start manually. The only automatic workflows maintain the
+[shared Rust caches](docs/dependency-maintenance.md#shared-rust-caches) and the
 [Windows test cache](docs/testing-app.md#shared-windows-test-cache) on
 selected pushes to `main` and twice a week. Pull requests start no jobs.
 Run `just check` locally and add `just check-desktop` for desktop or frontend
@@ -122,8 +123,10 @@ check for leaked secrets.
 - **CI** (`ci.yml`) on the branch before merging changes to platform code, feature
   flags, dependencies, `deploy/` or workflows: Ubuntu, macOS and Windows checks,
   the container and Compose smoke test, `check-deps`, `cargo deny` and the
-  documentation checks. The release workflows also run it for the commit they
-  publish.
+  documentation checks. It skips slow extra checks that the branch
+  [cannot affect](docs/dependency-maintenance.md#checks-a-branch-cannot-affect);
+  add `-f full=true` to run them all. The release workflows run every check for
+  the commit they publish.
 - **Frontend checks** (`check-frontend.yml`) for UI iteration. It runs the frontend
   checks, production build and compact-window browser tests on one Linux runner.
 - **Public repository checks** (`public-repo.yml`) before pushing to the public

@@ -1,0 +1,85 @@
+name: Rust cache
+
+# Builds the dependencies that check-platforms.yml restores. GitHub shares a
+# cache with every branch only when it was saved on main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.lock
+      - Cargo.toml
+      - crates/*/Cargo.toml
+      - apps/desktop/src-tauri/Cargo.toml
+      - examples/bot-rust/Cargo.toml
+      - rust-toolchain.toml
+      - .cargo/config.toml
+      - .github/workflows/rust-cache.yml
+  schedule:
+    # GitHub deletes a cache that nobody restored for seven days.
+    - cron: '7 3 * * 1,4'
+
+permissions:
+  contents: read
+
+# The names and values below are part of the cache key. Keep them aligned with
+# check-platforms.yml; scripts/ci-scope.test.mjs compares the two files.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: none
+
+jobs:
+  build:
+    # A copy on another branch would only push main's caches out.
+    if: github.ref == 'refs/heads/main'
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Back-to-back dependency merges: finish this build, then only the newest.
+    concurrency: rust-cache-${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: macos-15
+            target: aarch64-apple-darwin
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.99.1" # Keep aligned with rust-toolchain.toml.
+          components: clippy, rustfmt
+      - name: Keep only the pinned Rust toolchain
+        run: rustup toolchain uninstall stable
+      # A failed build saves nothing: an incomplete cache would count as an
+      # exact match and stay until the next dependency change.
+      - id: rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-${{ matrix.target }}
+      - name: Linux audio and desktop build dependencies
+        if: runner.os == 'Linux' && steps.rust.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: bash scripts/install-linux-deps.sh desktop
+      # Each command selects its own dependency features, so each adds builds.
+      - name: Workspace, desktop, input and server test builds
+        if: steps.rust.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          cargo clippy --locked --workspace --all-targets
+          cargo test --locked --workspace --no-run
+          cargo test --locked -p socialspeak-desktop --lib --no-run
+          if [ "$RUNNER_OS" = Linux ]; then cargo test --locked -p ss-input --no-run; fi
+          if [ "$RUNNER_OS" = Windows ]; then cargo test --locked -p ss-server --test sessions --no-run; fi
+      - name: Optional media builds
+        if: steps.rust.outputs.cache-hit != 'true'
+        uses: ./.github/actions/check-media
+        with:
+          benchmarks: false
+          compile_only: true

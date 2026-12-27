@@ -119,9 +119,15 @@ const workflow = name => readFile(new URL(`../.github/workflows/${name}.yml`, im
 
 test('release matrices schedule every required check exactly once, including the server for alphas', async () => {
   const [checks, preflight, server] = await Promise.all(['check-platforms', 'preflight', 'release-server'].map(workflow))
+  const skips = { 'windows-media': 'media', smoke: 'smoke', 'reconnect-chaos': 'chaos' }
   function jobs(text) {
     const names = [...text.split('\njobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map(match => match[1])
-    for (const name of names) assert(text.includes(`  ${name}:\n    if: inputs.only == '' || inputs.only == '${name}'`))
+    // A skip input counts only without `only`, so a release entry always runs.
+    for (const name of names) {
+      const condition = text.split(`  ${name}:\n    if: `)[1]?.split('\n')[0]
+      assert([`inputs.only == '' || inputs.only == '${name}'`,
+        `inputs.only == '${name}' || (inputs.only == '' && !contains(inputs.skip, '${skips[name]}'))`].includes(condition), name)
+    }
     return names
   }
   const required = jobs(checks)
