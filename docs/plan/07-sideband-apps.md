@@ -211,8 +211,9 @@ until apps can bring their own.
 #### Limits for apps
 
 Decided on 26 December 2026, and [measured](../../experiments/app-isolation/README.md#limits-on-the-hidden-page--26-december-2026)
-on a Mac, Windows and Linux, also during voice. They don't cover the memory that a large
-view takes in Sideband's own window, so limit the size of a view before apps are drawn.
+on a Mac, Windows and Linux, also during voice. They don't cover the memory that
+views take in Sideband's own window. A view has a largest size, but an app can send many,
+so limit how often it may before apps are drawn.
 
 | Limit | Value | Why |
 |---|---|---|
@@ -233,6 +234,19 @@ view takes in Sideband's own window, so limit the size of a view before apps are
   settled. `import` and code made from text are refused, because they could wake the app
   up later, outside every limit.
 - **If Sideband can't measure the page, no app runs.**
+
+#### When an app is stopped
+
+Approved on 27 December 2026 and drawn in the [workspace](../design/README.md), under
+**App stopped · #239**. It gets built when apps are first drawn.
+
+- **The last picture stays.** It fades and can't be pressed. Sideband's own bar above it
+  says why the app stopped and has **Start again**. A card in chat gets one row instead.
+- **Only a person starts it again.** Start again starts the app everywhere on that
+  computer.
+- **The second stop within ten minutes names who added the app.** **Message** opens a
+  direct message to them and sends nothing.
+- **Without protection, no app runs.** The message says so, and chat and voice still work.
 
 ### Who checks what
 

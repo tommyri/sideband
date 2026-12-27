@@ -316,8 +316,8 @@ CI has no speakers, so there the test sees lost and late sound but no gaps.
 
 **Large views use memory in Sideband's own window.** On the Windows 11 computer it grew to
 about 0.6 GB while 10 apps flooded it with views of 2,400 rows, and fell back some seconds
-later. These limits only cover the hidden page, so the size of a view needs its own limit
-before apps are drawn.
+later. These limits only cover the hidden page. A view can have 5,000 parts and 256 KB at
+most, but nothing limits how often an app sends one. That is needed before apps are drawn.
 
 Not measured: macOS 13, and an open microphone.
 
