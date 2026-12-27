@@ -510,7 +510,7 @@ test('parallel release jobs retain the platform and media gates', async () => {
     ['workflows/check-platforms.yml', 'actions/check-media/action.yml']
       .map(name => readFile(new URL('../.github/' + name, import.meta.url), 'utf8')),
   )
-  assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows'\n +uses: .\/.github\/actions\/check-media/)
+  assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows' && \(inputs.only != '' \|\| !contains\(inputs.skip, 'media'\)\)\n +uses: .\/.github\/actions\/check-media/)
   const windows = jobText(platforms, 'windows-media')
   assert.match(windows, /runs-on: windows-2025/)
   assert.match(windows, /uses: .\/.github\/actions\/check-media/)

@@ -132,16 +132,15 @@ builds do not change.
 
 ## CI runner time
 
-All entry points remain manual. Desktop releases run platform checks alongside
+CI and releases start by hand. Only the two cache workflows on `main` start
+by themselves. Desktop releases run platform checks alongside
 Linux preflight after validating the build inputs. Packaging still waits for
 preflight and publication requires the complete build, including platform
 checks. The [fast Windows ZIP](testing-app.md#fast-windows-test-build) runs
 independently with focused checks and its own Rust cache.
 
 Windows runs the optional media checks alongside workspace tests on a second
-runner with a separate cache. This can duplicate dependency builds. Compare
-total runner time as well as elapsed time. Linux and macOS run the same
-media checks in their workspace jobs.
+runner. Linux and macOS run the same media checks in their workspace jobs.
 
 The general CI job runs workspace tests/lints once (which already include the
 desktop crate), rather than repeating them through `just check-desktop`. Formatting
@@ -149,10 +148,57 @@ runs only on Linux. Audio feature combinations, input integration, container smo
 and reconnect chaos coverage remain. Select the `benchmarks` input when performance
 measurements are needed; these otherwise add separate release-profile builds.
 
-Compatible native CI and packaging jobs share target-specific Rust dependency
-cache keys. Cargo/toolchain/environment hashing remains enabled. Installer archives
-upload without redundant compression and temporary build artifacts expire after
-seven days; published release assets are unaffected.
+Installer archives upload without redundant compression and temporary build
+artifacts expire after seven days; published release assets are unaffected.
+
+### Shared Rust caches
+
+A branch can restore a cache saved on `main`, but not one saved on another
+branch. [Rust cache](../.github/workflows/rust-cache.yml) therefore builds the
+dependencies on `main` for Linux, macOS and Windows, and platform checks only
+restore them. It runs when the Rust manifests, lockfile, toolchain or Cargo
+configuration change, and on Mondays and Thursdays because GitHub deletes a
+cache nobody restored for seven days. An exact match ends the job early. It
+compiles the tests without running them, and a failed build saves nothing.
+
+GitHub keeps 10 GB of caches per repository and deletes the least recently
+used ones first. To stay below that:
+
+- Only `main` saves Rust caches. A branch that changes `Cargo.lock` restores
+  the closest cache from `main` and builds the difference on every run.
+- Both Windows jobs share one cache.
+- Container smoke and reconnect chaos have none. They finish before the
+  platform jobs either way.
+- CI builds without debug info. Panic messages still name the file and line,
+  but a backtrace does not. Set `CARGO_PROFILE_DEV_DEBUG` locally for that.
+- Release and test packages have none, so shipped binaries are compiled from
+  source. The [Windows test ZIP](testing-app.md#shared-windows-test-cache)
+  keeps its own.
+
+The cache name covers the Rust version, every installed toolchain and all
+`CARGO_*` variables. Both workflows must set the same values before the cache
+step, or CI finds nothing; `scripts/ci-scope.test.mjs` compares them. Nightly
+rustfmt is installed after that step because it changes every day. When you
+change what the cache workflow compiles, rename `shared-key` in both files.
+Otherwise the old cache still counts as an exact match.
+
+Look for `Restored from cache key` in the `Swatinem/rust-cache` step. To fill
+a missing cache, run `gh workflow run rust-cache.yml --ref main`.
+
+### Checks a branch cannot affect
+
+Standalone CI compares the branch with `main` and leaves out the slow extra
+checks that none of the changed files can affect: optional media checks,
+reconnect chaos, container smoke and the ten repeats of session revocation on
+Windows. The folders are listed in [`scripts/ci-scope.mjs`](../scripts/ci-scope.mjs).
+A change to a Cargo manifest or lockfile, the toolchain, `.github/`, `scripts/`
+or any path the list does not know runs everything. So does CI on `main`.
+
+Skipped jobs and steps show as skipped, and the run summary names them. Run
+everything with `gh workflow run ci.yml --ref <branch> -f full=true`. Selecting
+`benchmarks` does the same. Releases always run every check.
+
+### Timeouts and measuring
 
 Linux setup uses `scripts/install-linux-deps.sh`: two network retries, 30-second
 network timeouts, bounded package-lock waits, and separate update/install deadlines.

@@ -4,18 +4,21 @@ inputs:
   benchmarks:
     description: Also run the release-profile audio benchmarks
     required: true
+  compile_only:
+    description: Build the tests without running them, to fill the shared Rust cache
+    default: 'false'
 runs:
   using: composite
   steps:
     - name: Optional Opus DRED
       shell: bash
-      run: cargo test -p ss-audio --features dred
+      run: cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-audio --features dred
     - name: Optional Opus DRED lints
       shell: bash
       run: cargo clippy -p ss-audio --all-targets --features dred -- -D warnings
     - name: Optional RNNoise VAD
       shell: bash
-      run: cargo test -p ss-audio --features rnnoise
+      run: cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-audio --features rnnoise
     - name: Optional RNNoise VAD lints
       shell: bash
       run: cargo clippy -p ss-audio --all-targets --features rnnoise -- -D warnings
@@ -25,13 +28,13 @@ runs:
       run: cargo bench -p ss-audio --bench codec
     - name: Optional AEC alone
       shell: bash
-      run: cargo test -p ss-audio --features aec
+      run: cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-audio --features aec
     - name: Optional AEC alone lints
       shell: bash
       run: cargo clippy -p ss-audio --all-targets --features aec -- -D warnings
     - name: Optional processing chain (AEC, RNNoise, AGC)
       shell: bash
-      run: cargo test -p ss-audio --all-features
+      run: cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-audio --all-features
     - name: Optional processing chain lints
       shell: bash
       run: cargo clippy -p ss-audio --all-targets --all-features -- -D warnings
@@ -41,7 +44,7 @@ runs:
       run: cargo bench -p ss-audio --all-features --bench processing
     - name: Optional screen-share pipeline
       shell: bash
-      run: cargo test -p ss-client-core --features screen-share
+      run: cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-client-core --features screen-share
     - name: Optional screen-share lints
       shell: bash
       run: cargo clippy -p ss-client-core --all-targets --features screen-share -- -D warnings
@@ -58,5 +61,5 @@ runs:
     - name: Video without default features
       shell: bash
       run: |
-        cargo test -p ss-video --no-default-features
+        cargo test ${{ inputs.compile_only == 'true' && '--no-run' || '' }} -p ss-video --no-default-features
         cargo clippy -p ss-video --all-targets --no-default-features -- -D warnings
