@@ -184,10 +184,10 @@ on 25 December, with the changes in 5, 7 and 8. These parts are required, not op
 
 It also held on an ordinary Windows 11 computer, and
 [with an open microphone](../../experiments/app-isolation/README.md#with-the-microphone-open--27-december-2026)
-on a Mac. macOS 15 is the oldest version that Sideband supports. Before anyone outside the
-project installs an app, test the finished version on macOS 15 and 26, and an open microphone
-on Windows and Linux. If one fails, move app code from the hidden page to a separate helper
-program. Keep the contract simple enough to allow that: data in, view out, named actions back.
+on a Mac. The finished version [passed every attack](../../experiments/app-isolation/README.md#every-attack-on-the-finished-version--27-december-2026)
+on macOS 15, 26 and 27, Windows and Linux. Before anyone outside the project installs an app, test
+voice on a real Mac with few cores, and an open microphone on Windows and Linux. If one fails,
+move app code from the hidden page to a separate helper program. Keep the contract simple enough to allow that: data in, view out, named actions back.
 
 The native part is in `apps/desktop/src-tauri/src/apps`, with the hidden page and the
 worker in `apps/desktop/public`. The window asks through

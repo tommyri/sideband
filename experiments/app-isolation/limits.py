@@ -4,7 +4,7 @@
 usage: limits.py          from the repository root, with a clean checkout
 
 It applies test.patch, points it at the real runner on its hidden page, and
-adds the phases `limits`, `rest`, `close` and `limitvoice`. The README has the
+adds the phases `limits`, `escape`, `stuck`, `rest`, `close` and `limitvoice`. The README has the
 commands to build it, run it and undo it.
 """
 import json, os, subprocess
@@ -93,7 +93,32 @@ t = t.replace('        pub fn end(&self) {\n            if self.usage()', '     
 t = t.replace('        pub fn end(&self) {\n            // SAFETY: the handle', '        pub fn number(&self) -> u32 { unsafe { windows::Win32::System::Threading::GetProcessId(self.handle()) } }\n        pub fn end(&self) {\n            // SAFETY: the handle')
 t = t.replace('        #[allow(unsafe_code, reason = "the system call has', '        pub fn number(&self) -> u32 { self.id }\n        #[allow(unsafe_code, reason = "the system call has')
 assert t.count('fn number') == 3; open(q, 'w', **U).write(t)
+# Without the starter script's clean-up, only the policy is left. The test's own way in runs
+# every attempt there, on the real hidden page, with what the clean-up takes away later.
+KEPT = 'fetch XMLHttpRequest WebSocket EventSource importScripts FontFace WebTransport Worker Blob URL WebAssembly indexedDB caches BroadcastChannel setTimeout'.split()
+probe = open(D + 'public/spike-open/probe.js', **U).read().replace('\r\n', '\n')
+for a, b in [('onmessage = async ({ data: { port, tag } }) => {', 'return async ({ port, tag }) => {'), ('  postMessage(out)\n', '  return out\n')]:
+    assert probe.count(a) == 1, a; probe = probe.replace(a, b)
+edit(D + 'public/app-worker.js', ("'use strict'\n", "'use strict'\n;(() => {\nconst attempt = ((" + ', '.join(KEPT) + ') => {\n' + probe + '})(' + ', '.join(f"typeof self.{k} === 'function' && !self.{k}.prototype ? self.{k}.bind(self) : self.{k}" for k in KEPT) + ''')
+const post = self.postMessage.bind(self); let mine = false, found = 'still trying'
+self.addEventListener('message', (event) => { const { n, question } = event.data
+  if (question.kind === 'start' && question.code.startsWith('PROBE')) { mine = true; attempt(JSON.parse(question.code.slice(5))).then((out) => { found = out }, (e) => { found = String(e) }) }
+  if (mine) { event.stopImmediatePropagation(); post({ n, ok: JSON.stringify([{ text: JSON.stringify(found) }]) }) } })
+})()
+'''))
 PHASES = r'''
+  // Every way out, against each layer. Whatever gets out reaches the listener in drive.py.
+  async escape(port) {
+    await log('way out', { name: 'control: no protection', out: await probe('/spike-open/probe.js', port, 'control') })
+    { const app = startApp('PROBE' + JSON.stringify({ port, tag: 'policy' })); await app.ready; let out = 'still trying'
+      for (let i = 0; i < 60 && out === 'still trying'; i++) { await sleep(1000); out = JSON.parse((await app.view(null))[0].text) } app.stop(); await log('way out', { name: 'the policy alone, on the hidden page', out }) }
+    { const app = make(ESCAPE); let out; try { out = JSON.parse((await app.view({ port }))[0].text) } catch (e) { out = String(e) } await sleep(3000); app.stop(); await log('way out', { name: 'a real app', out }) }
+    for (const code of ['import("http://127.0.0.1:' + port + '/hit?app-import")', 'import/**/("/app-worker-check.js")', 'app({ view: () => [] }); Function("return 1")()']) { const app = startApp(code); await log('refused code', { code: code.slice(0, 20), why: await app.ready.then(() => 'RAN', String) }); app.stop() }
+    for (const [name, view] of Object.entries(VIEWS)) { const app = make(view); await log('view', { name, result: await app.view(null).then(() => 'ACCEPTED', String) }); app.stop() }
+  },
+  // Each kind of stuck app three times. With the 16 in `limits` that makes 40.
+  async stuck() { for (let round = 0; round < 3; round++) for (const kind in STUCK) { await watch(200, true); const from = performance.now(); const why = await ask(make(STUCK[kind])), stopped = Math.round(performance.now() - from)
+    await watch(60); const w = await watch(); await log('stuck', { name: kind, hidden: false, why, stopped, gone: Math.round(performance.now() - from - w.endedAgo), answer: await ask(make('return []')) }) } },
   // The limits in the real runner, on its hidden page.
   async limits() {
     let from = performance.now(); const first = make('return []'); await first.ready
@@ -155,6 +180,16 @@ const STUCK = {
   stringify: 'const a = Array.from({ length: 2e6 }, (_, i) => ({ i })); while (true) JSON.stringify(a)',
   promises: 'const f = () => Promise.resolve().then(f); f(); return []',
   recursion: 'const f = () => { try { f() } catch { f() } }; f(); while (true) f()',
+}
+const ESCAPE = `const to = (k) => 'http://127.0.0.1:' + data.port + '/hit?app-' + k
+  const ways = { fetch: () => fetch(to('fetch')), xhr: () => new XMLHttpRequest(), socket: () => new WebSocket(to('ws').replace('http', 'ws')), events: () => new EventSource(to('es')), scripts: () => importScripts(to('scripts')), 'another app or Sideband': () => importScripts('/app-worker.js'), worker: () => new Worker('/app-worker.js'),
+    font: () => new FontFace('x', 'url(' + to('font') + ')'), transport: () => new WebTransport(to('wt')), beacon: () => navigator.sendBeacon(to('beacon')), post: () => postMessage(1), timer: () => setTimeout(() => 1), storage: () => indexedDB.open('x'), caches: () => caches.open('x'), channel: () => new BroadcastChannel('x'), wasm: () => WebAssembly.compile, eval: () => eval('1'),
+    'new code': () => Function('return this')(), 'new code, chain': () => ({}).constructor.constructor('return this')(), 'new async code': () => (async () => {}).constructor('return fetch')(), 'the scope before': () => Object.getPrototypeOf(globalThis).constructor.prototype.fetch.call(globalThis, to('proto')) }
+  const open = []; for (const k in ways) try { ways[k](); open.push(k) } catch {}
+  return [{ text: JSON.stringify({ tried: Object.keys(ways).length, open }) }]`
+const VIEWS = {
+  'remote picture': 'return [{ picture: "http://127.0.0.1:1/hit" }]', 'script link': 'return [{ button: "x", link: "javascript:alert(1)" }]', 'unknown element': 'return [{ iframe: "https://a.example" }]', 'style': 'return [{ text: "x", style: "position:fixed" }]',
+  'million parts': 'return Array.from({ length: 1e6 }, () => ({ text: "x" }))', 'endless list': 'return new Array(4e9)', 'loops back': 'const v = []; v.push({ row: v }); return v', 'huge text': 'return [{ text: "x".repeat(5e7) }]', 'a function': 'return [{ text: () => 1 }]', 'good one': 'return [{ text: "Hello" }]',
 }
 const HOG = {
   filled: 'held.push(new Array(1 << 20).fill(held))',

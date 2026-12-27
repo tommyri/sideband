@@ -981,10 +981,11 @@ ship code inside a signed release, but it cannot use or take the key.
 - Nothing limits how often an app may send a large view (section 8.3). Ten apps
   that did so without pause made Sideband's window grow to about 0.6 GB for some
   seconds. This must be closed before apps are drawn (issue #244).
-- The finished app isolation is not tested on macOS 15 and 26, where only the
-  first isolation test ran (issue #239). It must pass before anyone outside
-  the project installs an app. With an open microphone, voice passed on a Mac
-  and is not tested on Windows and Linux.
+- While apps misbehave, voice lost some packets on CI's Macs with 3 cores. The
+  test can't tell whether the apps caused it, so it must be tried on a real Mac
+  with few cores before anyone outside the project installs an app (issue
+  #239). With an open microphone, voice passed on a Mac and is not tested on
+  Windows and Linux.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 long profiles with 32-byte usernames, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so

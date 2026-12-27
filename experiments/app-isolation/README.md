@@ -60,7 +60,7 @@ The page then checks each layout against a list of known elements.
 ### Not tested
 
 - **Voice.** Tested on 25 December. [See below](#results-during-voice--25-december-2026).
-- macOS 13 and 14, and Intel Macs. macOS 15 and 26, Windows and Linux were tested
+- Intel Macs. macOS 13 and 14 are no longer supported. macOS 15 and 26, Windows and Linux were tested
   [on 25 December](#results-on-other-systems--25-december-2026). WebKit changes with macOS, and
   [an open WebKit report](https://bugs.webkit.org/show_bug.cgi?id=328618)
   describes stuck JavaScript that doesn't stop in Safari 27.0.1. We didn't
@@ -272,7 +272,7 @@ two in CI.
 | Most memory with one hog, six kinds | 1 GB | 0.9 GB | 0.7 GB | 0.6 GB |
 | Most memory with four at once, five kinds | 1.4 GB | 1 GB | 1 GB | 0.6 GB |
 | Memory taken bit by bit, 30 MB in each of 120 quick answers | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped | 0.5 GB, nobody stopped |
-| Did a request get out? | No | No | No | No |
+| Did a request get out? No app tried here, [see below](#every-attack-on-the-finished-version--27-december-2026) | No | No | No | No |
 
 Memory was read every 5 ms. On Linux it is what came on top of an empty page, which
 uses 175 MB there, shared parts included. An empty page uses 12 to 26 MB on the Mac and
@@ -349,6 +349,48 @@ that the test notices missing sound.
 Not measured: macOS 13, an open microphone on Windows and Linux, a Bluetooth headset, and
 Apple's own voice processing.
 
+### Every attack on the finished version · 27 December 2026
+
+The runs above measured the limits, but no app in them tried to get out. These did, in the
+packaged app, against each layer. Everything ran on the first Mac, and in CI on macOS 15.8,
+macOS 26.7, Windows Server 2025 and Ubuntu 24.04. The CI Macs have 3 cores, so only one app
+may work at once there. Windows and Linux have 4 cores, so two may.
+
+| Question | macOS 27 | macOS 15 | macOS 26 | Windows, CI | Linux, CI |
+|---|---|---|---|---|---|
+| Without protection, how many ways out? | 8 | 8 | 8 | 8 | 8 |
+| With the policy alone, on the hidden page? | None | None | None | None | None |
+| From a real app, which tried 21 things? | None | None | None | None | None |
+| Harmful views refused, and the good one accepted? | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
+| Stuck apps that stopped, 8 kinds | 24 of 24 | 40 of 40 | 40 of 40 | 40 of 40 | 40 of 40 |
+| Slowest stop | 1.8 s | 1.2 s | 2.2 s | 1.3 s | 1.1 s |
+
+With the policy alone, a worker could still open local storage, send messages to other pages and
+compile WebAssembly. The starter script removes those, and a real app couldn't use them.
+
+The limits, on the two that had only seen the first test:
+
+| Question | macOS 15 | macOS 26 |
+|---|---|---|
+| Was an ordinary app ever stopped? | No, 267 runs | No, 341 runs |
+| Most memory with one hog, six kinds | 0.6 GB | 0.6 GB |
+| Most memory with four at once, five kinds | 0.7 GB | 0.8 GB |
+| Memory taken bit by bit, 30 MB in each of 120 quick answers | 0.5 GB, nobody stopped | 0.6 GB, nobody stopped |
+| How soon did an app answer after a rest of 100 s, hidden? | 0.01 s | 0.01 s |
+| Longest wait behind three stuck apps | 3.9 s | 3.7 s |
+
+**With 3 cores, others wait longer.** Only one app works at a time there, so an ordinary app waits
+until each stuck one before it has had its second.
+
+**Voice on the CI Macs is not settled.** With stuck apps, three of four cases lost nothing. In
+the fourth, on macOS 26, Sideband lost 12 packets and the separate listener 17. The other cases
+lost up to 16 packets on macOS 15 and 152 on macOS 26, mostly when the listener lost some too.
+Twice on macOS 26, Sideband lost 12 while the listener lost 1. With nothing running, none were
+lost. Sideband's own network and sound threads were never more than about 20 ms late. The server, six
+people talking and the listener share those 3 cores with the apps, so this can't show who was
+late. A real Mac with few cores would. Linux lost nothing. Windows lost packets only with memory
+full of objects, as before.
+
 ## Run it again on a Mac
 
 It uses its own identity and data folder, so a real Sideband profile is
@@ -402,7 +444,8 @@ cd apps/desktop && pnpm install && pnpm tauri build --bundles app --config ../..
 python3 experiments/app-isolation/drive.py results.jsonl limits 120
 ```
 
-The other phases are `rest`, which takes over two minutes, and `close`. `voice.py` now
+The other phases are `escape`, which tries every way out, `stuck`, `rest`, which takes over
+two minutes, and `close`. `voice.py` now
 runs the new cases, and needs the server and test users as above. Add `mic=plain` to open
 the microphone, or `mic=cleaned` to remove echo and noise too. The test waits up to five
 minutes for you to allow it. To undo it, restore the
