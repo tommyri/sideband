@@ -22,13 +22,18 @@ workspaces passed their separate advisory checks.
 | `hang`, `moq-net`, `moq-video` and `quinn-udp` | Preserve the matched media versions and Quinn's UDP backend. Retest live playback and transport. |
 | `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
 | `bip39` and `moxcms` | Review incompatible releases against profile recovery and upload validation tests. |
-| `notify` 9 | It builds and passes the certificate reload tests, but always pulls in `xxhash-rust`, whose BSL-1.0 licence `deny.toml` does not allow. |
 | TypeScript 7.1.2 and pnpm | Respect the release-age cutoff. Change pnpm together with the CI and local toolchain pins. |
 
 On 2026-12-27 `metrics`, `metrics-exporter-prometheus`, `miniz_oxide`, `rfd`
 and `tokio-tungstenite` moved to their next incompatible releases. `metrics` and its exporter must move together: with two copies of
 `metrics`, the exporter installs its recorder in one and the server's counters
-go to the other.
+go to the other. `notify` moved to 9 the same day. It pulls in `xxhash-rust`,
+so `deny.toml` allows that crate's BSL-1.0 licence.
+
+`deny.toml` ignores RUSTSEC-2026-0724 for `zbus` 5 on the Linux desktop. Another
+local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
+at 6.9 or later, since the exception hides older versions of it too. Remove the
+exception when the Tauri plugins and `moq-video` move to `zbus` 6.
 
 `moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
 with the 0.22 releases of `hang` and `moq-video`, whose public types come from
