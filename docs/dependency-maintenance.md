@@ -30,6 +30,11 @@ and `tokio-tungstenite` moved to their next incompatible releases. `metrics` and
 go to the other. `notify` moved to 9 the same day. It pulls in `xxhash-rust`,
 so `deny.toml` allows that crate's BSL-1.0 licence.
 
+`deny.toml` ignores RUSTSEC-2026-0724 for `zbus` 5 on the Linux desktop. Another
+local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
+at 6.9 or later, since the exception hides older versions of it too. Remove the
+exception when the Tauri plugins and `moq-video` move to `zbus` 6.
+
 `moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
 with the 0.22 releases of `hang` and `moq-video`, whose public types come from
 it.
