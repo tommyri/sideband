@@ -54,7 +54,7 @@ export default defineConfig(({ mode }) => ({
     // The main window builds first and clears the output of the last build.
     emptyOutDir: !(mode in pages),
     copyPublicDir: !(mode in pages),
-    // macOS 13 ships Safari 16; permission bitsets require BigInt support.
+    // For WebKit on macOS and Linux. Permission bitsets require BigInt support.
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari16',
     minify: process.env.TAURI_ENV_DEBUG ? false : 'oxc',
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),

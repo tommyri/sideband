@@ -310,7 +310,7 @@ Only install artifacts from a build/source you trust.
 | OS | Installation | Permissions and caveats |
 |---|---|---|
 | Windows x64 | Run the NSIS setup .exe or MSI; launch Sideband from Start. | Unsigned test installers may trigger SmartScreen. Follow your machine's approved installation policy. WebView2 is required; the installer may need network access to install it. |
-| macOS 13+, Apple Silicon | Open the DMG and copy Sideband to Applications, or expand the app ZIP and move the app there. Quit an older copy first. | Test builds are ad-hoc signed, not notarized. Gatekeeper may require an explicit approval through System Settings → Privacy & Security. Do not disable Gatekeeper or reset TCC. |
+| macOS 15+, Apple Silicon | Open the DMG and copy Sideband to Applications, or expand the app ZIP and move the app there. Quit an older copy first. | Test builds are ad-hoc signed, not notarized. Gatekeeper may require an explicit approval through System Settings → Privacy & Security. Do not disable Gatekeeper or reset TCC. |
 | Linux x64, Ubuntu 24.04 or compatible (experimental) | For packaging tests, use `sudo apt install ./<package>.deb` or mark the AppImage executable and run it. | [Secret Service](#test-linux-profiles), PipeWire, ALSA, WebKitGTK 4.1 and tray libraries must be available. Backup file restore and both package formats still need qualification. |
 
 The application identifier remains com.socialspeak.desktop across builds.

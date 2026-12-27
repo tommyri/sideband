@@ -15,9 +15,6 @@ use crate::device::{MicrophoneAccess, MicrophoneMode, MicrophoneModeStatus};
 unsafe extern "C" {}
 
 /// Read the recorded microphone decision for this process. Never prompts.
-///
-/// `AVAudioApplication` exists from macOS 14. On macOS 13 the answer is
-/// [`MicrophoneAccess::Unknown`].
 pub(crate) fn microphone_access() -> MicrophoneAccess {
     let Some(class) = AnyClass::get(c"AVAudioApplication") else {
         return MicrophoneAccess::Unknown;

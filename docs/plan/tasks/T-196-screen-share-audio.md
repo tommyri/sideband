@@ -309,6 +309,8 @@ After a fresh build, `nm -mu target/debug/socialspeak-desktop` showed weak
 imports for both `AudioHardwareCreateProcessTap` and
 `AudioHardwareDestroyProcessTap`. `xcrun vtool -show-build` reported a
 minimum OS of 13.0. An installed launch on that OS remains unverified.
+The minimum became macOS 15 on 27 December 2026, so the weak link and the
+version checks were removed.
 
 After removing the separate display app list, the 16 focused audio and
 client tests passed. The window binding test rejects displays, portal
@@ -326,7 +328,7 @@ cargo test -p ss-audio -p ss-client-core --features ss-client-core/screen-share 
    [display audio](#checking-display-audio) on a gaming PC. Use a game
    launched by a separate launcher, a browser with multiple windows and
    a game that restarts. Never widen a failed window capture.
-2. Verify startup and video-only sharing on macOS 13 and 14.0–14.1.
+2. Startup on macOS 13 and 14.0–14.1 no longer needs a check: the minimum is macOS 15.
    The [picker and playback task](T-198-stream-playback.md) added the
    approved `NSAudioCaptureUsageDescription` to the desktop bundle.
 3. On macOS 14.2 or later, test 44.1 kHz and planar output. The first

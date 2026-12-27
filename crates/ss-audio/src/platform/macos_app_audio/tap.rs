@@ -154,8 +154,8 @@ pub(super) fn identity(object: u32) -> Option<(i32, String)> {
 fn description(objects: &[u32]) -> Retained<hal::CATapDescription> {
     let ids: Vec<_> = objects.iter().copied().map(NSNumber::new_u32).collect();
     let included = NSArray::from_retained_slice(&ids);
-    // SAFETY: caller gated macOS 14.2. Only positively identified Core
-    // Audio process objects can enter either capture scope.
+    // SAFETY: every supported macOS has these selectors. Only positively
+    // identified Core Audio process objects can enter either capture scope.
     unsafe {
         let tap = hal::CATapDescription::initStereoMixdownOfProcesses(
             hal::CATapDescription::alloc(),
@@ -267,15 +267,15 @@ impl Stream {
         }
         let desc = description(objects);
         let mut tap = 0;
-        // SAFETY: macOS 14.2+ was checked before selection. The retained
-        // description and output id are valid for this synchronous call.
+        // SAFETY: the retained description and output id are valid for this
+        // synchronous call.
         access(unsafe { hal::AudioHardwareCreateProcessTap(Some(&desc), &raw mut tap) })?;
         if tap == 0 {
             return Err(Error::Capture);
         }
         let mut stream = Self {
             tap,
-            // SAFETY: the description exists and the OS version was checked.
+            // SAFETY: the description exists and is retained.
             uuid: unsafe { desc.UUID() },
             device: 0,
             callback: None,
@@ -491,12 +491,9 @@ mod tests {
 
     #[test]
     fn private_tap_includes_one_process_without_muting_or_restoring_it() {
-        if !objc2::available!(macos = 14.2) {
-            return;
-        }
         // Only build the description. Never ask HAL to start or create a tap.
         let tap = description(&[79]);
-        // SAFETY: the description is live and the selectors are version gated.
+        // SAFETY: the description is live and newer selectors are version gated.
         unsafe {
             let processes = tap.processes();
             assert_eq!(processes.len(), 1);

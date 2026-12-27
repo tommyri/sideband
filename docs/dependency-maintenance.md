@@ -66,8 +66,8 @@ JavaScript API, so the package follows Microsoft's supported alias arrangement:
 `@typescript/typescript6`. Remove the compatibility alias only when lint tooling
 supports the new API. See [TypeScript's migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
 
-Vite 8 uses Oxc minification. The Safari 16 target matches the existing macOS 13
-minimum and supports the BigInt permission masks; Windows targets Chrome 105.
+Vite 8 uses Oxc minification. The Safari 16 target covers WebKit on macOS and Linux
+and supports the BigInt permission masks; Windows targets Chrome 105.
 
 Keep pnpm's release-age protection. Check changes to `pnpm-workspace.yaml`
 after an update because pnpm can add exceptions automatically. The lint

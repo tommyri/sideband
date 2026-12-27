@@ -140,9 +140,8 @@ impl Error {
 
 /// The microphone decision the operating system has stored for this process.
 ///
-/// Reading it never shows a prompt. On macOS 14 and newer it comes from
-/// `AVAudioApplication`. Other platforms, and macOS 13, report
-/// [`MicrophoneAccess::Unknown`].
+/// Reading it never shows a prompt. On macOS it comes from
+/// `AVAudioApplication`. Other platforms report [`MicrophoneAccess::Unknown`].
 #[must_use]
 pub fn microphone_access() -> MicrophoneAccess {
     #[cfg(target_os = "macos")]
