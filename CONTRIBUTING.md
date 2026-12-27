@@ -55,7 +55,7 @@ All platforms need:
 
 Per operating system:
 
-- **macOS:** Xcode Command Line Tools and CMake; deployment target macOS 13+.
+- **macOS:** Xcode Command Line Tools and CMake; deployment target macOS 15+.
 - **Windows:** Visual Studio C++ build tools (MSVC), CMake and WebView2.
   Not part of the maintainer's routine checks; CI covers it when dispatched.
 - **Linux:** ALSA/PipeWire development headers, Clang, CMake, WebKitGTK 4.1,

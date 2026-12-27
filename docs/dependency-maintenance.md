@@ -35,6 +35,11 @@ local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
 at 6.9 or later, since the exception hides older versions of it too. Remove the
 exception when the Tauri plugins and `moq-video` move to `zbus` 6.
 
+`deny.toml` ignores RUSTSEC-2026-0724 for `zbus` 5 on the Linux desktop. Another
+local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
+at 6.9 or later, since the exception hides older versions of it too. Remove the
+exception when the Tauri plugins and `moq-video` move to `zbus` 6.
+
 `moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
 with the 0.22 releases of `hang` and `moq-video`, whose public types come from
 it.
@@ -71,8 +76,8 @@ JavaScript API, so the package follows Microsoft's supported alias arrangement:
 `@typescript/typescript6`. Remove the compatibility alias only when lint tooling
 supports the new API. See [TypeScript's migration guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
 
-Vite 8 uses Oxc minification. The Safari 16 target matches the existing macOS 13
-minimum and supports the BigInt permission masks; Windows targets Chrome 105.
+Vite 8 uses Oxc minification. The Safari 16 target covers WebKit on macOS and Linux
+and supports the BigInt permission masks; Windows targets Chrome 105.
 
 Keep pnpm's release-age protection. Check changes to `pnpm-workspace.yaml`
 after an update because pnpm can add exceptions automatically. The lint

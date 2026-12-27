@@ -12,8 +12,7 @@ use objc2_foundation::{NSBundle, NSDate, NSString, ns_string};
 use std::time::{Duration, Instant};
 
 pub fn display_available() -> bool {
-    objc2::available!(macos = 14.2)
-        && has_usage_description()
+    has_usage_description()
         && NSBundle::mainBundle()
             .bundleIdentifier()
             .is_some_and(|id| !id.is_empty())
@@ -51,7 +50,7 @@ impl Target {
     }
 
     fn for_window(window: u32) -> Option<Self> {
-        if !objc2::available!(macos = 14.2) || !has_usage_description() {
+        if !has_usage_description() {
             return None;
         }
         let pid = window_owner(window)?;

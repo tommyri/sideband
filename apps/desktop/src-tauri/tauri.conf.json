@@ -37,7 +37,7 @@
     "shortDescription": "Self-hosted voice and text chat",
     "category": "SocialNetworking",
     "macOS": {
-      "minimumSystemVersion": "13.0",
+      "minimumSystemVersion": "15.0",
       "entitlements": "Entitlements.plist"
     },
     "linux": {

@@ -126,6 +126,6 @@ These apply to every task. Sub-agents: read before writing code.
 
 - Windows: build with the MSVC toolchain; `windows` crate for Win32; don't
   pull `winapi`.
-- macOS: `objc2` family crates; minimum macOS 13.
+- macOS: `objc2` family crates; minimum macOS 15 (raised from 13 on 27 December 2026).
 - Linux: minimum glibc 2.31 (Ubuntu 20.04); PipeWire ≥ 0.3.x headers at build
   time for the `pipewire` feature; build the server as `x86_64-unknown-linux-musl`.
