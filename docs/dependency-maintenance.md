@@ -198,6 +198,10 @@ Skipped jobs and steps show as skipped, and the run summary names them. Run
 everything with `gh workflow run ci.yml --ref <branch> -f full=true`. Selecting
 `benchmarks` does the same. Releases always run every check.
 
+On 27 December 2026, runs without a cache took about 33 minutes. With all
+caches restored, one full run took 16.5 minutes and one run with every extra
+check skipped took 13.9 minutes. The three caches used 5.7 GB.
+
 ### Timeouts and measuring
 
 Linux setup uses `scripts/install-linux-deps.sh`: two network retries, 30-second
