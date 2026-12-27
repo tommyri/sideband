@@ -97,17 +97,17 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 # The same version `image` already uses.
 image-webp = "0.2.4"
 # Process counters. The internal listener renders them as Prometheus text.
-metrics = "0.24"
+metrics = "0.25"
 # The crate's HTTP listener and push gateway pull aws-lc. We render the
 # text ourselves, so those features stay off and the static build stays on ring.
-metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
 moq-net = "=0.3.21"
 moq-video = { version = "=0.1.21", default-features = false }
 # Content sniffing for uploads. The client-supplied type is ignored.
 infer = "0.22.0"
 # Custom emoji: inflate and deflate a PNG colour profile (`iCCP`). The same
-# version `png` already uses.
-miniz_oxide = "0.8.9"
+# version `flate2` already uses.
+miniz_oxide = "0.9.1"
 # Custom emoji tests: apply colour profiles before and after removing their
 # metadata. The same version `image` already uses.
 moxcms = "0.8.1"
@@ -149,7 +149,7 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
 ] }
 # NIP-19 decoding and signed public events. The server owns the relay socket.
 nostr = "0.45.11"
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 parking_lot = "0.13.0"
 percent-encoding = "2.3"
 # Canonical protobuf JSON for the bot API (camelCase, base64 bytes, string
