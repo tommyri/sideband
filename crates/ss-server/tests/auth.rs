@@ -883,3 +883,88 @@ async fn open_registration_cannot_claim_the_first_membership() {
     let visitor = accounts.register("", "visitor").await;
     assert!(!visitor.permissions.contains(Permissions::MANAGE_SERVER));
 }
+
+/// The password check is slow and memory-hard, and only two run at a time. A
+/// credential that cannot sign in must not start one. The stored value here is
+/// no verifier, so a check that starts fails with `PasswordService`.
+#[tokio::test]
+async fn a_credential_that_cannot_sign_in_never_starts_a_password_check() {
+    let accounts = Accounts::new().await;
+    let owner = accounts.register(&accounts.code, "ada").await;
+    let member = common::sign(login("ada"), common::NO_SERVER, &common::DIRECT);
+    {
+        let mut db = accounts.pool.write().await;
+        db::settings::set(&mut db, db::settings::REGISTRATION_MODE, "open")
+            .await
+            .unwrap();
+        db::settings::set(&mut db, "server_password", "not a verifier")
+            .await
+            .unwrap();
+    }
+    let guess = |mut hello: v1::Hello| {
+        hello.server_password = "guess".to_owned();
+        hello
+    };
+    let direct = async |hello: v1::Hello, from| {
+        common::direct(&accounts.auth, &guess(hello), peer(from), &common::DIRECT)
+            .await
+            .unwrap_err()
+    };
+
+    let unknown = accounts.auth.hello(&guess(session_token("unknown"))).await;
+    assert!(
+        matches!(unknown, Err(auth::Error::Unauthenticated)),
+        "{unknown:?}"
+    );
+    let stranger = common::sign_in_only(login("eve"), common::NO_SERVER, &common::DIRECT);
+    let error = direct(stranger, 1).await;
+    assert!(matches!(error, auth::Error::InvalidProfile), "{error:?}");
+    // Signed for another connection.
+    let replayed = common::sign(login("ada"), common::NO_SERVER, &[1; 32]);
+    let error = direct(replayed, 1).await;
+    assert!(matches!(error, auth::Error::InvalidProfile), "{error:?}");
+
+    // Everyone who may sign in still has to pass the check.
+    let resumed = accounts
+        .auth
+        .hello(&guess(session_token(&owner.resume_token)))
+        .await;
+    assert!(
+        matches!(resumed, Err(auth::Error::PasswordService)),
+        "{resumed:?}"
+    );
+    let error = direct(member.clone(), 2).await;
+    assert!(matches!(error, auth::Error::PasswordService), "{error:?}");
+    let newcomer = common::sign(register("", "bea"), common::NO_SERVER, &common::DIRECT);
+    let error = direct(newcomer, 2).await;
+    assert!(matches!(error, auth::Error::PasswordService), "{error:?}");
+    let missing = accounts
+        .auth
+        .hello(&session_token(&owner.resume_token))
+        .await;
+    assert!(
+        matches!(missing, Err(auth::Error::ServerPasswordRequired)),
+        "{missing:?}"
+    );
+
+    // A removed device and an ended session are turned away before it too.
+    let device = auth::list_profile_devices(&accounts.pool, "ada")
+        .await
+        .unwrap()
+        .remove(0);
+    auth::revoke_profile_device(&accounts.pool, "ada", device.id)
+        .await
+        .unwrap();
+    let error = direct(member.clone(), 3).await;
+    assert!(matches!(error, auth::Error::InvalidProfile), "{error:?}");
+    expire_sessions(&accounts).await;
+    let ended = accounts
+        .auth
+        .hello(&guess(session_token(&owner.resume_token)))
+        .await;
+    assert!(
+        matches!(ended, Err(auth::Error::Unauthenticated)),
+        "{ended:?}"
+    );
+    assert_eq!(user_count(&accounts).await, 1);
+}

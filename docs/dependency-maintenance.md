@@ -20,9 +20,19 @@ workspaces passed their separate advisory checks.
 | --- | --- |
 | Tauri runtime, build tools, window state, API and CLI | Move GTK, GDK Wayland and GDK X11 bindings together. Verify window state, screen sharing and packaging. |
 | `hang`, `moq-net`, `moq-video` and `quinn-udp` | Preserve the matched media versions and Quinn's UDP backend. Retest live playback and transport. |
-| `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook`, `wgpu` and `rfd` | Check native bindings, audio scheduling, rendering and file dialogs on their target systems. |
-| `bip39`, `metrics`, `metrics-exporter-prometheus`, `miniz_oxide`, `moxcms` and `notify` | Review incompatible releases against profile recovery, metrics, upload validation and certificate reload tests. |
+| `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
+| `bip39` and `moxcms` | Review incompatible releases against profile recovery and upload validation tests. |
+| `notify` 9 | It builds and passes the certificate reload tests, but always pulls in `xxhash-rust`, whose BSL-1.0 licence `deny.toml` does not allow. |
 | TypeScript 7.1.2 and pnpm | Respect the release-age cutoff. Change pnpm together with the CI and local toolchain pins. |
+
+On 2026-12-27 `metrics`, `metrics-exporter-prometheus`, `miniz_oxide`, `rfd`
+and `tokio-tungstenite` moved to their next incompatible releases. `metrics` and its exporter must move together: with two copies of
+`metrics`, the exporter installs its recorder in one and the server's counters
+go to the other.
+
+`moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
+with the 0.22 releases of `hang` and `moq-video`, whose public types come from
+it.
 
 ## Toolchains and Actions
 

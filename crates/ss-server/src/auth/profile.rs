@@ -26,8 +26,6 @@ impl Auth {
         binding: &[u8; 32],
     ) -> Result<(Authenticated, bool), Error> {
         self.limit(peer)?;
-        let admission =
-            super::server_password::Admission::verify(&self.pool, &hello.server_password).await?;
         if auth.membership_key.len() != 32
             || auth.device_key.len() != 32
             || auth.device_key == auth.membership_key
@@ -47,42 +45,28 @@ impl Auth {
             )?;
         }
         let name = device_name(hello);
-        let mut guard = self.pool.write().await;
-        let mut tx = guard.begin().await.map_err(db::Error::from)?;
-        admission.recheck(&mut tx).await?;
         let recovery = match &hello.auth {
             Some(v1::hello::Auth::RecoverProfile(recover)) => Some(recover),
             _ => None,
         };
-        let existing: Option<(Id, Option<Id>, Option<i64>)> = sqlx::query_as(
-            "SELECT m.user_id, d.id, d.revoked_at FROM profile_memberships m
-             LEFT JOIN profile_devices d ON d.membership_key = m.membership_key
-               AND d.device_key = ?
-             WHERE m.membership_key = ?",
-        )
-        .bind(auth.device_key.as_ref())
-        .bind(auth.membership_key.as_ref())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db::Error::from)?;
-        if let Some(recover) = recovery
-            && existing.is_none_or(|(user, _, _)| recover.user_id.as_ref() != user.as_bytes())
+        // Turn away whoever cannot sign in before the slow password check.
         {
-            return Err(Error::InvalidProfile);
+            let mut conn = self.pool.read().await?;
+            standing(&mut conn, auth, recovery).await?;
         }
-        let (user, device, created) = match existing {
-            Some((user, Some(device), None)) => (load_person(&mut tx, user).await?, device, false),
-            Some((user, None, None)) => {
-                let recover = recovery.ok_or(Error::InvalidProfile)?;
-                let member = load_person(&mut tx, user).await?;
-                // The source can be offline. A revoked source cannot authorize a new device.
-                verify_recovery(&mut tx, auth, recover).await?;
+        let admission =
+            super::server_password::Admission::verify(&self.pool, &hello.server_password).await?;
+        let mut guard = self.pool.write().await;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        admission.recheck(&mut tx).await?;
+        // Read again: it may have changed during the check.
+        let (user, device, created) = match standing(&mut tx, auth, recovery).await? {
+            Standing::Enrolled(user, device) => (user, device, false),
+            Standing::Recovering(user) => {
                 let device = insert_device(&mut tx, auth, &name).await?;
-                (member, device, false)
+                (user, device, false)
             }
-            Some(_) => return Err(Error::InvalidProfile),
-            None => {
-                let register = auth.register.as_ref().ok_or(Error::InvalidProfile)?;
+            Standing::New(register) => {
                 let (user, device) = enroll(&mut tx, auth, register, &name).await?;
                 (user, device, true)
             }
@@ -96,6 +80,60 @@ impl Auth {
             .map_err(db::Error::from)?;
         tx.commit().await.map_err(db::Error::from)?;
         Ok((authed, created))
+    }
+}
+
+/// What a signed credential entitles its device to on this server.
+enum Standing<'a> {
+    /// The device is enrolled.
+    Enrolled(db::User, Id),
+    /// An enrolled device of this member approved the new one.
+    Recovering(db::User),
+    /// The profile is new here and asks to join. The registration policy has
+    /// not been applied yet.
+    New(&'a v1::ProfileRegister),
+}
+
+/// Looks up a credential whose signatures are already verified. An error means
+/// it cannot sign in.
+async fn standing<'a>(
+    conn: &mut SqliteConnection,
+    auth: &'a v1::ProfileAuth,
+    recovery: Option<&v1::RecoverProfile>,
+) -> Result<Standing<'a>, Error> {
+    let existing: Option<(Id, Option<Id>, Option<i64>)> = sqlx::query_as(
+        "SELECT m.user_id, d.id, d.revoked_at FROM profile_memberships m
+         LEFT JOIN profile_devices d ON d.membership_key = m.membership_key
+           AND d.device_key = ?
+         WHERE m.membership_key = ?",
+    )
+    .bind(auth.device_key.as_ref())
+    .bind(auth.membership_key.as_ref())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db::Error::from)?;
+    if let Some(recover) = recovery
+        && existing.is_none_or(|(user, _, _)| recover.user_id.as_ref() != user.as_bytes())
+    {
+        return Err(Error::InvalidProfile);
+    }
+    match existing {
+        Some((user, Some(device), None)) => {
+            Ok(Standing::Enrolled(load_person(conn, user).await?, device))
+        }
+        Some((user, None, None)) => {
+            let recover = recovery.ok_or(Error::InvalidProfile)?;
+            let member = load_person(conn, user).await?;
+            // The source can be offline. A revoked source cannot authorize a new device.
+            verify_recovery(conn, auth, recover).await?;
+            Ok(Standing::Recovering(member))
+        }
+        Some(_) => Err(Error::InvalidProfile),
+        None => auth
+            .register
+            .as_ref()
+            .map(Standing::New)
+            .ok_or(Error::InvalidProfile),
     }
 }
 
