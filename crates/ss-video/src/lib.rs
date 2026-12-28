@@ -3,9 +3,7 @@
 pub mod decode;
 #[cfg(feature = "render")]
 pub use moq_video::render;
-pub use moq_video::{Frame, Size};
-// Keyframe detection for the publisher; nothing else reads H.264 NAL units.
-#[cfg(feature = "capture")]
+pub use moq_video::{Frame, Size, Surface};
 mod h264;
 mod preset;
 #[cfg(feature = "capture")]
@@ -18,7 +16,7 @@ mod source;
 
 pub use preset::{Preset, PresetSupport, SubscriberHint};
 #[cfg(feature = "capture")]
-pub use publisher::{Publisher, PublisherConfig};
+pub use publisher::{Publisher, PublisherConfig, SameSource};
 #[cfg(feature = "capture")]
 pub use renditions::{
     CodecInfo, EncodedFrame, EncoderConfig, EncoderProbe, EncoderStats, Encoders, LOW_BITRATE,
@@ -42,7 +40,7 @@ pub enum Error {
     EncoderTimeout,
     /// A frame-rate numerator or denominator is invalid.
     #[error(transparent)]
-    Rate(#[from] moq_video::RateError),
+    Rate(#[from] moq_video::FrameRateError),
     /// The selected source stopped producing frames.
     #[error("capture source ended")]
     SourceEnded,
@@ -52,4 +50,9 @@ pub enum Error {
     /// The newly selected encoder did not yield a picture of the requested size.
     #[error("the first keyframe could not be decoded at the requested resolution")]
     UndecodablePicture,
+}
+
+#[cfg(feature = "capture")]
+fn micros(at: moq_net::Timestamp) -> Result<u128, Error> {
+    Ok(at.as_micros().map_err(moq_video::Error::from)?)
 }

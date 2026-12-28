@@ -17,9 +17,11 @@ vaapi = ["moq-video/vaapi"]
 nvidia = ["moq-video/nvidia"]
 
 [dependencies]
-hang = "=0.21.22"
+hang = "=0.22.7"
 wgpu = { version = "30", optional = true }
 bytes.workspace = true
+# Already compiled in through moq-video.
+kodecs-h264 = { version = "0.5", default-features = false }
 moq-net.workspace = true
 moq-video.workspace = true
 thiserror.workspace = true
