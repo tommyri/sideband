@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; background: #11161c; color: #eef2f1; font: 600 14px system-ui; overflow: hidden }
+  #stage { position: absolute; left: 340px; top: 110px; width: 1082px; height: 694px; border-radius: 10px; overflow: hidden; background: #181d3f; contain: strict }
+  #stage > svg, #stage > canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+  .who { position: absolute; width: 72px; height: 72px; margin: -36px; border-radius: 50%; border: 2px solid #fff; box-sizing: border-box; background: linear-gradient(135deg, #9fdfc4, #3b8f7f) }
+  .who b { position: absolute; top: 76px; left: 50%; translate: -50%; padding: 4px 11px; border-radius: 6px; background: #14181dee }
+  .who.talks::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: #7fe0bd66; animation: glow .5s infinite alternate }
+  @keyframes glow { from { transform: scale(.95); opacity: .5 } to { transform: scale(1.12); opacity: 1 } }
+  #chat { position: absolute; left: 340px; top: 60px; width: 700px; height: 800px; overflow-y: scroll }
+  #chat div { position: relative; width: 640px; height: 360px; margin: 16px 0; border-radius: 10px; overflow: hidden; contain: strict; background: #181d3f }
+  #chat svg, #chat canvas { width: 100%; height: 100% }
+  #note { position: absolute; left: 20px; top: 20px; white-space: pre }
+</style>
+<div id="note"></div><div id="stage"></div>
+<script type="module">
+const W = 1082, H = 694, stage = document.querySelector('#stage'), note = document.querySelector('#note')
+const quick = location.hash === '#quick', LONG = quick ? 400 : 2000
+const get = (path) => fetch(path).then((r) => r.text())
+const say = (o) => get('/say?' + encodeURIComponent(JSON.stringify(o)))
+const frame = () => new Promise(requestAnimationFrame)
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+// Runs once the browser has worked out and recorded what to draw.
+const port = new MessageChannel(); let done; port.port1.onmessage = () => done()
+const drawn = () => new Promise((r) => { done = r; port.port2.postMessage(0) })
+
+// The same shapes every time: a few large and see-through, many small, some text.
+function scene(count, seed = 1) {
+  const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  return Array.from({ length: count }, (_, i) => {
+    const kind = i % 25 === 24 ? 'text' : ['circle', 'path', 'rect', 'path'][i % 4]
+    const size = i % 20 === 0 ? 100 + r() * 160 : i % 4 === 1 ? 15 + r() * 30 : 3 + r() * 14
+    const color = `hsl(${Math.round(r() * 360)} 55% ${30 + Math.round(r() * 40)}%)`
+    let d
+    if (kind === 'path') {
+      const p = Array.from({ length: 8 }, (_, j) => { const a = j * Math.PI / 4, q = size * (.6 + r() * .4); return [(Math.cos(a) * q).toFixed(1), (Math.sin(a) * q).toFixed(1)] })
+      d = `M${p[0]}Q${p[1]} ${p[2]}L${p[3]}Q${p[4]} ${p[5]}L${p[6]} ${p[7]}Z`
+    }
+    return { kind, size, color, d, x: r() * W, y: r() * H, fade: i % 20 === 0 ? .25 : .9, words: 'Pip ' + i }
+  })
+}
+const at = (s, i, t, all) => all || i % 10 === 0 ? [s.x + Math.sin(t / 400 + i) * 24, s.y + Math.cos(t / 500 + i) * 16, Math.sin(t / 600 + i) * 30] : [s.x, s.y, 0]
+
+const NS = 'http://www.w3.org/2000/svg'
+function svg(shapes, box) {
+  const root = document.createElementNS(NS, 'svg'); root.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  const nodes = shapes.map((s) => {
+    const n = document.createElementNS(NS, s.kind)
+    const set = { circle: { r: s.size }, rect: { x: -s.size, y: -s.size * .6, width: s.size * 2, height: s.size * 1.2, rx: 3 }, path: { d: s.d }, text: { 'font-size': 14 } }[s.kind]
+    for (const k in set) n.setAttribute(k, set[k])
+    if (s.kind === 'text') n.textContent = s.words
+    n.setAttribute('fill', s.color); n.setAttribute('opacity', s.fade); n.setAttribute('transform', `translate(${s.x} ${s.y})`)
+    return n
+  })
+  root.append(...nodes); box.append(root)
+  return { move(t, all) { for (let i = 0; i < nodes.length; i += all ? 1 : 10) { const [x, y, a] = at(shapes[i], i, t, all); nodes[i].setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${a.toFixed(2)})`) } } }
+}
+function canvas(shapes, box) {
+  const c = document.createElement('canvas'), k = devicePixelRatio * box.clientWidth / W
+  c.width = Math.round(W * k); c.height = Math.round(H * k); box.append(c)
+  const g = c.getContext('2d'); g.font = '600 14px system-ui'
+  const paths = shapes.map((s) => { const p = new Path2D(s.d); if (s.kind === 'circle') p.arc(0, 0, s.size, 0, 7); if (s.kind === 'rect') p.roundRect(-s.size, -s.size * .6, s.size * 2, s.size * 1.2, 3); return p })
+  const move = (t, all) => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height)
+    shapes.forEach((s, i) => { const [x, y, a] = at(s, i, t, all); g.setTransform(k, 0, 0, k, x * k, y * k); if (a) g.rotate(a * Math.PI / 180); g.globalAlpha = s.fade; g.fillStyle = s.color; if (s.kind === 'text') g.fillText(s.words, 0, 0); else g.fill(paths[i]) })
+  }
+  move(0, false)
+  return { move }
+}
+const WAYS = { svg, canvas }
+function people(n) {
+  for (let i = 0; i < n; i++) { const p = document.createElement('div'), a = i / n * 6.283; p.className = 'who' + (i % 4 ? '' : ' talks'); p.style.left = W / 2 + Math.cos(a) * 440 + 'px'; p.style.top = 440 + Math.sin(a) * 190 + 'px'; p.innerHTML = `<b>Friend ${i + 1}</b>`; stage.append(p) }
+}
+const sum = (list) => { const s = [...list].sort((a, b) => a - b); return { mid: s[s.length >> 1], p95: s[Math.floor(s.length * .95)], max: s.at(-1) } }
+
+async function measure(step) {
+  for (let i = 0; i < 12; i++) { step(await frame()) }
+  await get('/counted')
+  const gaps = [], work = []; let last = await frame(); const start = last
+  while (last - start < LONG) { const t = await frame(); const a = performance.now(); step(t); await drawn(); work.push(performance.now() - a); gaps.push(t - last); last = t }
+  const g = sum(gaps)
+  return { fps: gaps.length / (last - start) * 1000, longest: g.max, late: gaps.filter((x) => x > 25).length / gaps.length * 100, work: sum(work).p95, video: JSON.parse(await get('/counted')) }
+}
+const video = (on) => { const k = devicePixelRatio; return get(on ? '/video?' + [601, 144, 560, 315].map((n) => Math.round(n * k)) : '/video?off') }
+
+async function all() {
+  await wait(700)
+  await say({ start: navigator.userAgent, ratio: devicePixelRatio, size: [innerWidth, innerHeight], cores: navigator.hardwareConcurrency, seen: document.visibilityState })
+  if (await get('/mode') === 'few') {
+    // Few things moving, against many and none, with a shared screen on top.
+    await video(true); await wait(1500)
+    const cases = [['empty', 0, false, 0], ['only people', 0, false, 20], ['svg', 400, false, 20], ['svg', 400, true, 20], ['svg', 1000, false, 20], ['canvas', 400, false, 20]]
+    for (let round = 0; round < 4; round++) for (const [way, count, every, who] of cases.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1])) {
+      stage.replaceChildren(); const s = WAYS[way]?.(scene(count), stage) ?? { move() {} }; people(who)
+      await say({ what: 'few', way, count, every, on: true, ...await measure((t) => s.move(t, every)) })
+    }
+    await say({ end: true, seen: document.visibilityState }); return get('/quit')
+  }
+  for (const on of [false, true]) {
+    await video(on); await wait(on ? 1500 : 200)
+    stage.replaceChildren()
+    // In a new order every time, so that a slow moment can't stick to one scene.
+    const turns = ['svg', 'canvas'].flatMap((way) => [[400, false], [400, true], [1000, false], [1000, true], [2500, true]].map((x) => [way, ...x]))
+    turns.push(...Array(4).fill(['nothing', 0, false]))
+    for (const [way, count, every] of turns.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1])) {
+      note.textContent = `${way}\n${count} shapes`
+      stage.replaceChildren(); const s = WAYS[way]?.(scene(count), stage) ?? { move() {} }; if (count) people(20)
+      await say({ what: 'moving', way, count, every, on, ...await measure((t) => s.move(t, every)) })
+    }
+    // The app sends a completely new picture.
+    for (const way of ['svg', 'canvas']) for (const count of [400, 1000, 5000]) {
+      const took = []
+      for (let i = 0; i < 9; i++) { const text = JSON.stringify(scene(count, i + 2)); await frame(); const a = performance.now(); const shapes = JSON.parse(text); stage.replaceChildren(); WAYS[way](shapes, stage); await drawn(); took.push(performance.now() - a); await wait(40) }
+      await say({ what: 'new', way, count, on, took: sum(took.slice(1)) })
+    }
+  }
+  await video(false); stage.replaceChildren(); stage.hidden = true
+  for (const way of ['svg', 'canvas']) for (const count of [400, 1000]) {
+    note.textContent = `${way}\n12 cards\n${count} shapes`
+    const chat = document.createElement('div'); chat.id = 'chat'; document.body.append(chat)
+    const a = performance.now()
+    for (let i = 0; i < 12; i++) { const card = document.createElement('div'); chat.append(card); WAYS[way](scene(count, i + 1), card) }
+    await drawn(); const ready = performance.now() - a; const from = performance.now()
+    await say({ what: 'cards', way, count, ready, ...await measure((t) => { chat.scrollTop = (1 - Math.cos((t - from) / 700)) / 2 * (chat.scrollHeight - 800) }) })
+    chat.remove(); await wait(200)
+  }
+  await say({ end: true, seen: document.visibilityState }); await get('/quit')
+}
+all().catch(async (e) => { await say({ failed: String(e.stack || e) }); await get('/quit') })
+</script>

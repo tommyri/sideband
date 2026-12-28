@@ -5,12 +5,14 @@ import { sendMessage } from '../../lib/api'
 import { invokeBridge } from '../../lib/tauri'
 import { Composer } from './Composer'
 import { RichMessage } from './RichMessage'
+import { fit, plate } from './artwork'
 import { LinkCards } from './LinkCards'
 import {
   messageCards,
   previewLinks,
   provider,
   suppressLinks,
+  thumbnailSize,
   timeLabel,
   youtube,
 } from './link-model'
@@ -147,6 +149,33 @@ it('renders native notes with the original destination and keeps opt-outs clicka
   expect(invokeBridge).toHaveBeenCalledWith('open_chat_link', { url: ref })
 })
 
+it('asks for a picture as wide as its place on the screen', () => {
+  const size = (compact: boolean, beside: boolean, slot: number) =>
+    [false, true].map((dense) => thumbnailSize({ compact, beside, slot, dense }))
+  expect(size(true, false, 0)).toEqual(['small', 'small'])
+  expect(size(false, false, 0)).toEqual(['medium', 'large'])
+  expect(size(false, true, 0)).toEqual(['medium', 'medium'])
+  expect(size(false, true, 2)).toEqual(['small', 'medium'])
+})
+
+it('puts a logo on the plate that makes it readable', () => {
+  const picture = (clear: number, colour: number[]) =>
+    Array.from({ length: 100 }, (_, i) => (i < clear ? [0, 0, 0, 0] : [...colour, 255])).flat()
+  expect(plate(picture(60, [20, 24, 30]))).toBe('light')
+  expect(plate(picture(60, [250, 250, 250]))).toBe('dark')
+  // Rounded corners and an empty picture are left as they are.
+  expect(plate(picture(1, [20, 24, 30]))).toBeUndefined()
+  expect(plate(picture(100, []))).toBeUndefined()
+})
+
+it('never stretches a picture to more than twice its size', () => {
+  const shown = (naturalWidth: number) =>
+    fit({ naturalWidth, clientWidth: 490 } as HTMLImageElement, false)
+  expect(shown(120)).toBe('small')
+  expect(shown(245)).toBeUndefined()
+  expect(shown(1040)).toBeUndefined()
+})
+
 it('lets another photo stand in only when the card shows one picture', async () => {
   const photo = 'https://cdn.example.org/one.jpg'
   const details = {
@@ -178,14 +207,16 @@ it('lets another photo stand in only when the card shows one picture', async () 
       .mock.calls.filter(([command]) => command === 'attachment_transfer')
       .map(([, args]) => (args as { request: { preview: unknown } }).request.preview)
   show(example)
-  await waitFor(() => expect(requests()).toEqual([{ message: 'm', url: example, alone: true }]))
+  await waitFor(() =>
+    expect(requests()).toEqual([{ message: 'm', url: example, alone: true, size: 'medium' }]),
+  )
   cleanup()
   vi.mocked(invokeBridge).mockClear()
   show(post)
   await waitFor(() =>
     expect(requests()).toEqual([
-      { message: 'm', url: post },
-      { message: 'm', url: post, slot: 1 },
+      { message: 'm', url: post, size: 'medium' },
+      { message: 'm', url: post, slot: 1, size: 'small' },
     ]),
   )
 })

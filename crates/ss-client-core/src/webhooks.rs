@@ -1,6 +1,7 @@
 //! Webhook metadata and one-time creation URLs over the approved server identity.
 use crate::{
     Client, Error,
+    attachments::Still,
     http::{HttpSession, read_body, read_bounded},
     v1,
 };
@@ -219,7 +220,7 @@ impl HttpSession {
         webhook: Id,
         post: String,
         index: u32,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Still, Error> {
         let action = format!("preview/pictures/{index}");
         Self::still(self.webhook_post(webhook, &action, post).await?).await
     }

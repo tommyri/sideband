@@ -6,9 +6,11 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const DownloadScope = createContext('')
 export const previewLimits = { image: 5, video: 10 } as const
 export type AutoPreview = keyof typeof previewLimits
+// The width of a thumbnail in the pixels of the screen: up to 320, 640 or 1040.
+export type ThumbnailSize = 'small' | 'medium' | 'large'
 // Chosen among the pictures the server knows the message has.
 export type PreviewImage =
-  | { message: string; url: string; slot?: number; alone?: boolean }
+  | { message: string; url: string; slot?: number; alone?: boolean; size: ThumbnailSize }
   | { message: string; picture: number }
   // A post its author is still writing, which has no message yet.
   | { webhook: string; post: string; picture: number }

@@ -8,9 +8,13 @@ use std::{
 };
 
 use bytes::Bytes;
-use image::{DynamicImage, ImageDecoder, ImageFormat, codecs::jpeg::JpegEncoder};
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, Rgba,
+    codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
+};
 use parking_lot::Mutex;
 use reqwest::Url;
+use serde::Deserialize;
 use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore};
 
 use super::{Fetcher, load_config};
@@ -24,13 +28,49 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most addresses tried for one picture.
 const MAX_ATTEMPTS: usize = 4;
 const MAX_ENTRIES: usize = 96;
-const MAX_JPEG: usize = 256 * 1024;
+/// The most bytes in a thumbnail. The app refuses more.
+const MAX_BYTES: usize = 512 * 1024;
+/// How often a thumbnail over [`MAX_BYTES`] is made smaller before giving up.
+const MAX_ENCODES: usize = 6;
+
+/// How much room the app has for a thumbnail, in the pixels of its screen.
+/// Fixed steps keep a picture from being fetched for every window width.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Size {
+    /// A portrait or the small picture beside a compact card's text.
+    Small,
+    /// The width of a card on an ordinary screen.
+    #[default]
+    Medium,
+    /// The width of a card on a high-density screen.
+    Large,
+}
+
+impl Size {
+    /// The widest card is 520 points. The height leaves room for a 2:3 photo,
+    /// which a card fills by width.
+    const fn bounds(self) -> (u32, u32) {
+        match self {
+            Self::Small => (320, 480),
+            Self::Medium => (640, 960),
+            Self::Large => (1040, 1560),
+        }
+    }
+}
+
+/// A normalized picture that is safe to pass on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Still {
+    pub(crate) mime: &'static str,
+    pub(crate) bytes: Bytes,
+}
 
 #[derive(Default)]
 struct Entry {
     // A single download for concurrent readers. Cancellation leaves the cell
     // uninitialized, so a subsequent reader can take over.
-    value: OnceCell<(Instant, Option<Bytes>)>,
+    value: OnceCell<(Instant, Option<Still>)>,
 }
 
 impl Entry {
@@ -47,7 +87,7 @@ impl Entry {
 }
 
 pub(crate) struct Thumbnails {
-    entries: Mutex<HashMap<String, Arc<Entry>>>,
+    entries: Mutex<HashMap<(Size, String), Arc<Entry>>>,
     slots: Arc<Semaphore>,
     timeout: Duration,
     client: OnceCell<Option<Fetcher>>,
@@ -74,7 +114,8 @@ impl Thumbnails {
         pool: &db::Pool,
         page: &str,
         images: &[String],
-    ) -> Option<Bytes> {
+        size: Size,
+    ) -> Option<Still> {
         let client = self
             .client
             .get_or_init(|| async {
@@ -96,18 +137,18 @@ impl Thumbnails {
             .filter(valid_url)
             .take(MAX_ATTEMPTS)
             .collect();
-        self.fetch(client, &urls).await
+        self.fetch(client, &urls, size).await
     }
 
     /// The first of `urls` that gives a picture. The result is kept for the
     /// whole list, so a broken first address isn't asked again for each reader.
-    pub(super) async fn fetch(&self, client: &Fetcher, urls: &[Url]) -> Option<Bytes> {
+    pub(super) async fn fetch(&self, client: &Fetcher, urls: &[Url], size: Size) -> Option<Still> {
         if urls.is_empty() {
             return None;
         }
         // An address never contains a space.
         let key = urls.iter().map(Url::as_str).collect::<Vec<_>>().join(" ");
-        let entry = self.entry(&key)?;
+        let entry = self.entry((size, key))?;
         entry
             .value
             .get_or_init(|| async {
@@ -127,7 +168,7 @@ impl Thumbnails {
                     let left = deadline.saturating_duration_since(Instant::now());
                     let last = index + 1 == urls.len();
                     let until = Instant::now() + if last { left } else { left / 2 };
-                    let attempt = attempt(client, url, until, permit);
+                    let attempt = attempt(client, url, size, until, permit);
                     result = tokio::time::timeout_at(until.into(), attempt)
                         .await
                         .ok()
@@ -143,12 +184,12 @@ impl Thumbnails {
             .clone()
     }
 
-    fn entry(&self, key: &str) -> Option<Arc<Entry>> {
+    fn entry(&self, key: (Size, String)) -> Option<Arc<Entry>> {
         let mut entries = self.entries.lock();
         // Cancelled initializers leave an empty cell. Reclaim these once
         // there are no other readers, even when the cache is full.
         entries.retain(|_, entry| Arc::strong_count(entry) > 1 || entry.fresh());
-        if let Some(entry) = entries.get(key) {
+        if let Some(entry) = entries.get(&key) {
             return Some(entry.clone());
         }
         if entries.len() >= MAX_ENTRIES {
@@ -161,7 +202,7 @@ impl Thumbnails {
             entries.remove(&oldest);
         }
         let entry = Arc::new(Entry::default());
-        entries.insert(key.to_owned(), entry.clone());
+        entries.insert(key, entry.clone());
         Some(entry)
     }
 }
@@ -169,14 +210,15 @@ impl Thumbnails {
 async fn attempt(
     client: &Fetcher,
     url: &Url,
+    size: Size,
     deadline: Instant,
     permit: OwnedSemaphorePermit,
-) -> Option<Bytes> {
+) -> Option<Still> {
     let (format, bytes) = client.image(url, deadline).await.ok()?;
     // Keep the permit through blocking decode even if a client disconnects.
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        thumbnail(&bytes, format)
+        thumbnail(&bytes, format, size)
     })
     .await
     .ok()?
@@ -192,12 +234,9 @@ pub(super) fn valid_url(url: &Url) -> bool {
 
 // Rendering only one frame strips active content, metadata, appended payloads
 // and animations. Bound pixel count separately from downloaded bytes.
-fn thumbnail(bytes: &[u8], format: ImageFormat) -> Option<Bytes> {
-    let ImageHeader {
-        width: w,
-        height: h,
-        ..
-    } = ImageHeader::read_as(Cursor::new(bytes), format)?;
+fn thumbnail(bytes: &[u8], format: ImageFormat, size: Size) -> Option<Still> {
+    let header = ImageHeader::read_as(Cursor::new(bytes), format)?;
+    let (w, h) = (header.width, header.height);
     if w.checked_mul(h)? > 12_000_000 {
         return None;
     }
@@ -209,16 +248,85 @@ fn thumbnail(bytes: &[u8], format: ImageFormat) -> Option<Bytes> {
     limits.reserve(decoder.total_bytes()).ok()?;
     decoder.set_limits(limits).ok()?;
     let image = DynamicImage::from_decoder(decoder).ok()?;
-    let rgb = if w > 640 || h > 480 {
-        image.thumbnail(640, 480).into_rgb8()
+
+    let (mut width, mut height) = size.bounds();
+    if header.displayed() != (w, h) {
+        (width, height) = (height, width);
+    }
+    let mut image = shrink(image, width, height);
+    // The rotation is metadata, which the result doesn't carry.
+    image.apply_orientation(header.orientation);
+    shrink_to_limit(image)
+}
+
+fn shrink_to_limit(mut image: DynamicImage) -> Option<Still> {
+    for _ in 0..MAX_ENCODES {
+        let still = encode(&image)?;
+        if still.bytes.len() <= MAX_BYTES {
+            return Some(still);
+        }
+        let (width, height) = (image.width() * 3 / 4, image.height() * 3 / 4);
+        image = shrink(image, width.max(1), height.max(1));
+    }
+    None
+}
+
+/// Fits `image` within `width` × `height`. A smaller image stays as it is.
+fn shrink(image: DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if image.width() <= width && image.height() <= height {
+        return image;
+    }
+    if !image.color().has_alpha() {
+        return image.thumbnail(width, height);
+    }
+    // Weigh each colour by its opacity. A transparent pixel still has a colour,
+    // often black or white, which would otherwise show as a halo.
+    let mut image = image.into_rgba8();
+    for Rgba([r, g, b, a]) in image.pixels_mut() {
+        for c in [r, g, b] {
+            *c = scale(*c, *a, 255);
+        }
+    }
+    let mut image = DynamicImage::from(image)
+        .thumbnail(width, height)
+        .into_rgba8();
+    for Rgba([r, g, b, a]) in image.pixels_mut() {
+        for c in [r, g, b] {
+            *c = scale(*c, 255, (*a).max(1));
+        }
+    }
+    image.into()
+}
+
+/// `value * by / of`, rounded.
+fn scale(value: u8, by: u8, of: u8) -> u8 {
+    let (value, by, of) = (u32::from(value), u32::from(by), u32::from(of));
+    u8::try_from((value * by + of / 2) / of).unwrap_or(u8::MAX)
+}
+
+/// A JPEG, or a lossless WebP when some of the image is see-through.
+fn encode(image: &DynamicImage) -> Option<Still> {
+    let mut out = Vec::new();
+    let clear = image
+        .color()
+        .has_alpha()
+        .then(|| image.to_rgba8())
+        .filter(|image| image.pixels().any(|pixel| pixel.0[3] < 255));
+    let mime = if let Some(image) = clear {
+        image
+            .write_with_encoder(WebPEncoder::new_lossless(&mut out))
+            .ok()?;
+        "image/webp"
     } else {
-        image.into_rgb8()
+        JpegEncoder::new_with_quality(&mut out, 82)
+            .encode_image(&image.to_rgb8())
+            .ok()?;
+        "image/jpeg"
     };
-    let mut jpeg = Vec::new();
-    JpegEncoder::new_with_quality(&mut jpeg, 82)
-        .encode_image(&rgb)
-        .ok()?;
-    (jpeg.len() <= MAX_JPEG).then(|| Bytes::from(jpeg))
+    Some(Still {
+        mime,
+        bytes: out.into(),
+    })
 }
 
 #[cfg(test)]
@@ -232,16 +340,124 @@ mod tests {
         let expanding = fixtures::png(1, 1, vec![0; 48 * MIB]);
         let mut result = None;
         let used = allocation_counter::measure(|| {
-            result = thumbnail(&expanding, ImageFormat::Png);
+            result = thumbnail(&expanding, ImageFormat::Png, Size::Large);
         });
         println!("thumbnail peak {}", used.bytes_max);
         assert!(used.bytes_max < 10 * MIB as u64, "peak {}", used.bytes_max);
         assert!(result.is_some(), "the image itself is fine");
 
         let photo = fixtures::png(800, 400, fixtures::display_p3());
-        let small = thumbnail(&photo, ImageFormat::Png).unwrap();
-        let small = image::load_from_memory_with_format(&small, ImageFormat::Jpeg).unwrap();
+        let small = thumbnail(&photo, ImageFormat::Png, Size::Medium).unwrap();
+        let small = image::load_from_memory_with_format(&small.bytes, ImageFormat::Jpeg).unwrap();
         assert_eq!((small.width(), small.height()), (640, 320));
+    }
+
+    fn png(image: impl Into<DynamicImage>) -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        image.into().write_to(&mut out, ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn decoded(still: &Still) -> DynamicImage {
+        let format = ImageFormat::from_mime_type(still.mime).unwrap();
+        image::load_from_memory_with_format(&still.bytes, format).unwrap()
+    }
+
+    #[test]
+    fn a_thumbnail_fits_its_size_and_is_never_enlarged() {
+        use Size::{Large, Medium, Small};
+        for (w, h, size, shown) in [
+            // A video still, a portrait photo, an album cover and a small logo.
+            (1920, 1080, Small, (320, 180)),
+            (1920, 1080, Medium, (640, 360)),
+            (1920, 1080, Large, (1040, 585)),
+            (1200, 1800, Small, (320, 480)),
+            (1200, 1800, Medium, (640, 960)),
+            (1200, 1800, Large, (1040, 1560)),
+            (1500, 1500, Small, (320, 320)),
+            (1500, 1500, Large, (1040, 1040)),
+            (200, 80, Small, (200, 80)),
+            (200, 80, Large, (200, 80)),
+            (4000, 1, Small, (320, 1)),
+        ] {
+            let image = png(image::RgbImage::from_pixel(w, h, image::Rgb([90; 3])));
+            let still = thumbnail(&image, ImageFormat::Png, size).unwrap();
+            assert_eq!(still.mime, "image/jpeg");
+            let image = decoded(&still);
+            assert_eq!((image.width(), image.height()), shown, "{w} x {h} {size:?}");
+        }
+    }
+
+    #[test]
+    fn transparent_artwork_keeps_its_edges() {
+        // A red disc. Everything around it is transparent green, which must
+        // not show, not even where the edge is half see-through.
+        let disc = image::RgbaImage::from_fn(900, 900, |x, y| {
+            let far = (x.abs_diff(450)).pow(2) + (y.abs_diff(450)).pow(2) > 400 * 400;
+            Rgba(if far {
+                [0, 255, 0, 0]
+            } else {
+                [255, 0, 0, 255]
+            })
+        });
+        for size in [Size::Small, Size::Medium, Size::Large] {
+            let still = thumbnail(&png(disc.clone()), ImageFormat::Png, size).unwrap();
+            assert_eq!(still.mime, "image/webp");
+            let image = decoded(&still).into_rgba8();
+            assert_eq!(image.width(), size.bounds().0.min(900));
+            assert_eq!(image.get_pixel(0, 0).0[3], 0);
+            assert_eq!(
+                *image.get_pixel(image.width() / 2, image.height() / 2),
+                Rgba([255, 0, 0, 255])
+            );
+            for Rgba([r, g, _, a]) in image.pixels() {
+                assert!(*a < 8 || (*r > 250 && *g < 5), "halo");
+            }
+        }
+    }
+
+    #[test]
+    fn an_opaque_image_with_an_alpha_channel_is_a_jpeg() {
+        let image = png(image::RgbaImage::from_pixel(900, 600, Rgba([9, 9, 9, 255])));
+        let still = thumbnail(&image, ImageFormat::Png, Size::Medium).unwrap();
+        assert_eq!(still.mime, "image/jpeg");
+    }
+
+    #[test]
+    fn a_photo_is_turned_the_way_its_camera_was_held() {
+        // Left half white, right half black, to be shown turned clockwise.
+        let photo = image::RgbImage::from_fn(1200, 800, |x, _| {
+            image::Rgb([if x < 600 { 255 } else { 0 }; 3])
+        });
+        let mut jpeg = Vec::new();
+        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg, 90);
+        // One big-endian entry: orientation (0x0112), a short, 6.
+        let exif = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        image::ImageEncoder::set_exif_metadata(&mut encoder, exif.to_vec()).unwrap();
+        encoder.encode_image(&photo).unwrap();
+        let still = thumbnail(&jpeg, ImageFormat::Jpeg, Size::Medium).unwrap();
+        let shown = decoded(&still).into_luma8();
+        assert_eq!((shown.width(), shown.height()), (640, 960));
+        assert!(shown.get_pixel(320, 100).0[0] > 240, "white on top");
+        assert!(shown.get_pixel(320, 860).0[0] < 15, "black below");
+    }
+
+    #[test]
+    fn a_thumbnail_over_the_byte_limit_is_made_smaller() {
+        // Noise is the worst case for both encoders.
+        let mut state = 1_u32;
+        let mut noise = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            state.to_be_bytes()[0]
+        };
+        let clear = image::RgbaImage::from_fn(1040, 1040, |_, _| {
+            Rgba([noise(), noise(), noise(), noise()])
+        });
+        let still = encode(&clear.clone().into()).unwrap();
+        assert!(still.bytes.len() > MAX_BYTES);
+        let still = shrink_to_limit(clear.into()).unwrap();
+        assert!(still.bytes.len() <= MAX_BYTES);
+        assert!(decoded(&still).width() >= 300);
     }
 
     #[test]
@@ -281,24 +497,22 @@ mod tests {
         let client = Fetcher::new(lookup, true, vec![], vec![]);
         let urls = ["silent", "picture"]
             .map(|path| Url::parse(&format!("http://127.0.0.1:{port}/{path}")).unwrap());
-        assert!(cache.fetch(&client, &urls).await.is_some());
+        assert!(cache.fetch(&client, &urls, Size::Medium).await.is_some());
     }
 
     #[test]
     fn memory_bound_holds_even_when_every_slot_is_in_flight() {
+        let key = |name: &str| (Size::Medium, name.to_owned());
         let cache = Thumbnails::default();
         let held: Vec<_> = (0..MAX_ENTRIES)
-            .map(|i| cache.entry(&i.to_string()).unwrap())
+            .map(|i| cache.entry(key(&i.to_string())).unwrap())
             .collect();
-        assert!(cache.entry("next").is_none());
-        held[0]
-            .value
-            .set((Instant::now(), Some(Bytes::new())))
-            .unwrap();
-        assert!(cache.entry("next").is_some());
+        assert!(cache.entry(key("next")).is_none());
+        held[0].value.set((Instant::now(), None)).unwrap();
+        assert!(cache.entry(key("next")).is_some());
         assert_eq!(cache.entries.lock().len(), MAX_ENTRIES);
         drop(held);
-        assert!(cache.entry("retry").is_some());
+        assert!(cache.entry(key("retry")).is_some());
         assert_eq!(cache.entries.lock().len(), 1);
     }
 }

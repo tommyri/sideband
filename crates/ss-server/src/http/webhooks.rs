@@ -29,14 +29,14 @@ use super::{
     audit::AuditState,
     hardening::{MAX_BODY, has_content_type},
     member::{HttpError, caller},
-    messages::jpeg_response,
+    messages::still_response,
 };
 use crate::{
     auth::Auth,
     cards::Problem,
     handlers::{Accepted, Error, PostError, Webhooks},
     perms::PermissionService,
-    previews::Thumbnails,
+    previews::{Size, Thumbnails},
 };
 
 /// Webhook routes. Mount them on the public HTTPS listener.
@@ -112,16 +112,17 @@ async fn preview_picture(
         .webhooks
         .preview_picture(user, id, &body, index)
         .await?;
-    let jpeg = state
+    let still = state
         .thumbnails
         .get(
             state.callers.perms.pool(),
             &picture,
             std::slice::from_ref(&picture),
+            Size::default(),
         )
         .await
         .ok_or(HttpError::NotFound)?;
-    Ok(jpeg_response(jpeg))
+    Ok(still_response(still))
 }
 
 async fn test(

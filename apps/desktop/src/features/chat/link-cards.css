@@ -170,6 +170,21 @@
   min-height: 0;
   object-fit: cover;
 }
+/* A logo is shown whole, on whichever plate makes it readable. The plates are
+   the chat background of each theme, used in both. */
+.link-thumbnail[data-fit] img {
+  object-fit: scale-down;
+}
+.link-thumbnail:is([data-fit='light'], [data-fit='dark']) img {
+  box-sizing: border-box;
+  padding: 16px;
+}
+.link-thumbnail[data-fit='light'] {
+  background: #f7f7f5;
+}
+.link-thumbnail[data-fit='dark'] {
+  background: #11161c;
+}
 .link-thumbnail .button {
   position: relative;
   z-index: 2;
@@ -257,13 +272,11 @@
   height: auto;
   aspect-ratio: 16/9;
 }
+/* The size is fixed, so the messages around it stay put when the picture loads. */
 .chat-link-card[data-layout='direct'] .link-art {
-  height: auto;
-  min-height: 112px;
+  height: 242px;
 }
-.chat-link-card[data-layout='direct'] img {
-  height: auto;
-  max-height: 360px;
+.chat-link-card[data-layout='direct'] .link-thumbnail:not([data-fit]) img {
   object-fit: contain;
 }
 .chat-link-card[data-layout='map'] .link-art {
@@ -367,6 +380,9 @@
   padding: 0;
   justify-content: center;
 }
+.chat-link-card[data-layout='compact'] .link-thumbnail[data-fit] img {
+  padding: 6px;
+}
 .chat-link-card[data-layout='compact'] .link-thumbnail :is([role='status'], span),
 .link-art:not([data-count='1']) .link-thumbnail [role='status'] {
   display: none;
@@ -445,6 +461,9 @@
   }
   .chat-link-card[data-layout='post'] .link-art {
     height: 104px;
+  }
+  .chat-link-card[data-layout='direct'] .link-art {
+    height: 180px;
   }
   .chat-link-card[data-layout='article'] .link-art {
     height: 114px;

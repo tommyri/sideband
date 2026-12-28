@@ -403,7 +403,7 @@ it('loads visible link images via the server independently of attachment prefere
   await screen.findByAltText('Post')
   expect(invokeBridge).toHaveBeenCalledWith('attachment_transfer', {
     request: expect.objectContaining({
-      preview: { message: 'manual', url: link.url, alone: true },
+      preview: { message: 'manual', url: link.url, alone: true, size: 'medium' },
       server: 's',
     }),
   })
