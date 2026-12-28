@@ -397,7 +397,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connections | address | 64 open | closed on accept |
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
 | Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
-| Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 256 KiB output | image unavailable, link remains usable |
+| Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 512 KiB output | image unavailable, link remains usable |
 | Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
@@ -811,10 +811,14 @@ Images require public HTTPS on port 443. Each address may redirect up to
 three times, and every hop passes the same HTTPS, port, credential, host rule
 and DNS checks as the first. The server
 accepts PNG, JPEG, GIF and WebP images of at most 12 million pixels and
-8,192 pixels on each axis. It re-encodes a single frame as a JPEG up to
-640 × 480, discarding metadata and trailing data. Readers share a bounded
-in-memory cache of 96 entries. An entry holds the result for a picture and its
-alternatives, so a broken main image isn't requested again for each reader.
+8,192 pixels on each axis. It re-encodes a single frame, discarding metadata
+and trailing data. The app asks for one of three fixed sizes, at most
+320 × 480, 640 × 960 or 1040 × 1560 pixels, and can't ask for any other. The
+result is a JPEG, or a lossless WebP when the image is transparent in places.
+One over 512 KiB is made smaller until it fits. Readers share a bounded
+in-memory cache of 96 entries, so at most 48 MiB. An entry holds the result
+for one size of a picture and its alternatives, so a broken main image isn't
+requested again for each reader. Another size is downloaded separately.
 Successful images expire after 24 hours,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.

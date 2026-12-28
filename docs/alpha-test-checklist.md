@@ -463,6 +463,7 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP3 · Changes | Repeat the same URL twice. Edit it into angle brackets or delete the message while a card loads. Reload history. | A repeated URL has one card. Suppressed or deleted links never regain a card from a delayed response. |
 | LP4 · Server policy | On an isolated test server, disable previews and restart. Send a new public link with both devices set to display previews. | Both keep the plain link. No metadata or image fetch reaches the site. |
 | LP5 · Redirected picture | Share `https://www.bbcgoodfood.com/recipes/easy-pancakes` in a new message. Reload history. | The card shows the pancakes without choosing **Try again**, live and after reloading. |
+| LP6 · Sharp thumbnails | On a high-density screen, share an article with a large photo and a link whose picture is a transparent logo. Move the window to an ordinary screen and back. | The photo is as sharp as the text around it on both screens. The logo has no black or white box and no fringe around its edges. |
 
 For a wider check of what public sites return, run the opt-in report on the
 40 links in `crates/ss-server/src/previews/public-links.txt`. It contacts

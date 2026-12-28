@@ -32,6 +32,7 @@ use crate::{
     auth::Auth,
     db::{self, messages},
     perms::{AccessError, PermissionService},
+    previews::{Size, Still},
 };
 
 /// The most bytes of JSON one history page carries: the 1 MiB of a control
@@ -97,6 +98,8 @@ struct ThumbnailQuery {
     /// The card shows only its main image, so its other photos can stand in.
     #[serde(default)]
     alone: bool,
+    #[serde(default)]
+    size: Size,
 }
 
 async fn thumbnail(
@@ -109,9 +112,9 @@ async fn thumbnail(
     let user = caller(&state.auth, &headers).await?.user.id;
     let message = parse_id(&message_id)?;
     let images = authorized_images(&state, user, message, &page, &query).await?;
-    let jpeg = state
+    let still = state
         .thumbnails
-        .get(state.perms.pool(), &page, &images)
+        .get(state.perms.pool(), &page, &images, query.size)
         .await
         .ok_or(HttpError::NotFound)?;
     // A fetch can outlive an edit, deletion, sign-out or visibility grant.
@@ -120,7 +123,7 @@ async fn thumbnail(
     {
         return Err(HttpError::NotFound);
     }
-    Ok(jpeg_response(jpeg))
+    Ok(still_response(still))
 }
 
 /// A picture in a message's card, by its place: the caller never names an
@@ -136,9 +139,14 @@ async fn card_picture(
         .parse()
         .map_err(|_| HttpError::BadRequest("picture must be a number"))?;
     let image = authorized_picture(&state, user, message, index).await?;
-    let jpeg = state
+    let still = state
         .thumbnails
-        .get(state.perms.pool(), &image, std::slice::from_ref(&image))
+        .get(
+            state.perms.pool(),
+            &image,
+            std::slice::from_ref(&image),
+            Size::default(),
+        )
         .await
         .ok_or(HttpError::NotFound)?;
     // As for a thumbnail: the fetch can outlive what allowed it.
@@ -147,16 +155,16 @@ async fn card_picture(
     {
         return Err(HttpError::NotFound);
     }
-    Ok(jpeg_response(jpeg))
+    Ok(still_response(still))
 }
 
-pub(super) fn jpeg_response(jpeg: bytes::Bytes) -> Response {
+pub(super) fn still_response(still: Still) -> Response {
     (
         [
-            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CONTENT_TYPE, still.mime),
             (header::CACHE_CONTROL, "private, no-store"),
         ],
-        jpeg,
+        still.bytes,
     )
         .into_response()
 }
@@ -705,7 +713,11 @@ mod preview_tests {
             perms: Arc::new(PermissionService::open(pool.clone()).await.unwrap()),
             thumbnails: Arc::default(),
         };
-        let slot = |slot, alone| ThumbnailQuery { slot, alone };
+        let slot = |slot, alone| ThumbnailQuery {
+            slot,
+            alone,
+            size: Size::default(),
+        };
         let main = slot(0, false);
         let lookup = |selector| authorized_images(&state, user, id, selector, &main);
         let shown = || Some(vec![image.to_owned(), small.to_owned()]);
