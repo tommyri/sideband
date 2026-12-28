@@ -106,9 +106,9 @@ windows-version.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 x11rb.workspace = true
-gtk = "0.18.2"
-gdkx11-sys = "0.18.2"
-gdkwayland-sys = "0.18.2"
+gtk = "0.19"
+gdkx11-sys = "0.19"
+gdkwayland-sys = "0.19"
 secret-service = { version = "6", features = ["crypto-rust"] }
 ss-video = { workspace = true, features = ["pipewire"] }
 
