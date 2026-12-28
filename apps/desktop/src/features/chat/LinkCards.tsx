@@ -1,5 +1,15 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUpRight, Cloud, Gamepad2, Globe, MapPin, Music, Play, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  ArrowUpRight,
+  Cloud,
+  Gamepad2,
+  Globe,
+  MapPin,
+  Maximize,
+  Music,
+  Play,
+  X,
+} from 'lucide-react'
 import type { BridgePreview } from '../../lib/generated/BridgePreview'
 import { useDisplay } from '../display/preferences'
 import { useTime } from '../display/time'
@@ -8,29 +18,18 @@ import { useVisibleBlob } from './useMedia'
 import { fit, type Fit } from './artwork'
 import { previewImage, type ThumbnailSize } from './attachments'
 import { errorText, openChatLink } from './api'
-import { safeLink } from './rich-model'
+import { focusComposer } from './navigation'
+import { LinkViewer, type Copy, type LinkImage } from './LinkViewer'
 import {
+  cardFace,
+  isMusic,
   messageCards,
   previewLinks,
-  provider,
   thumbnailSize,
   timeLabel,
   youtube,
 } from './link-model'
 import './link-cards.css'
-
-const music = new Set(['Spotify', 'SoundCloud', 'Apple Music'])
-const social = new Set(['X', 'Bluesky', 'Nostr', 'Mastodon'])
-const compact = new Set([
-  ...music,
-  'Twitch',
-  'Steam',
-  'IMDb',
-  'GitHub',
-  'Wikipedia',
-  'Reddit',
-  'Vimeo',
-])
 
 function Mark({ site }: { site: string }) {
   if (site === 'Google Maps') return <MapPin size={18} color="var(--coral)" aria-hidden />
@@ -64,7 +63,7 @@ function Mark({ site }: { site: string }) {
   if (site === 'Sideband')
     return <img src="/brand/sideband-mark.svg" width="24" height="24" alt="" />
   const Icon =
-    site === 'SoundCloud' ? Cloud : music.has(site) ? Music : site === 'Steam' ? Gamepad2 : Globe
+    site === 'SoundCloud' ? Cloud : isMusic(site) ? Music : site === 'Steam' ? Gamepad2 : Globe
   return <Icon size={16} aria-hidden />
 }
 
@@ -119,6 +118,16 @@ export function DraftLinks({
 
 type CardSource = { server: string; message: string; preview: BridgePreview }
 
+/** How the cards of a message share one image viewer. */
+type Desk = {
+  open: (key: string) => void
+  /** The button that opens an image, to return to. */
+  button: (key: string, node: HTMLButtonElement | null) => void
+  /** What a card shows, until the viewer has something larger. */
+  copy: (key: string, copy?: Copy) => void
+}
+type Enlarge = { key: string; label: string; desk: Desk }
+
 // `alone` when the card shows one picture. The server can then use another of
 // the page's photos in its place without repeating one already on the card.
 function Thumbnail({
@@ -128,7 +137,13 @@ function Thumbnail({
   slot = 0,
   alone = false,
   size = 'small',
-}: CardSource & { slot?: number; alone?: boolean; size?: ThumbnailSize }) {
+  enlarge,
+}: CardSource & {
+  slot?: number
+  alone?: boolean
+  size?: ThumbnailSize
+  enlarge?: Enlarge
+}) {
   const { url, title } = preview
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -143,6 +158,11 @@ function Thumbnail({
   )
   const { container, media, fail, retry } = useVisibleBlob(load)
   const [shown, setShown] = useState<Fit>()
+  const { key, desk, label } = enlarge ?? {}
+  const picture = media?.url
+  useEffect(() => {
+    if (key && desk && picture) return () => desk.copy(key)
+  }, [key, desk, picture])
   if (slot === 3)
     return (
       <span className="link-avatar" ref={container}>
@@ -153,15 +173,44 @@ function Thumbnail({
         )}
       </span>
     )
+  const image = picture && (
+    <img
+      src={picture}
+      alt={slot ? '' : title || 'Preview image'}
+      onLoad={({ currentTarget: node }) => {
+        const found = fit(node, media.mime === 'image/webp')
+        setShown(found)
+        if (key)
+          desk?.copy(key, {
+            url: picture,
+            width: node.naturalWidth,
+            height: node.naturalHeight,
+            fit: found,
+          })
+      }}
+      onError={fail}
+    />
+  )
   return (
-    <div className="link-thumbnail" data-fit={media?.url && shown} ref={container}>
-      {media?.url ? (
-        <img
-          src={media.url}
-          alt={slot ? '' : title || 'Preview image'}
-          onLoad={(event) => setShown(fit(event.currentTarget, media.mime === 'image/webp'))}
-          onError={fail}
-        />
+    <div className="link-thumbnail" data-fit={picture && shown} ref={container}>
+      {image ? (
+        key && desk ? (
+          <button
+            type="button"
+            className="link-enlarge"
+            aria-label={label}
+            aria-haspopup="dialog"
+            ref={(node) => desk.button(key, node)}
+            onClick={() => desk.open(key)}
+          >
+            {image}
+            <span className="link-enlarge-mark">
+              <Maximize size={18} aria-hidden />
+            </span>
+          </button>
+        ) : (
+          image
+        )
       ) : media?.failed ? (
         <>
           <div role="status">
@@ -192,20 +241,21 @@ function Published({ value }: { value?: string | null }) {
 const hidden = new Set<string>()
 function Card({
   source,
-  identity,
-  href,
+  face,
   invite,
-  secondary,
   dense,
+  hide,
+  setHide,
+  enlarge,
 }: {
   source: CardSource
-  identity: string
-  href: string
+  face: NonNullable<ReturnType<typeof cardFace>>
   invite?: Invitation
-  secondary: boolean
   dense: boolean
+  hide: boolean
+  setHide: (hide: boolean) => void
+  enlarge: (slot: number) => Enlarge | undefined
 }) {
-  const [hide, setHide] = useState(() => hidden.has(identity))
   const [error, setError] = useState('')
   const [play, setPlay] = useState(false)
   const moveFocus = useRef(false)
@@ -215,15 +265,12 @@ function Card({
       node.focus({ preventScroll: true })
     }
   }, [])
-  const url = invite ? href : safeLink(href)
-  if (!url || (!invite && !/^(?:https?|nostr):/.test(url))) return null
   if (hide)
     return (
       <button
         className="chat-preview-show"
         ref={restoreFocus}
         onClick={() => {
-          hidden.delete(identity)
           moveFocus.current = true
           setHide(false)
         }}
@@ -233,38 +280,12 @@ function Card({
     )
 
   const { preview } = source
-  const { details: d, description, title, imageUrl } = preview
-  const parsed = new URL(url)
-  const site = invite ? 'Sideband' : provider(parsed)
+  const { details: d, description, imageUrl } = preview
+  const { url, parsed, site, post, map, album, short, layout, name, count } = face
   const video = youtube(parsed)
-  const post = social.has(site) || d?.kind === 'socialmediaposting'
   const profile =
     post &&
     (d?.kind === 'profile' || (site === 'Nostr' && /\/(npub1|nprofile1|p\/)/.test(parsed.pathname)))
-  const map = site === 'Google Maps'
-  const album = site === 'Google Photos'
-  const direct = d?.kind === 'direct-image' || d?.kind === 'direct-video'
-  const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')
-  const layout = invite
-    ? 'invite'
-    : secondary ||
-        compact.has(site) ||
-        short ||
-        ((map || album) && !imageUrl) ||
-        d?.kind === 'directions'
-      ? 'compact'
-      : site === 'YouTube'
-        ? 'video'
-        : map
-          ? 'map'
-          : album
-            ? 'album'
-            : post && !(site === 'Nostr' && d?.kind === 'article')
-              ? 'post'
-              : direct
-                ? 'direct'
-                : 'article'
-  const name = title || site
   const author = d?.author || name
   const extra = [
     short && 'Shorts',
@@ -286,13 +307,6 @@ function Card({
     if (invite) reviewInvitation(url, invite)
     else void openChatLink(url).catch((e) => setError(errorText(e)))
   }
-  const count = imageUrl
-    ? layout === 'album'
-      ? 1 + Math.min(2, d?.images ?? 0)
-      : layout === 'post'
-        ? 1 + Math.min(1, d?.images ?? 0)
-        : 1
-    : 0
   const size = (slot: number) =>
     thumbnailSize({ compact: layout === 'compact', beside: count > 1, slot, dense })
   const gallery = count > 0 && (
@@ -304,6 +318,7 @@ function Card({
           slot={slot}
           alone={count === 1}
           size={size(slot)}
+          enlarge={enlarge(slot)}
         />
       ))}
       {layout === 'album' && d?.count && d.count > count ? (
@@ -354,7 +369,7 @@ function Card({
     <aside
       className="chat-link-card"
       data-layout={layout}
-      data-art={music.has(site) ? 'square' : short || site === 'IMDb' ? 'portrait' : 'landscape'}
+      data-art={isMusic(site) ? 'square' : short || site === 'IMDb' ? 'portrait' : 'landscape'}
       aria-label="Link preview"
     >
       <button
@@ -457,7 +472,6 @@ function Card({
         className="link-hide"
         aria-label="Hide link preview"
         onClick={() => {
-          hidden.add(identity)
           moveFocus.current = true
           setPlay(false)
           setHide(true)
@@ -518,22 +532,99 @@ function CardList({
 }) {
   const small = useSyncExternalStore(compactWindow.observe, compactWindow.matches)
   const dense = useSyncExternalStore(denseScreen.observe, denseScreen.matches)
+  const [, refresh] = useState(0)
+  const list = useRef<HTMLDivElement>(null)
+  const [buttons] = useState(() => new Map<string, HTMLButtonElement>())
+  const [copies, setCopies] = useState<Record<string, Copy | undefined>>({})
+  // The image that is open, and the one on a card that opened the viewer.
+  const [viewed, view] = useState<{ key: string; from: string } | null>(null)
+  const desk = useMemo<Desk>(
+    () => ({
+      open: (key) => view({ key, from: key }),
+      button: (key, node) => {
+        if (node) buttons.set(key, node)
+        else buttons.delete(key)
+      },
+      copy: (key, copy) => setCopies((old) => ({ ...old, [key]: copy })),
+    }),
+    [buttons],
+  )
+
+  const rows = cards.flatMap(({ preview, href, invite }, i) => {
+    const identity = JSON.stringify([server, conversation, message, invite ? i : preview.url])
+    const face = cardFace(preview, href, !!invite, i > 0 || (small && cards.length === 3))
+    return face ? [{ preview, invite, identity, face, hide: hidden.has(identity) }] : []
+  })
+  // Every image the viewer can show, in the order of the cards.
+  const images = rows.flatMap(({ preview, identity, face, hide }) =>
+    face.enlarges && !hide
+      ? Array.from({ length: face.count }, (_, slot): LinkImage => {
+          const photos = face.layout === 'album' ? (preview.details?.count ?? 0) : 0
+          return {
+            key: `${slot} ${identity}`,
+            preview,
+            slot,
+            alone: face.count === 1,
+            title: face.name,
+            url: face.url,
+            ...(photos > face.count ? { photos } : {}),
+          }
+        })
+      : [],
+  )
+  const index = images.findIndex((image) => image.key === viewed?.key)
+  // Its link was edited out of the message.
+  if (viewed && index < 0) view(null)
+  const from = viewed?.from
+  useEffect(() => {
+    if (!from) return
+    const chat = list.current?.closest('.chat')
+    return () => {
+      // Back to the image that was opened. It is gone when the message, its
+      // link or the previews went away.
+      const button = buttons.get(from)
+      if (button) button.focus({ preventScroll: true })
+      else focusComposer(chat)
+    }
+  }, [from, buttons])
+
   return (
-    <div className="chat-links">
-      {cards.map(({ preview, href, invite }, i) => {
-        const identity = JSON.stringify([server, conversation, message, invite ? i : preview.url])
-        return (
+    <>
+      <div className="chat-links" ref={list}>
+        {rows.map(({ preview, invite, identity, face, hide }) => (
           <Card
             key={identity}
             source={{ server, message, preview }}
-            identity={identity}
-            href={href}
+            face={face}
             invite={invite}
-            secondary={i > 0 || (small && cards.length === 3)}
             dense={dense}
+            hide={hide}
+            setHide={(hide) => {
+              if (hide) hidden.add(identity)
+              else hidden.delete(identity)
+              refresh((n) => n + 1)
+            }}
+            enlarge={(slot) => {
+              const key = `${slot} ${identity}`
+              const at = images.findIndex((image) => image.key === key)
+              if (at < 0) return
+              const place = images.length > 1 ? ` ${at + 1} of ${images.length}` : ''
+              return { key, desk, label: `Enlarge image${place}, ${face.name}` }
+            }}
           />
-        )
-      })}
-    </div>
+        ))}
+      </div>
+      {viewed && index >= 0 && (
+        <LinkViewer
+          server={server}
+          message={message}
+          images={images}
+          index={index}
+          copy={copies[viewed.key]}
+          select={(next) => view({ ...viewed, key: images[next]!.key })}
+          close={() => view(null)}
+        />
+      )}
+    </>
   )
 }
