@@ -36,11 +36,11 @@ import {
   useRef,
   useState,
 } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { elementScroll, useVirtualizer } from '@tanstack/react-virtual'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
-import { afterTrim, atBottom, canEdit, day, dayLabel, grouped, iconTone } from './model'
+import { afterTrim, atBottom, canEdit, day, dayLabel, grouped, iconTone, scrolledUp } from './model'
 import { Composer } from './Composer'
 import { copyWithEmojiNames } from './copy'
 import { useEmojiSet } from '../emoji/useEmojiSet'
@@ -123,6 +123,20 @@ export function Chat({
     if (deleting) cancelDelete.current?.focus()
   }, [deleting])
   const [notice, setNotice] = useState('')
+  // Where the reader was, kept for the next change of the shown run. `end`
+  // means they follow the newest messages. A run that does not reach those
+  // (after a reconnect, until catch-up) has no such end: whoever was
+  // following still is, until they scroll up from `top`.
+  //
+  // Being away from the bottom does not mean they scrolled up. A card can make
+  // the list taller before the browser reports the list's own last move.
+  const reading = useRef({
+    messages: empty,
+    latest: true,
+    row: null as string | null,
+    end: true,
+    top: 0,
+  })
   const getItemKey = useCallback((index: number) => messages[index]!.id, [messages])
   // This app does not enable React Compiler; keep the mutable virtualizer local.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -136,6 +150,16 @@ export function Chat({
     // Loading newer pages below a jumped-to message must not scroll past them.
     followOnAppend: latest,
     scrollEndThreshold: 8,
+    // The list's own moves are not the reader scrolling up. Whatever takes the
+    // reader away from the newest message says so itself (`scrollToRow`). Rows
+    // are also measured, and the list moved, before the reader's own scroll is
+    // noted: that one must still count.
+    scrollToFn: (offset, options, instance) => {
+      const element = scroll.current
+      const left = element && scrolledUp(element, reading.current.top) && !atBottom(element)
+      elementScroll(offset, options, instance)
+      if (element && !left) reading.current.top = element.scrollTop
+    },
   })
   const posted = usePosted(server)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
@@ -176,17 +200,6 @@ export function Chat({
     server,
     channel,
   ])
-  // Where the reader was, kept for the next change of the shown run. `end`
-  // means they follow the newest messages. A run that does not reach those
-  // (after a reconnect, until catch-up) has no such end: whoever was
-  // following still is, until they scroll up from `top`.
-  const reading = useRef({
-    messages: empty,
-    latest: true,
-    row: null as string | null,
-    end: true,
-    top: 0,
-  })
   const noteReading = useCallback(
     (end: boolean, top: number) => {
       const item = virtual.getVirtualItemForOffset(virtual.scrollOffset ?? 0)
@@ -195,6 +208,14 @@ export function Chat({
       held.current = end ? null : row
     },
     [messages, latest, virtual],
+  )
+  const scrollToRow = useCallback(
+    (index: number, options: Parameters<typeof virtual.scrollToIndex>[1]) => {
+      const from = scroll.current?.scrollTop ?? 0
+      virtual.scrollToIndex(index, options)
+      if (scroll.current && scrolledUp(scroll.current, from)) reading.current.end = false
+    },
+    [virtual],
   )
   useLayoutEffect(() => {
     const before = reading.current
@@ -205,6 +226,17 @@ export function Chat({
         following && !before.latest
           ? 'end'
           : afterTrim(before.messages, messages, before.row, before.end)
+      // The virtualizer follows a new message only from the bottom, which a
+      // card drawn just before it can have pushed down.
+      if (
+        !move &&
+        following &&
+        scroll.current &&
+        before.messages.at(-1)?.id !== messages.at(-1)?.id &&
+        !scrolledUp(scroll.current, before.top) &&
+        !atBottom(scroll.current)
+      )
+        move = 'end'
       if (move === 'end') {
         virtual.scrollToEnd()
         setBottom(true)
@@ -215,7 +247,10 @@ export function Chat({
     }
     const element = scroll.current
     noteReading(
-      move === 'end' || (latest ? !element || atBottom(element) : following),
+      move === 'end' ||
+        (latest
+          ? !element || atBottom(element) || (following && !scrolledUp(element, before.top))
+          : following),
       element?.scrollTop ?? 0,
     )
   }, [messages, latest, pendingJump, position, virtual, noteReading])
@@ -227,7 +262,7 @@ export function Chat({
       if (index >= 0 && anchor) {
         // Let the list measure the surrounding rows before applying the
         // saved offset. An immediate scrollBy cancels index correction.
-        virtual.scrollToIndex(index, {
+        scrollToRow(index, {
           align: 'start',
           onSettled: (reached) => {
             if (reached && anchor.offset) virtual.scrollBy(anchor.offset)
@@ -236,39 +271,23 @@ export function Chat({
         setBottom(false)
       } else virtual.scrollToEnd()
     }
-  }, [view, virtual, position])
-  // Apps draw their cards a moment after the list has gone to its end, and
-  // often one after the other. Until that is over, only scrolling up means that
-  // someone stopped following the newest messages.
-  const settled = useRef(0)
-  const stays = useCallback(
-    (element: HTMLElement) => {
-      if (atBottom(element)) return true
-      const { end, top, latest } = reading.current
-      const follows =
-        end && latest && element.scrollTop >= top && performance.now() < settled.current
-      if (follows) virtual.scrollToEnd()
-      return follows
-    },
-    [virtual],
-  )
-  const cardGrew = useCallback(() => {
-    settled.current = performance.now() + 500
-    if (scroll.current) setBottom(stays(scroll.current))
-  }, [stays])
+  }, [view, virtual, position, scrollToRow])
   useEffect(() => {
     const element = scroll.current
     if (!element) return
     const observer = new ResizeObserver(() => {
       // The message box takes room from the list as it grows, for example to
-      // edit a message.
+      // edit a message. Whoever follows the newest messages still does.
       const { end, top, latest } = reading.current
-      if (end && latest && element.scrollTop === top && !atBottom(element)) virtual.scrollToEnd()
-      setBottom(stays(element))
+      if (end && latest) {
+        if (atBottom(element)) reading.current.top = element.scrollTop
+        else if (!scrolledUp(element, top)) virtual.scrollToEnd()
+      }
+      setBottom(atBottom(element))
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [virtual, stays])
+  }, [virtual])
   // Read only what is actually visible in the foreground at the latest edge.
   // A delayed ack must not suppress the next message arriving while it is pending.
   const markRead = useCallback(async () => {
@@ -318,7 +337,7 @@ export function Chat({
       const index = messages.findIndex((m) => m.id === id)
       if (index < 0) return
       setFocusedMessage(id)
-      virtual.scrollToIndex(index, { align: 'auto' })
+      scrollToRow(index, { align: 'auto' })
       let tries = 0
       const focus = () => {
         if (!scroll.current) return
@@ -328,7 +347,7 @@ export function Chat({
       }
       requestAnimationFrame(focus)
     },
-    [messages, virtual],
+    [messages, scrollToRow],
   )
   const jump = useCallback(
     async (id: string) => {
@@ -498,15 +517,23 @@ export function Chat({
         onScroll={() => {
           const element = scroll.current
           if (element) {
-            const end = stays(element)
+            const end = atBottom(element)
             const { end: following, top } = reading.current
-            setBottom(end)
-            if (latest) noteReading(end, element.scrollTop)
-            else
+            if (latest) {
+              const follows = end || (following && !scrolledUp(element, top))
+              setBottom(follows)
+              // Keep the lowest place, or a slow scroll up would go unnoticed.
+              noteReading(
+                follows,
+                follows && !end ? Math.max(top, element.scrollTop) : element.scrollTop,
+              )
+            } else {
+              setBottom(end)
               noteReading(
                 following && (end || element.scrollTop >= top - 8),
                 Math.max(top, element.scrollTop),
               )
+            }
           }
           if (position) {
             const offset = virtual.scrollOffset ?? 0
@@ -644,7 +671,7 @@ export function Chat({
                   ) : app ? (
                     <>
                       <p className="chat-card-text sr-only">{message.content}</p>
-                      <AppPost server={server} message={message.id} app={app} onGrow={cardGrew} />
+                      <AppPost server={server} message={message.id} app={app} />
                     </>
                   ) : message.card ? (
                     <>

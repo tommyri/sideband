@@ -1,6 +1,6 @@
 // A message that shows an app as a card (#244). The card shows how things are
 // now, and keeps its height so that the chat doesn't jump.
-import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { InstalledPlace } from './InstalledPlace'
 import type { InstalledApp } from './installed'
 
@@ -11,17 +11,13 @@ export function AppPost({
   server,
   message,
   app,
-  onGrow,
 }: {
   server: string
   message: string
   app: InstalledApp
-  /** It got higher, as when it draws for the first time. */
-  onGrow: () => void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const key = JSON.stringify([server, message])
-  const grew = useEffectEvent(onGrow)
   useLayoutEffect(() => {
     const place = root.current!
     const card = place.firstElementChild as HTMLElement
@@ -31,10 +27,7 @@ export function AppPost({
       if (!width) return
       const old = sizes.get(key)
       if (old?.width === width) {
-        if (height > old.height) {
-          old.height = height
-          grew()
-        }
+        if (height > old.height) old.height = height
       } else {
         // Another width gives another height, so start over.
         place.style.minHeight = ''

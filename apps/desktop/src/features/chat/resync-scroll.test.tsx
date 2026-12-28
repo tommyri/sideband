@@ -129,6 +129,8 @@ it('shows the oldest kept message when a resync dropped the row being read', asy
     scrollHeight: { value: 1000, configurable: true },
     clientHeight: { value: 200, configurable: true },
   })
+  list.scrollTop = 800
+  fireEvent.scroll(list)
   list.scrollTop = 100
   fireEvent.scroll(list)
   virtual.scrollToEnd.mockClear()
