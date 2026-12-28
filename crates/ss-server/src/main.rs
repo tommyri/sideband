@@ -7,7 +7,7 @@ mod upload_cli;
 
 use clap::{Parser, Subcommand};
 use ss_net::{server::Endpoint, tls};
-use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{io::Write, net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
 #[derive(Parser)]
 #[command(
@@ -325,11 +325,43 @@ const WORKER_THREADS: &str = "SS_WORKER_THREADS";
 /// a usage error (2), so a scheduled job can keep the file and still warn.
 const BACKUP_INCOMPLETE: u8 = 3;
 
-// The server is I/O-bound. By default packet handling stays on one executor
-// thread; TLS identity file work uses spawn_blocking.
-// `SS_WORKER_THREADS=N` (N > 1) selects a multi-threaded runtime for load
-// experiments; docs/plan/notes/load-test.md records the measured effect.
-fn main() -> anyhow::Result<ExitCode> {
+fn main() -> ExitCode {
+    let code = run().unwrap_or_else(|error| {
+        // What Rust prints for an error returned from `main`.
+        let _ = writeln!(std::io::stderr(), "Error: {error:?}");
+        1
+    });
+    exit(code)
+}
+
+/// Ends the process with `code`. Call it last, after everything is dropped.
+///
+/// sqlx runs each SQLite connection on a detached thread and confirms a close
+/// just before that thread ends, so one can still be running here. A normal
+/// exit on Windows stops such a thread anywhere, also inside the heap
+/// allocator, and then runs the exit code of every loaded DLL. When that code
+/// allocates, the process can hang forever. `TerminateProcess` skips it.
+#[cfg_attr(windows, allow(unsafe_code))]
+fn exit(code: u8) -> ExitCode {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        // Rust flushes stdout in the normal exit. stderr has no buffer.
+        let _ = std::io::stdout().flush();
+        // SAFETY: the handle always means this process, and nothing in it
+        // runs after the call. If it fails, the normal exit below follows.
+        let _ = unsafe { TerminateProcess(GetCurrentProcess(), code.into()) };
+    }
+    ExitCode::from(code)
+}
+
+/// Runs the command. The runtime and all it owns are gone when this returns.
+///
+/// The server is I/O-bound. By default packet handling stays on one executor
+/// thread; TLS identity file work uses `spawn_blocking`.
+/// `SS_WORKER_THREADS=N` (N > 1) selects a multi-threaded runtime for load
+/// experiments; `docs/plan/notes/load-test.md` records the measured effect.
+fn run() -> anyhow::Result<u8> {
     ss_net::tls::install_default_crypto_provider();
     let workers = std::env::var(WORKER_THREADS)
         .ok()
@@ -350,7 +382,8 @@ fn main() -> anyhow::Result<ExitCode> {
     runtime.block_on(start())
 }
 
-async fn start() -> anyhow::Result<ExitCode> {
+/// Returns the exit code of the process.
+async fn start() -> anyhow::Result<u8> {
     match Args::parse().command {
         Command::ReindexSearch { data_dir } => {
             let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
@@ -391,7 +424,7 @@ async fn start() -> anyhow::Result<ExitCode> {
         Command::Backup { path, data_dir } => {
             let _active = upload_cli::active(&data_dir)?;
             if !ss_server::serve::backup(data_dir, path).await? {
-                return Ok(ExitCode::from(BACKUP_INCOMPLETE));
+                return Ok(BACKUP_INCOMPLETE);
             }
         }
         Command::Uploads(args) => {
@@ -434,7 +467,7 @@ async fn start() -> anyhow::Result<ExitCode> {
             grant_admin(data_dir, &username).await?;
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(0)
 }
 
 /// Where `conn list` sends its request. A wildcard internal bind, which a

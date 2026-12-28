@@ -1,5 +1,7 @@
 //! Self-signed fingerprints, file reload, and the public server description.
 
+mod cli;
+
 use std::{
     net::SocketAddr,
     process::Command,
@@ -366,10 +368,7 @@ async fn wait_for_fingerprint(identity: &tls::Identity, previous: Fingerprint) -
 }
 
 fn succeed(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-        .args(args)
-        .output()
-        .unwrap();
+    let output = cli::output(Command::new(env!("CARGO_BIN_EXE_ss-server")).args(args));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),

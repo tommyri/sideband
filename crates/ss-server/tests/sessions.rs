@@ -2,6 +2,7 @@
 //! HTTPS after an account is deleted, a `Logout`, a self-service revoke, or the
 //! operator's revoke, and connections that used it are closed.
 
+mod cli;
 mod common;
 
 use axum::{
@@ -174,12 +175,12 @@ impl World {
 
     /// Runs the `ss-server` binary against this world's data directory.
     fn cli(&self, args: &[&str]) -> std::process::Output {
-        std::process::Command::new(env!("CARGO_BIN_EXE_ss-server"))
-            .args(args)
-            .arg("--data-dir")
-            .arg(self.dir.path())
-            .output()
-            .unwrap()
+        cli::output(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ss-server"))
+                .args(args)
+                .arg("--data-dir")
+                .arg(self.dir.path()),
+        )
     }
 }
 
