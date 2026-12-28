@@ -95,6 +95,14 @@ authorization of the copyright holder.
 
 SPDX-License-Identifier: Unicode-3.0
 
+## JPEG encoder
+
+The desktop app includes [jpeg-encoder](https://crates.io/crates/jpeg-encoder),
+unmodified, through `moq-video`. It is licensed under **(MIT OR Apache-2.0) AND
+IJG**. Parts of it are copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding.
+
+This software is based in part on the work of the Independent JPEG Group.
+
 ## Dependencies and native libraries
 
 Rust and frontend versions are pinned in `Cargo.lock`, `fuzz/Cargo.lock` and

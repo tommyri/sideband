@@ -12,7 +12,10 @@ use std::{
 };
 
 use bytes::Bytes;
-use moq_video::encode::{Config, Kind};
+use moq_video::{
+    Color,
+    encode::{Backend, Config, Sink},
+};
 
 use crate::{Error, Preset, h264};
 
@@ -53,6 +56,8 @@ pub struct EncoderConfig {
     /// relies on a keyframe whenever a viewer switches to it. `None` cuts it
     /// on the same frames as the full rendition's keyframes (a 2 s GOP).
     pub low_gop: Option<Duration>,
+    /// Color space of the pictures to expect. Another one reopens the encoder.
+    pub(crate) color: Color,
 }
 
 /// One encoder attempt, without driver messages or source metadata.
@@ -126,15 +131,17 @@ impl EncoderConfig {
             hardware_only: false,
             low: LowRendition::Auto,
             low_gop: Some(LOW_GOP),
+            color: Color::BT709,
         }
     }
 
     fn full_config(&self) -> Result<Config, Error> {
         let preset = self.preset;
-        let rate = moq_video::Rate::new(preset.fps(), 1)?;
+        let rate = moq_video::FrameRate::new(preset.fps(), 1)?;
         let mut config = Config::new(preset.width(), preset.height(), rate);
         config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(preset.bitrate()));
-        config.kind = Kind::Hardware;
+        config.backend = Backend::Hardware;
+        config.color = Some(self.color);
         Ok(config)
     }
 
@@ -148,7 +155,7 @@ impl EncoderConfig {
     ) -> Result<T, Error> {
         let mut config = self.full_config()?;
         loop {
-            let hardware = config.kind == Kind::Hardware;
+            let hardware = config.backend == Backend::Hardware;
             let start = Instant::now();
             let outcome = startup(cfg!(windows) && hardware, attempt(config.clone())).await;
             report(EncoderProbe {
@@ -171,7 +178,7 @@ impl EncoderConfig {
             {
                 return outcome;
             }
-            config.kind = Kind::Software;
+            config.backend = Backend::Software;
         }
     }
 
@@ -304,7 +311,8 @@ enum Keyframes {
 }
 
 struct Low {
-    encoder: moq_video::encode::Sink,
+    encoder: Sink,
+    config: Config,
     size: moq_video::Size,
     /// Fed only while a viewer is on the low rendition.
     wanted: bool,
@@ -317,7 +325,8 @@ struct Low {
 
 /// Full rendition plus the optional low one, fed with captured frames.
 pub struct Encoders {
-    full: moq_video::encode::Sink,
+    full: Sink,
+    config: Config,
     size: moq_video::Size,
     low: Option<Low>,
     force_keyframe: bool,
@@ -348,10 +357,10 @@ impl Replacement {
 // keeping the encoder reusable and the IDR's original media timestamp.
 async fn staged_keyframe(
     mut frames: Vec<EncodedFrame>,
-    drain: impl Future<Output = Result<Vec<moq_video::encode::Encoded>, moq_video::Error>>,
+    drain: impl Future<Output = Result<Vec<EncodedFrame>, Error>>,
 ) -> Result<Vec<EncodedFrame>, Error> {
     if frames.is_empty() {
-        frames.extend(drain.await?.iter().map(|unit| encoded(0, unit)));
+        frames = drain.await?;
     }
     if frames.first().is_none_or(|f| !f.keyframe) {
         return Err(Error::MissingKeyframe);
@@ -412,13 +421,13 @@ impl Encoders {
     /// low rendition. Returns the renditions to announce, full first.
     pub async fn open(config: &EncoderConfig) -> Result<Self, Error> {
         let preset = config.preset;
-        let (codec, full) = config
+        let (codec, full, settings) = config
             .select(
                 |_| {},
                 |settings| async move {
                     let codec = settings.probe().await?;
-                    let full = moq_video::encode::Sink::open(&settings).await?;
-                    Ok((codec, full))
+                    let full = Sink::open(&settings).await?;
+                    Ok((codec, full, settings))
                 },
             )
             .await?;
@@ -435,16 +444,18 @@ impl Encoders {
         }];
         let (low, state) = match config.low {
             LowRendition::Off => (None, LowState::Off),
-            LowRendition::Auto => match startup(cfg!(windows), open_low(config.low_gop)).await {
-                Ok((low, info)) => {
-                    renditions.push(info);
-                    (Some(low), LowState::Idle)
+            LowRendition::Auto => {
+                match startup(cfg!(windows), open_low(config.low_gop, config.color)).await {
+                    Ok((low, info)) => {
+                        renditions.push(info);
+                        (Some(low), LowState::Idle)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "second video encoder unavailable; publishing one rendition");
+                        (None, LowState::Unavailable(error.to_string()))
+                    }
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "second video encoder unavailable; publishing one rendition");
-                    (None, LowState::Unavailable(error.to_string()))
-                }
-            },
+            }
         };
         Ok(Self {
             stats: EncoderStats {
@@ -454,6 +465,7 @@ impl Encoders {
                 ..EncoderStats::default()
             },
             full,
+            config: settings,
             size: moq_video::Size::new(preset.width(), preset.height()),
             low,
             force_keyframe: false,
@@ -467,6 +479,11 @@ impl Encoders {
     #[must_use]
     pub fn renditions(&self) -> &[RenditionInfo] {
         &self.renditions
+    }
+
+    /// Color space the full rendition is encoded in.
+    pub(crate) fn color(&self) -> Color {
+        self.config.color.unwrap_or(Color::BT709)
     }
 
     /// Force a keyframe on one rendition's next frame.
@@ -517,25 +534,32 @@ impl Encoders {
     ) -> Result<Vec<EncodedFrame>, Error> {
         let began = Instant::now();
         let frame = Arc::new(frame);
-        let micros = frame.timestamp.as_micros();
+        let micros = crate::micros(frame.timestamp)?;
         let full_frame = if frame.size() == self.size {
             Arc::clone(&frame)
         } else {
             Arc::new(frame.resize(self.size, &moq_video::resize::Config::default())?)
         };
+        if let Some(color) = new_color(&self.config, &full_frame) {
+            self.config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(
+                self.stats.target_bitrate,
+            ));
+            self.full = reopen(&mut self.config, color).await?;
+            self.waiting_for_first_keyframe = true;
+        }
         if self.force_keyframe {
             self.full.cut().await?;
             self.force_keyframe = false;
         }
-        let mut out: Vec<EncodedFrame> = self
-            .full
-            .encode(full_frame)
-            .await?
-            .into_iter()
-            .map(|unit| encoded(0, &unit))
-            .collect();
+        self.full.encode(full_frame).await?;
+        let mut out = receive(&mut self.full, 0)?;
         if staging {
-            out = staged_keyframe(out, self.full.flush()).await?;
+            let full = &mut self.full;
+            out = staged_keyframe(out, async {
+                full.flush().await?;
+                receive(full, 0)
+            })
+            .await?;
         }
         if self.waiting_for_first_keyframe && !out.is_empty() {
             if !out.iter().any(|frame| frame.keyframe) {
@@ -555,12 +579,16 @@ impl Encoders {
                 let slack = 500_000 / u128::from(self.renditions[0].fps);
                 low.next_at = Some(micros + period - slack.min(period / 2));
                 let small = frame.resize(low.size, &moq_video::resize::Config::default())?;
+                if let Some(color) = new_color(&low.config, &small) {
+                    low.encoder = reopen(&mut low.config, color).await?;
+                    low.waiting_for_keyframe = true;
+                }
                 if low.cut {
                     low.encoder.cut().await?;
                     low.cut = false;
                 }
-                for unit in low.encoder.encode(small).await? {
-                    let frame = encoded(1, &unit);
+                low.encoder.encode(small).await?;
+                for frame in receive(&mut low.encoder, 1)? {
                     if low.waiting_for_keyframe && !frame.keyframe {
                         continue;
                     }
@@ -595,19 +623,46 @@ impl Encoders {
     }
 }
 
-async fn open_low(gop: Option<Duration>) -> Result<(Low, RenditionInfo), Error> {
-    let rate = moq_video::Rate::new(LOW_FPS, 1)?;
+/// The color space of `frame` when an encoder opened with `config` refuses it.
+/// Scaling keeps the source's space, and a resized window can change its own.
+fn new_color(config: &Config, frame: &moq_video::Frame) -> Option<Color> {
+    let color = frame.surface.color()?;
+    (config.color != Some(color)).then_some(color)
+}
+
+/// An encoder states its color space once, so another one needs a new session.
+/// Its first picture is a keyframe carrying the new parameter sets.
+async fn reopen(config: &mut Config, color: Color) -> Result<Sink, Error> {
+    config.color = Some(color);
+    let settings = config.clone();
+    let hardware = config.backend == Backend::Hardware;
+    startup(cfg!(windows) && hardware, async move {
+        Ok(Sink::open(&settings).await?)
+    })
+    .await
+}
+
+fn receive(encoder: &mut Sink, rendition: u8) -> Result<Vec<EncodedFrame>, Error> {
+    let mut frames = Vec::new();
+    while let Some(unit) = encoder.receive()? {
+        frames.push(encoded(rendition, &unit)?);
+    }
+    Ok(frames)
+}
+
+async fn open_low(gop: Option<Duration>, color: Color) -> Result<(Low, RenditionInfo), Error> {
+    let rate = moq_video::FrameRate::new(LOW_FPS, 1)?;
     let mut config = moq_video::encode::Config::new(LOW_WIDTH, LOW_HEIGHT, rate);
     config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(LOW_BITRATE));
     // Only a second hardware session: a software one would cost the CPU the
     // full rendition's hardware encoder saves.
-    config.kind = moq_video::encode::Kind::Hardware;
+    config.backend = Backend::Hardware;
     // Aligned: the full rendition's keyframes cut this one, so its own
     // interval only has to be longer than theirs.
-    config.gop =
-        moq_video::encode::Gop::keyframe_every(gop.unwrap_or(Duration::from_secs(600)), rate);
+    config.join = gop.unwrap_or(Duration::from_secs(600));
+    config.color = Some(color);
     let codec = config.probe().await?;
-    let encoder = moq_video::encode::Sink::open(&config).await?;
+    let encoder = Sink::open(&config).await?;
     let info = RenditionInfo {
         index: 1,
         width: LOW_WIDTH,
@@ -623,6 +678,7 @@ async fn open_low(gop: Option<Duration>) -> Result<(Low, RenditionInfo), Error> 
         Low {
             encoder,
             size: config.size(),
+            config,
             wanted: false,
             cut: true,
             keyframes: if gop.is_none() {
@@ -637,13 +693,13 @@ async fn open_low(gop: Option<Duration>) -> Result<(Low, RenditionInfo), Error> 
     ))
 }
 
-fn encoded(rendition: u8, unit: &moq_video::encode::Encoded) -> EncodedFrame {
-    EncodedFrame {
+fn encoded(rendition: u8, unit: &moq_video::encode::Encoded) -> Result<EncodedFrame, Error> {
+    Ok(EncodedFrame {
         rendition,
-        timestamp: clock_48k(unit.timestamp.as_micros()),
+        timestamp: clock_48k(crate::micros(unit.timestamp)?),
         keyframe: h264::is_idr(&unit.payload),
         payload: unit.payload.clone(),
-    }
+    })
 }
 
 /// Position on the wrapping 48 kHz clock shared with voice.
@@ -719,10 +775,10 @@ mod tests {
             .select(
                 |probe| reports.push(probe.result),
                 |settings| async move {
-                    if settings.kind == Kind::Hardware {
+                    if settings.backend == Backend::Hardware {
                         return std::future::pending().await;
                     }
-                    assert_eq!(settings.kind, Kind::Software);
+                    assert_eq!(settings.backend, Backend::Software);
                     Ok(settings.probe().await?)
                 },
             )
@@ -741,17 +797,17 @@ mod tests {
                 .select(
                     |probe| reports.push(probe.result),
                     |settings| async move {
-                        if !healthy && settings.kind == Kind::Hardware {
+                        if !healthy && settings.backend == Backend::Hardware {
                             return Err(Error::MissingKeyframe);
                         }
-                        Ok(settings.kind)
+                        Ok(settings.backend)
                     },
                 )
                 .await;
             if healthy {
-                assert_eq!(selected.unwrap(), Kind::Hardware);
+                assert_eq!(selected.unwrap(), Backend::Hardware);
             } else if cfg!(feature = "software") {
-                assert_eq!(selected.unwrap(), Kind::Software);
+                assert_eq!(selected.unwrap(), Backend::Software);
             } else {
                 assert!(selected.is_err());
             }
@@ -826,8 +882,8 @@ mod tests {
             let offset = usize::try_from(n).unwrap() * 1024;
             data[offset..offset + 1024].fill(30);
             moq_video::Frame::new(
-                moq_video::Surface::I420(moq_video::I420::new(size, data).unwrap()),
                 moq_net::Timestamp::from_millis(n * 33).unwrap(),
+                moq_video::Surface::I420(moq_video::I420::new(size, data).unwrap()),
             )
         };
         running.encode(picture(0)).await.unwrap();
@@ -888,13 +944,78 @@ mod tests {
         assert!(clock_48k(wrapping) < 48);
     }
 
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn another_color_space_reopens_the_encoder_and_keeps_its_bitrate() {
+        let mut config = EncoderConfig::new(Preset::Hd30);
+        config.low = LowRendition::Off;
+        let mut encoders = Encoders::open(&config).await.unwrap();
+        encoders.set_bitrate(500_000).await.unwrap();
+        let size = moq_video::Size::new(1280, 720);
+        let picture = |n: u64, color| {
+            let data = vec![0x80; moq_video::I420::len(size).unwrap()];
+            let pixels = moq_video::I420::new(size, data).unwrap().with_color(color);
+            moq_video::Frame::new(
+                moq_net::Timestamp::from_millis(n * 33).unwrap(),
+                moq_video::Surface::I420(pixels),
+            )
+        };
+        let mut keyframes = Vec::new();
+        for (n, color) in [
+            (0, Color::BT709),
+            (1, Color::BT709),
+            (2, Color::BT601),
+            (3, Color::BT601),
+        ] {
+            let frames = encoders.encode(picture(n, color)).await.unwrap();
+            assert_eq!(encoders.color(), color);
+            keyframes.extend(frames.iter().map(|frame| frame.keyframe));
+        }
+        assert_eq!(keyframes, [true, false, true, false]);
+        assert_eq!(
+            encoders.config.bitrate,
+            Some(moq_net::bandwidth::Rate::from_bps(500_000))
+        );
+    }
+
+    // The low rendition is smaller than the size where the color guess changes.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires two VideoToolbox sessions"]
+    async fn both_renditions_take_a_labelled_capture_and_decode_without_delay() {
+        let mut encoders = Encoders::open(&EncoderConfig::new(Preset::FullHd30))
+            .await
+            .unwrap();
+        encoders.set_low_wanted(true);
+        let size = moq_video::Size::new(1920, 1080);
+        let mut decoders = encoders.renditions().to_vec().into_iter().map(|info| {
+            crate::decode::VideoDecoder::open(&info.codec.name, info.codec.description, false)
+                .unwrap()
+        });
+        let mut decoders = [decoders.next().unwrap(), decoders.next().unwrap()];
+        for n in 0..20 {
+            let color = if n < 10 { Color::BT709 } else { Color::BT601 };
+            let picture = moq_video::Frame::new(
+                moq_net::Timestamp::from_millis(u64::from(n) * 33).unwrap(),
+                moq_video::Surface::I420(pixels(n, size).with_color(color)),
+            );
+            for frame in encoders.encode(picture).await.unwrap() {
+                let pictures = decoders[usize::from(frame.rendition)]
+                    .decode(&frame.payload, frame.timestamp, frame.keyframe)
+                    .unwrap();
+                assert_eq!(pictures.len(), 1, "picture {n} of {}", frame.rendition);
+                assert_eq!(pictures[0].surface.color(), Some(color));
+            }
+        }
+        assert_eq!(encoders.stats().renditions.map(|r| r.frames), [20, 10]);
+    }
+
     #[tokio::test]
     async fn staging_drains_buffered_output_once_and_still_requires_an_idr() {
         let unit = |nal: u8| {
-            moq_video::encode::Encoded::new(
-                Bytes::from(vec![0, 0, 0, 1, nal, 1]),
-                moq_net::Timestamp::from_millis(100).unwrap(),
-            )
+            let payload = Bytes::from(vec![0, 0, 0, 1, nal, 1]);
+            let at = moq_net::Timestamp::from_millis(100).unwrap();
+            encoded(0, &moq_video::encode::Encoded::new(at, payload, false)).unwrap()
         };
         for unusable in [vec![], vec![unit(0x41)]] {
             assert!(matches!(
@@ -924,8 +1045,8 @@ mod tests {
 
     fn pattern(n: u32, size: moq_video::Size) -> moq_video::Frame {
         moq_video::Frame::new(
-            moq_video::Surface::I420(pixels(n, size)),
             moq_net::Timestamp::from_millis(u64::from(n) * 1000 / 30).unwrap(),
+            moq_video::Surface::I420(pixels(n, size)),
         )
     }
 
@@ -952,8 +1073,8 @@ mod tests {
             for n in 0..600_u32 {
                 let index = if motion { n as usize % scenes.len() } else { 0 };
                 let frame = moq_video::Frame::new(
-                    moq_video::Surface::I420(scenes[index].clone()),
                     moq_net::Timestamp::from_micros(u64::from(n) * 1_000_000 / 60).unwrap(),
+                    moq_video::Surface::I420(scenes[index].clone()),
                 );
                 encoders.encode(frame).await.unwrap();
                 times.push(encoders.stats.encode_time);

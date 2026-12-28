@@ -37,6 +37,11 @@ pub const DEFAULT_PORT: u16 = 443;
 // the 1150-byte per-frame payload limit. Smaller peers/paths remain supported.
 const MAX_UDP_PAYLOAD: u16 = 8192;
 
+// Every session shares the server's one socket. When many clients connect or
+// leave together, they fill the 128 KiB that Windows gives it. A lost goodbye
+// is never repeated, so that session keeps its place until it times out.
+const SERVER_RECEIVE_BUFFER: usize = 1024 * 1024;
+
 fn bind_endpoint(
     address: std::net::SocketAddr,
     server: Option<quinn::ServerConfig>,
@@ -59,6 +64,13 @@ fn bind_endpoint(
     } else {
         std::net::UdpSocket::bind(address)?
     };
+    if server.is_some() {
+        let socket = socket2::SockRef::from(&socket);
+        // Best effort. Linux caps this at net.core.rmem_max.
+        if socket.recv_buffer_size()? < SERVER_RECEIVE_BUFFER {
+            let _ = socket.set_recv_buffer_size(SERVER_RECEIVE_BUFFER);
+        }
+    }
     socket.set_nonblocking(true)?;
     Ok(quinn::Endpoint::new(
         config,

@@ -153,9 +153,22 @@ fn window(id: &str) -> Option<(Owner, bool)> {
     Some(((attr.visual, pid), attr.map_state == MapState::VIEWABLE))
 }
 #[cfg(target_os = "linux")]
-fn display(_id: &str) -> Option<usize> {
-    // X11 capture uses the root window. Wayland always reopens the portal.
-    use x11rb::connection::Connection;
+fn display(id: &str) -> Option<usize> {
+    // X11 capture selects by position in this list. A monitor's name is the
+    // connector it uses. Wayland always reopens the portal.
+    use x11rb::{connection::Connection, protocol::randr::ConnectionExt};
+    let index = id.strip_prefix("x11:")?.parse::<usize>().ok()?;
     let (conn, screen) = x11rb::connect(None).ok()?;
-    Some(conn.setup().roots.get(screen)?.root as usize)
+    let root = conn.setup().roots.get(screen)?.root;
+    let monitors = conn
+        .randr_get_monitors(root, true)
+        .ok()
+        .and_then(|request| request.reply().ok())
+        .map(|reply| reply.monitors)
+        .unwrap_or_default();
+    if monitors.is_empty() {
+        // Without RandR, capture offers the whole desktop as one display.
+        return (index == 0).then_some(root as usize);
+    }
+    monitors.get(index).map(|monitor| monitor.name as usize)
 }
