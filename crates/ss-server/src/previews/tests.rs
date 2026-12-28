@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+use futures::StreamExt;
 use ss_core::Id;
 use ss_proto::v1::server_envelope;
 use tokio::{
@@ -783,21 +784,42 @@ async fn live_preview_providers() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| line.split_once(' ').unwrap())
         .collect();
-    let mut results = Vec::new();
-    for group in cases.chunks(8) {
-        let checks = group
-            .iter()
-            .map(|(_, url)| live_result(&world, &client, url));
-        results.extend(futures::future::join_all(checks).await);
+    // One site answers one request at a time, and waiting for a turn counts
+    // against the deadline. Ask each site for one link at a time instead.
+    let mut sites = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (index, (_, url)) in cases.iter().enumerate() {
+        let host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned));
+        sites.entry(host).or_default().push((index, *url));
     }
+    let checks = sites.into_values().map(|links| async {
+        let mut results = Vec::new();
+        for (index, url) in links {
+            results.push((index, live_result(&world, &client, url).await));
+        }
+        results
+    });
+    let mut results: Vec<_> = futures::stream::iter(checks)
+        .buffer_unordered(8)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    results.sort_by_key(|(index, _)| *index);
+    let results: Vec<_> = results.into_iter().map(|(_, result)| result).collect();
     for ((label, _), result) in cases.iter().zip(&results) {
         println!("{result:?} {label}");
     }
     let count = |wanted: fn(&Live) -> bool| results.iter().filter(|r| wanted(r)).count();
     println!(
-        "{} links · {} cards · thumbnails: {} main, {} alternative, {} failed, {} none advertised",
+        "{} links · {} cards, {} unreachable, {} without metadata · \
+         thumbnails: {} main, {} alternative, {} failed, {} none advertised",
         results.len(),
-        count(|r| !matches!(r, Live::NoCard)),
+        count(|r| !matches!(r, Live::Unreachable | Live::NoCard)),
+        count(|r| matches!(r, Live::Unreachable)),
+        count(|r| matches!(r, Live::NoCard)),
         count(|r| matches!(r, Live::Main(_))),
         count(|r| matches!(r, Live::Alternative(_))),
         count(|r| matches!(r, Live::Failed(_))),
@@ -809,6 +831,9 @@ async fn live_preview_providers() {
 #[derive(Debug)]
 #[expect(dead_code, reason = "printed in the live report")]
 enum Live {
+    /// The page could not be fetched.
+    Unreachable,
+    /// The page has nothing a card can use.
     NoCard,
     NoImage,
     Main(String),
@@ -831,7 +856,13 @@ async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
     let row = link_previews::get(&mut conn, url).await.unwrap().unwrap();
     drop(conn);
     let Some(card) = history.link_previews.first() else {
-        return Live::NoCard;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let page = client.load(url, "text/html", deadline).await;
+        return if page.is_ok() || url.starts_with("nostr:") {
+            Live::NoCard
+        } else {
+            Live::Unreachable
+        };
     };
     assert_eq!(&first_preview(&events.try_recv().unwrap()), card);
     let Some(image) = row.image_url else {
