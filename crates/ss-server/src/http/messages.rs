@@ -94,6 +94,9 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
 struct ThumbnailQuery {
     #[serde(default)]
     slot: u8,
+    /// The card shows only its main image, so its other photos can stand in.
+    #[serde(default)]
+    alone: bool,
 }
 
 async fn thumbnail(
@@ -105,15 +108,15 @@ async fn thumbnail(
 ) -> Result<Response, HttpError> {
     let user = caller(&state.auth, &headers).await?.user.id;
     let message = parse_id(&message_id)?;
-    let image = authorized_image(&state, user, message, &page, query.slot).await?;
+    let images = authorized_images(&state, user, message, &page, &query).await?;
     let jpeg = state
         .thumbnails
-        .get(state.perms.pool(), &page, &image)
+        .get(state.perms.pool(), &page, &images)
         .await
         .ok_or(HttpError::NotFound)?;
     // A fetch can outlive an edit, deletion, sign-out or visibility grant.
     if caller(&state.auth, &headers).await?.user.id != user
-        || authorized_image(&state, user, message, &page, query.slot).await? != image
+        || authorized_images(&state, user, message, &page, &query).await? != images
     {
         return Err(HttpError::NotFound);
     }
@@ -135,7 +138,7 @@ async fn card_picture(
     let image = authorized_picture(&state, user, message, index).await?;
     let jpeg = state
         .thumbnails
-        .get(state.perms.pool(), &image, &image)
+        .get(state.perms.pool(), &image, std::slice::from_ref(&image))
         .await
         .ok_or(HttpError::NotFound)?;
     // As for a thumbnail: the fetch can outlive what allowed it.
@@ -181,13 +184,14 @@ async fn authorized_picture(
         .ok_or(HttpError::NotFound)
 }
 
-async fn authorized_image(
+/// The addresses to try for one picture of a current card, best first.
+async fn authorized_images(
     state: &HistoryState,
     user: Id,
     id: Id,
     page: &str,
-    slot: u8,
-) -> Result<String, HttpError> {
+    query: &ThumbnailQuery,
+) -> Result<Vec<String>, HttpError> {
     let mut conn = state
         .perms
         .pool()
@@ -201,18 +205,34 @@ async fn authorized_image(
         .filter(|msg| msg.deleted_at.is_none())
         .ok_or(HttpError::NotFound)?;
     visible(state, user, message.channel_id)?;
-    crate::previews::current_cards(&mut tx, &message)
+    let card = crate::previews::current_cards(&mut tx, &message)
         .await
         .map_err(|_| HttpError::Internal)?
         .into_iter()
         .find(|card| card.url == page)
-        .and_then(|card| match slot {
-            0 => card.image_url,
-            1 | 2 => card.details?.images.get(usize::from(slot - 1)).cloned(),
-            3 => card.details?.avatar,
-            _ => None,
-        })
-        .ok_or(HttpError::NotFound)
+        .ok_or(HttpError::NotFound)?;
+    let details = card.details.unwrap_or_default();
+    let mut images: Vec<_> = match query.slot {
+        0 => card.image_url.into_iter().collect(),
+        slot @ (1 | 2) => details
+            .images
+            .get(usize::from(slot - 1))
+            .cloned()
+            .into_iter()
+            .collect(),
+        3 => details.avatar.into_iter().collect(),
+        _ => Vec::new(),
+    };
+    if images.is_empty() {
+        return Err(HttpError::NotFound);
+    }
+    if query.slot == 0 {
+        images.extend(card.alternates);
+        if query.alone {
+            images.extend(details.images);
+        }
+    }
+    Ok(images)
 }
 
 #[derive(Deserialize)]
@@ -648,6 +668,8 @@ mod preview_tests {
         let pool = Arc::new(db::Pool::open(dir.path().join("test.db")).await.unwrap());
         let page = "https://example.com/story";
         let image = "https://cdn.example.com/cover.jpg";
+        let small = "https://cdn.example.com/small.jpg";
+        let second = "https://example.org/second.jpg";
         let mut conn = pool.write().await;
         let user = db::testing::user(&mut conn, 1).await.id;
         let channel = db::testing::text_channel(&mut conn, 2, user).await.id;
@@ -663,9 +685,10 @@ mod preview_tests {
                 title: Some("Story".to_string()),
                 description: None,
                 image_url: Some(image.to_string()),
+                alternates: vec![small.to_string()],
                 site_name: None,
                 details: Some(v1::LinkDetails {
-                    images: vec!["https://example.org/second.jpg".into()],
+                    images: vec![second.into()],
                     ..Default::default()
                 }),
                 expires_at: Timestamp::now(),
@@ -682,22 +705,28 @@ mod preview_tests {
             perms: Arc::new(PermissionService::open(pool.clone()).await.unwrap()),
             thumbnails: Arc::default(),
         };
-        let lookup = |selector| authorized_image(&state, user, id, selector, 0);
-        assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
+        let slot = |slot, alone| ThumbnailQuery { slot, alone };
+        let main = slot(0, false);
+        let lookup = |selector| authorized_images(&state, user, id, selector, &main);
+        let shown = || Some(vec![image.to_owned(), small.to_owned()]);
+        assert_eq!(lookup(page).await.ok(), shown());
         assert!(lookup(image).await.is_err());
-        assert_eq!(
-            authorized_image(&state, user, id, page, 1)
-                .await
-                .ok()
-                .as_deref(),
-            Some("https://example.org/second.jpg")
-        );
-        assert!(authorized_image(&state, user, id, page, 2).await.is_err());
-        assert!(authorized_image(&state, user, id, page, 4).await.is_err());
+        for (query, expected) in [
+            (slot(0, true), Some(vec![image, small, second])),
+            (slot(1, false), Some(vec![second])),
+            (slot(1, true), Some(vec![second])),
+            (slot(2, false), None),
+            (slot(3, true), None),
+            (slot(4, true), None),
+        ] {
+            let found = authorized_images(&state, user, id, page, &query).await.ok();
+            let expected = expected.map(|v| v.into_iter().map(ToOwned::to_owned).collect());
+            assert_eq!(found, expected, "slot {}", query.slot);
+        }
         state.perms.set_direct(channel, ChannelKind::Dm, &[]);
         assert!(lookup(page).await.is_err());
         state.perms.set_direct(channel, ChannelKind::Dm, &[user]);
-        assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
+        assert_eq!(lookup(page).await.ok(), shown());
         // A card is shown instead of the text, so its links have no previews.
         let part = v1::CardPart {
             text: Some("a".into()),

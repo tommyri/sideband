@@ -179,8 +179,8 @@ impl Fetcher {
                 .is_some_and(|host| host_allowed(host, &self.allow, &self.deny))
     }
 
-    /// Only HTTPS thumbnails on the standard port. No image redirects, proxies
-    /// or forwarding credentials. The local test fixture has no TLS listener.
+    /// Only HTTPS thumbnails on the standard port, at every redirect. No
+    /// proxies or credentials. The local test fixture has no TLS listener.
     pub(super) async fn image(
         &self,
         url: &Url,
@@ -188,12 +188,23 @@ impl Fetcher {
     ) -> Result<(image::ImageFormat, Vec<u8>), ()> {
         use image::ImageFormat;
         const MAX: usize = 4 * 1024 * 1024;
-        if !self.allow_loopback && !super::thumbnail::valid_url(url) {
-            return Err(());
-        }
-        let (mut response, _permit) = self
-            .hop(url, "image/png,image/jpeg,image/gif,image/webp", deadline)
-            .await?;
+        const ACCEPT: &str = "image/png,image/jpeg,image/gif,image/webp";
+        let mut current = url.clone();
+        let mut redirects = 0;
+        let (mut response, _permit) = loop {
+            if !self.allow_loopback && !super::thumbnail::valid_url(&current) {
+                return Err(());
+            }
+            let (response, permit) = self.hop(&current, ACCEPT, deadline).await?;
+            if !is_redirect(response.status()) {
+                break (response, permit);
+            }
+            if redirects == MAX_REDIRECTS {
+                return Err(());
+            }
+            redirects += 1;
+            current = next_url(&current, &response)?;
+        };
         if response.status() != StatusCode::OK
             || response.content_length().is_some_and(|n| n > MAX as u64)
         {

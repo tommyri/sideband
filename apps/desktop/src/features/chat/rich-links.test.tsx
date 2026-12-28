@@ -146,3 +146,46 @@ it('renders native notes with the original destination and keeps opt-outs clicka
   fireEvent.click(screen.getByRole('link', { name: ref }))
   expect(invokeBridge).toHaveBeenCalledWith('open_chat_link', { url: ref })
 })
+
+it('lets another photo stand in only when the card shows one picture', async () => {
+  const photo = 'https://cdn.example.org/one.jpg'
+  const details = {
+    author: null,
+    handle: null,
+    published: null,
+    duration: null,
+    count: null,
+    images: 1,
+    avatar: false,
+    kind: null,
+    quote: null,
+    quoteAuthor: null,
+  }
+  const post = 'https://bsky.app/profile/liv.test/post/1'
+  const show = (url: string) =>
+    render(
+      <LinkCards
+        server="s"
+        message="m"
+        conversation="c"
+        content={url}
+        previews={[{ ...card(url), imageUrl: photo, details }]}
+      />,
+    )
+  const requests = () =>
+    vi
+      .mocked(invokeBridge)
+      .mock.calls.filter(([command]) => command === 'attachment_transfer')
+      .map(([, args]) => (args as { request: { preview: unknown } }).request.preview)
+  show(example)
+  await waitFor(() => expect(requests()).toEqual([{ message: 'm', url: example, alone: true }]))
+  cleanup()
+  vi.mocked(invokeBridge).mockClear()
+  show(post)
+  await waitFor(() =>
+    expect(requests()).toEqual([
+      { message: 'm', url: post },
+      { message: 'm', url: post, slot: 1 },
+    ]),
+  )
+})

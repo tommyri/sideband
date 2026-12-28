@@ -111,12 +111,25 @@ export function DraftLinks({
 
 type CardSource = { server: string; message: string; preview: BridgePreview }
 
-function Thumbnail({ server, message, preview, slot = 0 }: CardSource & { slot?: number }) {
+// `alone` when the card shows one picture. The server can then use another of
+// the page's photos in its place without repeating one already on the card.
+function Thumbnail({
+  server,
+  message,
+  preview,
+  slot = 0,
+  alone = false,
+}: CardSource & { slot?: number; alone?: boolean }) {
   const { url, title } = preview
   const load = useCallback(
     (signal: AbortSignal) =>
-      previewImage(signal, server, { message, url, ...(slot ? { slot } : {}) }),
-    [server, message, url, slot],
+      previewImage(signal, server, {
+        message,
+        url,
+        ...(slot ? { slot } : {}),
+        ...(alone ? { alone } : {}),
+      }),
+    [server, message, url, slot, alone],
   )
   const { container, media, fail, retry } = useVisibleBlob(load)
   if (slot === 3)
@@ -265,7 +278,7 @@ function Card({
   const gallery = count > 0 && (
     <div className="link-art" data-count={count}>
       {Array.from({ length: count }, (_, slot) => (
-        <Thumbnail key={imageUrl + ':' + slot} {...source} slot={slot} />
+        <Thumbnail key={imageUrl + ':' + slot} {...source} slot={slot} alone={count === 1} />
       ))}
       {layout === 'album' && d?.count && d.count > count ? (
         <span className="link-badge">+{d.count - count}</span>

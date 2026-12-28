@@ -110,7 +110,7 @@ export async function checkRicherChat(page, url, openGeneral) {
   await openGeneral(page)
   await page.locator('.link-thumbnail img').waitFor()
   assert.deepEqual(await page.evaluate(() => window.thumbnailRequests), [
-    { message: '02', url: link },
+    { message: '02', url: link, alone: true },
   ])
   const cards = page.locator('.chat-link-card')
   assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => node.dataset.layout)), [

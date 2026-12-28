@@ -11,7 +11,7 @@ use bytes::Bytes;
 use image::{DynamicImage, ImageDecoder, ImageFormat, codecs::jpeg::JpegEncoder};
 use parking_lot::Mutex;
 use reqwest::Url;
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore};
 
 use super::{Fetcher, load_config};
 use crate::{
@@ -21,6 +21,8 @@ use crate::{
 
 const TTL: Duration = Duration::from_hours(24);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most addresses tried for one picture.
+const MAX_ATTEMPTS: usize = 4;
 const MAX_ENTRIES: usize = 96;
 const MAX_JPEG: usize = 256 * 1024;
 
@@ -47,6 +49,7 @@ impl Entry {
 pub(crate) struct Thumbnails {
     entries: Mutex<HashMap<String, Arc<Entry>>>,
     slots: Arc<Semaphore>,
+    timeout: Duration,
     client: OnceCell<Option<Fetcher>>,
 }
 
@@ -55,6 +58,7 @@ impl Default for Thumbnails {
         Self {
             entries: Mutex::default(),
             slots: Arc::new(Semaphore::new(2)),
+            timeout: FETCH_TIMEOUT,
             client: OnceCell::new(),
         }
     }
@@ -63,8 +67,14 @@ impl Default for Thumbnails {
 impl Thumbnails {
     /// The caller must check the message, current URL and visibility before
     /// and after awaiting this method. Never pass a client-provided image URL,
-    /// except from a webhook post its manager is previewing.
-    pub(crate) async fn get(&self, pool: &db::Pool, page: &str, image: &str) -> Option<Bytes> {
+    /// except from a webhook post its manager is previewing. `images` are
+    /// addresses for one picture, best first.
+    pub(crate) async fn get(
+        &self,
+        pool: &db::Pool,
+        page: &str,
+        images: &[String],
+    ) -> Option<Bytes> {
         let client = self
             .client
             .get_or_init(|| async {
@@ -76,38 +86,56 @@ impl Thumbnails {
             })
             .await
             .as_ref()?;
-        if !client.allows(page) || !client.allows(image) {
+        if !client.allows(page) {
             return None;
         }
-        let url = Url::parse(image).ok()?;
-        if !valid_url(&url) {
-            return None;
-        }
-        self.fetch(client, &url).await
+        let urls: Vec<_> = images
+            .iter()
+            .filter(|image| client.allows(image))
+            .filter_map(|image| Url::parse(image).ok())
+            .filter(valid_url)
+            .take(MAX_ATTEMPTS)
+            .collect();
+        self.fetch(client, &urls).await
     }
 
-    pub(super) async fn fetch(&self, client: &Fetcher, url: &Url) -> Option<Bytes> {
-        let entry = self.entry(url.as_str())?;
+    /// The first of `urls` that gives a picture. The result is kept for the
+    /// whole list, so a broken first address isn't asked again for each reader.
+    pub(super) async fn fetch(&self, client: &Fetcher, urls: &[Url]) -> Option<Bytes> {
+        if urls.is_empty() {
+            return None;
+        }
+        // An address never contains a space.
+        let key = urls.iter().map(Url::as_str).collect::<Vec<_>>().join(" ");
+        let entry = self.entry(&key)?;
         entry
             .value
             .get_or_init(|| async {
-                let deadline = Instant::now() + FETCH_TIMEOUT;
-                let fetch = async {
-                    // Keep the permit through blocking decode even if a client
-                    // disconnects. Cap concurrent downloads and decoders together.
-                    let permit = self.slots.clone().acquire_owned().await.ok()?;
-                    let (format, bytes) = client.image(url, deadline).await.ok()?;
-                    tokio::task::spawn_blocking(move || {
-                        let _permit = permit;
-                        thumbnail(&bytes, format)
-                    })
-                    .await
-                    .ok()?
-                };
-                let result = tokio::time::timeout_at(deadline.into(), fetch)
-                    .await
-                    .ok()
-                    .flatten();
+                let deadline = Instant::now() + self.timeout;
+                let mut result = None;
+                for (index, url) in urls.iter().enumerate() {
+                    // Cap concurrent downloads and decoders together. Waiting
+                    // here says nothing about this address, so it isn't
+                    // counted against it.
+                    let waiting = self.slots.clone().acquire_owned();
+                    let Ok(Ok(permit)) = tokio::time::timeout_at(deadline.into(), waiting).await
+                    else {
+                        break;
+                    };
+                    // All attempts share one deadline. Leave half of what is
+                    // left for the others, so a silent host can't use it up.
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    let last = index + 1 == urls.len();
+                    let until = Instant::now() + if last { left } else { left / 2 };
+                    let attempt = attempt(client, url, until, permit);
+                    result = tokio::time::timeout_at(until.into(), attempt)
+                        .await
+                        .ok()
+                        .flatten();
+                    if result.is_some() {
+                        break;
+                    }
+                }
                 (Instant::now(), result)
             })
             .await
@@ -136,6 +164,22 @@ impl Thumbnails {
         entries.insert(key.to_owned(), entry.clone());
         Some(entry)
     }
+}
+
+async fn attempt(
+    client: &Fetcher,
+    url: &Url,
+    deadline: Instant,
+    permit: OwnedSemaphorePermit,
+) -> Option<Bytes> {
+    let (format, bytes) = client.image(url, deadline).await.ok()?;
+    // Keep the permit through blocking decode even if a client disconnects.
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        thumbnail(&bytes, format)
+    })
+    .await
+    .ok()?
 }
 
 pub(super) fn valid_url(url: &Url) -> bool {
@@ -210,6 +254,34 @@ mod tests {
         ] {
             assert!(!valid_url(&Url::parse(value).unwrap()), "{value}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_silent_host_leaves_time_for_the_next_address() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (_silent, _) = listener.accept().await.unwrap();
+            let (mut sock, _) = listener.accept().await.unwrap();
+            assert!(sock.read(&mut [0; 2048]).await.unwrap() > 0);
+            let body = fixtures::png(4, 4, Vec::new());
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(&body).await.unwrap();
+        });
+        let cache = Thumbnails {
+            timeout: Duration::from_secs(2),
+            ..Thumbnails::default()
+        };
+        let lookup = crate::previews::fetch::Lookup::System;
+        let client = Fetcher::new(lookup, true, vec![], vec![]);
+        let urls = ["silent", "picture"]
+            .map(|path| Url::parse(&format!("http://127.0.0.1:{port}/{path}")).unwrap());
+        assert!(cache.fetch(&client, &urls).await.is_some());
     }
 
     #[test]

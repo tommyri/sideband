@@ -24,6 +24,7 @@ use super::{
 
 const DAY: Duration = Duration::from_hours(24);
 const HOUR: Duration = Duration::from_hours(1);
+const MAX_ALTERNATES: usize = 2;
 
 /// Fetches, caches, and publishes previews for `job`.
 pub(crate) async fn enrich(
@@ -200,7 +201,9 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url) {
                 .as_deref()
                 .is_some_and(|s| s.starts_with("https://cdn.bsky.app/img/avatar_thumbnail/"))
             {
+                // The other addresses are of the portrait too, not the post.
                 card.details.avatar = card.image.take();
+                card.alternates.clear();
             }
             if !url.path().contains("/post/") {
                 card.details.kind = Some("profile".into());
@@ -312,6 +315,7 @@ fn map_labels(card: &mut Card, url: &reqwest::Url) {
     if let Some(title) = title {
         card.title = Some(title);
         card.image = None;
+        card.alternates.clear();
         card.description = match param("travelmode").as_deref() {
             Some("walking") => Some("Walking directions".into()),
             Some("driving") => Some("Driving directions".into()),
@@ -385,18 +389,32 @@ fn stored(url: &str, mut card: Card) -> NewLinkPreview {
         return failed(url);
     }
     let allowed = |s: &str| reqwest::Url::parse(s).is_ok_and(|u| super::thumbnail::valid_url(&u));
-    card.details
-        .images
-        .retain(|s| allowed(s) && card.image.as_ref() != Some(s));
-    card.details.images.truncate(2);
     card.details.avatar = card.details.avatar.filter(|s| allowed(s));
+    card.alternates.retain(|s| allowed(s));
+    card.details.images.retain(|s| allowed(s));
+    // Take the next address of the main image, then another photo, when the
+    // first one can never be fetched.
+    let image = card.image.filter(|s| allowed(s)).or_else(|| {
+        let next = [&mut card.alternates, &mut card.details.images]
+            .into_iter()
+            .find(|list| !list.is_empty())?;
+        Some(next.remove(0))
+    });
+    let images = &mut card.details.images;
+    images.retain(|s| image.as_ref() != Some(s));
+    images.truncate(2);
+    // A photo with its own place in a gallery never stands in for the main one.
+    card.alternates
+        .retain(|s| image.as_ref() != Some(s) && !images.contains(s));
+    card.alternates.truncate(MAX_ALTERNATES);
     NewLinkPreview {
         url: url.to_owned(),
         details: (card.details != v1::LinkDetails::default()).then_some(card.details),
         status: PreviewStatus::Ready,
         title: card.title,
         description: card.description,
-        image_url: card.image.filter(|s| allowed(s)),
+        image_url: image,
+        alternates: card.alternates,
         site_name: card.site_name,
         expires_at: expiry(DAY),
     }
@@ -409,6 +427,7 @@ fn failed(url: &str) -> NewLinkPreview {
         title: None,
         description: None,
         image_url: None,
+        alternates: Vec::new(),
         site_name: None,
         details: None,
         expires_at: expiry(HOUR),
@@ -469,6 +488,70 @@ mod tests {
         assert!(card.image.is_none());
     }
 
+    #[test]
+    fn stored_addresses_are_usable_distinct_and_few() {
+        let list = |urls: &[&str]| urls.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let card = |image: &str, alternates: &[&str], images: &[&str]| super::Card {
+            title: Some("Pancakes".into()),
+            image: Some(image.into()),
+            alternates: list(alternates),
+            details: ss_proto::v1::LinkDetails {
+                images: list(images),
+                ..Default::default()
+            },
+            ..super::Card::default()
+        };
+        let (a, b, c, d) = (
+            "https://a.test/",
+            "https://b.test/",
+            "https://c.test/",
+            "https://d.test/",
+        );
+        let old = "http://old.test/";
+        for (card, image, alternates, images) in [
+            // Repeats and gallery photos aren't alternatives.
+            (card(a, &[a, b, c], &[a, b]), Some(a), vec![c], vec![b]),
+            (card(a, &[old, b, c, d], &[]), Some(a), vec![b, c], vec![]),
+            // An address that is never fetched gives way to the next one.
+            (card(old, &[old, b, c], &[d]), Some(b), vec![c], vec![d]),
+            (card(old, &[], &[c, d]), Some(c), vec![], vec![d]),
+            (card(old, &[old], &[old]), None, vec![], vec![]),
+        ] {
+            let row = super::stored("https://example.com/", card);
+            assert_eq!(row.image_url.as_deref(), image);
+            assert_eq!(row.alternates, alternates);
+            assert_eq!(row.details.unwrap_or_default().images, images);
+        }
+    }
+
+    #[test]
+    fn a_portrait_or_generic_map_has_no_alternatives() {
+        let portrait = "https://cdn.bsky.app/img/avatar_thumbnail/plain/liv";
+        let mut card = super::Card {
+            title: Some("Liv".into()),
+            image: Some(portrait.into()),
+            alternates: vec![portrait.replace("_thumbnail", "")],
+            ..super::Card::default()
+        };
+        let url = reqwest::Url::parse("https://bsky.app/profile/liv.test/post/1").unwrap();
+        super::provider_labels(&mut card, &url);
+        assert_eq!(card.details.avatar.as_deref(), Some(portrait));
+        let row = super::stored(url.as_str(), card);
+        assert_eq!((row.image_url, row.alternates), (None, vec![]));
+
+        let mut card = super::Card {
+            title: Some("Google Maps".into()),
+            image: Some("https://maps.example/logo.png".into()),
+            alternates: vec!["https://maps.example/small.png".into()],
+            ..super::Card::default()
+        };
+        let url = reqwest::Url::parse("https://www.google.com/maps/place/Bryggen").unwrap();
+        super::provider_labels(&mut card, &url);
+        let row = super::stored(url.as_str(), card);
+        assert_eq!(row.title.as_deref(), Some("Bryggen"));
+        assert_eq!((row.image_url, row.alternates), (None, vec![]));
+    }
+
     #[tokio::test]
     async fn a_message_deleted_before_its_preview_resolves_is_not_republished() {
         let pool = db::testing::pool().await;
@@ -487,6 +570,7 @@ mod tests {
                     title: Some("Hello".into()),
                     description: None,
                     image_url: None,
+                    alternates: Vec::new(),
                     site_name: None,
                     details: None,
                     expires_at: expiry(DAY),

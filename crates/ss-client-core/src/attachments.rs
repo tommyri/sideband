@@ -69,10 +69,20 @@ impl AttachmentSession {
     }
     /// Fetch a normalized still for a card linked to this visible message.
     /// The page string is only sent in the body to the verified server.
-    pub async fn thumbnail(&self, message: Id, page: &str, slot: u8) -> Result<Vec<u8>, Error> {
+    /// `alone` when the card shows only its main image, so the server can use
+    /// another of its photos if that one fails.
+    pub async fn thumbnail(
+        &self,
+        message: Id,
+        page: &str,
+        slot: u8,
+        alone: bool,
+    ) -> Result<Vec<u8>, Error> {
         let url = self
             .base
-            .join(&format!("api/v1/messages/{message}/thumbnail?slot={slot}"))
+            .join(&format!(
+                "api/v1/messages/{message}/thumbnail?slot={slot}&alone={alone}"
+            ))
             .map_err(|_| Error::Protocol("invalid thumbnail origin"))?;
         let response = self
             .http
