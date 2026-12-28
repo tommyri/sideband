@@ -166,6 +166,7 @@ export function useVisibleBlob(load: (signal: AbortSignal) => Promise<BlobData |
   const { container, visible } = useVisibility()
   const [media, setMedia] = useState<{
     url?: string
+    mime?: string
     title?: string
     failed?: boolean
     removed?: boolean
@@ -194,7 +195,7 @@ export function useVisibleBlob(load: (signal: AbortSignal) => Promise<BlobData |
         }
         const url = mediaBlob(item.data, item.mime)
         dispose.current = () => URL.revokeObjectURL(url)
-        setMedia({ url, title: item.title })
+        setMedia({ url, mime: item.mime, title: item.title })
       } catch {
         if (!signal.aborted) {
           dispose.current = null

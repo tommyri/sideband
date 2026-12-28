@@ -8,7 +8,10 @@ use crate::{
 use base64::Engine;
 pub use downloads::Downloads;
 use serde::{Deserialize, Serialize};
-use ss_client_core::{attachments::MAX_FILE_BYTES, v1};
+use ss_client_core::{
+    attachments::{MAX_FILE_BYTES, ThumbnailSize},
+    v1,
+};
 use ss_core::Id;
 use std::time::{Duration, Instant};
 use tauri::{Manager, State};
@@ -45,6 +48,8 @@ enum Preview {
         slot: u8,
         #[serde(default)]
         alone: bool,
+        #[serde(default)]
+        size: ThumbnailSize,
     },
     /// A picture in a post its author is still writing.
     Post {
@@ -216,14 +221,15 @@ async fn transfer(
         client.attachment_session().await.map_err(api_error)?
     };
     if let Some(preview) = &request.preview {
-        let bytes = match preview {
+        let still = match preview {
             Preview::Card { message, picture } => session.card_picture(*message, *picture).await,
             Preview::Link {
                 message,
                 url,
                 slot,
                 alone,
-            } => session.thumbnail(*message, url, *slot, *alone).await,
+                size,
+            } => session.thumbnail(*message, url, *slot, *alone, *size).await,
             Preview::Post {
                 webhook,
                 post,
@@ -235,9 +241,9 @@ async fn transfer(
             }
         }
         .map_err(transfer_error)?;
-        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let data = base64::engine::general_purpose::STANDARD.encode(still.bytes);
         return Ok(Transferred::Reply(
-            serde_json::json!({ "mime": "image/jpeg", "data": data }).to_string(),
+            serde_json::json!({ "mime": still.mime, "data": data }).to_string(),
         ));
     }
     if let Some(data) = &request.data {
@@ -395,10 +401,17 @@ mod tests {
             matches!(preview, Preview::Link { message, slot: 0, alone: false, .. } if message == id)
         );
         let preview: Preview = serde_json::from_value(
-            serde_json::json!({"message": id.to_string(), "url": url, "alone": true}),
+            serde_json::json!({"message": id.to_string(), "url": url, "alone": true, "size": "large"}),
         )
         .unwrap();
-        assert!(matches!(preview, Preview::Link { alone: true, .. }));
+        assert!(matches!(
+            preview,
+            Preview::Link {
+                alone: true,
+                size: ThumbnailSize::Large,
+                ..
+            }
+        ));
         let preview: Preview =
             serde_json::from_value(serde_json::json!({"message": id.to_string(), "picture": 2}))
                 .unwrap();

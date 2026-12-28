@@ -1,4 +1,5 @@
 import type { BridgePreview } from '../../lib/generated/BridgePreview'
+import type { ThumbnailSize } from './attachments'
 import { parseInvitationLink } from '../onboarding/invitation-link'
 import { nostrLink, safeLink } from './rich-model'
 
@@ -157,4 +158,17 @@ export function messageCards(text: string | undefined, previews: BridgePreview[]
     selected.add(key)
     return [{ preview, href: raw, invite }]
   })
+}
+
+// A picture in a compact card or beside others takes less room. `slot` is its
+// place on the card, and `dense` a screen with more than one pixel per point.
+export function thumbnailSize(card: {
+  compact: boolean
+  beside: boolean
+  slot: number
+  dense: boolean
+}): ThumbnailSize {
+  if (card.compact) return 'small'
+  if (card.beside) return card.dense || !card.slot ? 'medium' : 'small'
+  return card.dense ? 'large' : 'medium'
 }

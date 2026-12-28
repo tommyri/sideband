@@ -5,10 +5,18 @@ import { useDisplay } from '../display/preferences'
 import { useTime } from '../display/time'
 import { type Invitation, reviewInvitation } from '../onboarding/app-links'
 import { useVisibleBlob } from './useMedia'
-import { previewImage } from './attachments'
+import { fit, type Fit } from './artwork'
+import { previewImage, type ThumbnailSize } from './attachments'
 import { errorText, openChatLink } from './api'
 import { safeLink } from './rich-model'
-import { messageCards, previewLinks, provider, timeLabel, youtube } from './link-model'
+import {
+  messageCards,
+  previewLinks,
+  provider,
+  thumbnailSize,
+  timeLabel,
+  youtube,
+} from './link-model'
 import './link-cards.css'
 
 const music = new Set(['Spotify', 'SoundCloud', 'Apple Music'])
@@ -119,7 +127,8 @@ function Thumbnail({
   preview,
   slot = 0,
   alone = false,
-}: CardSource & { slot?: number; alone?: boolean }) {
+  size = 'small',
+}: CardSource & { slot?: number; alone?: boolean; size?: ThumbnailSize }) {
   const { url, title } = preview
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -128,10 +137,12 @@ function Thumbnail({
         url,
         ...(slot ? { slot } : {}),
         ...(alone ? { alone } : {}),
+        size,
       }),
-    [server, message, url, slot, alone],
+    [server, message, url, slot, alone, size],
   )
   const { container, media, fail, retry } = useVisibleBlob(load)
+  const [shown, setShown] = useState<Fit>()
   if (slot === 3)
     return (
       <span className="link-avatar" ref={container}>
@@ -143,9 +154,14 @@ function Thumbnail({
       </span>
     )
   return (
-    <div className="link-thumbnail" ref={container}>
+    <div className="link-thumbnail" data-fit={media?.url && shown} ref={container}>
       {media?.url ? (
-        <img src={media.url} alt={slot ? '' : title || 'Preview image'} onError={fail} />
+        <img
+          src={media.url}
+          alt={slot ? '' : title || 'Preview image'}
+          onLoad={(event) => setShown(fit(event.currentTarget, media.mime === 'image/webp'))}
+          onError={fail}
+        />
       ) : media?.failed ? (
         <>
           <div role="status">
@@ -180,12 +196,14 @@ function Card({
   href,
   invite,
   secondary,
+  dense,
 }: {
   source: CardSource
   identity: string
   href: string
   invite?: Invitation
   secondary: boolean
+  dense: boolean
 }) {
   const [hide, setHide] = useState(() => hidden.has(identity))
   const [error, setError] = useState('')
@@ -275,10 +293,18 @@ function Card({
         ? 1 + Math.min(1, d?.images ?? 0)
         : 1
     : 0
+  const size = (slot: number) =>
+    thumbnailSize({ compact: layout === 'compact', beside: count > 1, slot, dense })
   const gallery = count > 0 && (
     <div className="link-art" data-count={count}>
       {Array.from({ length: count }, (_, slot) => (
-        <Thumbnail key={imageUrl + ':' + slot} {...source} slot={slot} alone={count === 1} />
+        <Thumbnail
+          key={[imageUrl, slot, size(slot)].join(' ')}
+          {...source}
+          slot={slot}
+          alone={count === 1}
+          size={size(slot)}
+        />
       ))}
       {layout === 'album' && d?.count && d.count > count ? (
         <span className="link-badge">+{d.count - count}</span>
@@ -444,12 +470,20 @@ function Card({
   )
 }
 
-const compactWindow =
-  typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 900px)') : undefined
-function observeWindow(update: () => void) {
-  compactWindow?.addEventListener('change', update)
-  return () => compactWindow?.removeEventListener('change', update)
+function mediaQuery(query: string) {
+  const list = typeof window.matchMedia === 'function' ? window.matchMedia(query) : undefined
+  return {
+    observe(update: () => void) {
+      list?.addEventListener('change', update)
+      return () => list?.removeEventListener('change', update)
+    },
+    matches: () => list?.matches ?? false,
+  }
 }
+const compactWindow = mediaQuery('(max-width: 900px)')
+// Where a full card is wider than a medium thumbnail. It changes when the
+// window moves to another screen.
+const denseScreen = mediaQuery('(min-resolution: 1.25dppx)')
 
 export function LinkCards({
   server,
@@ -482,7 +516,8 @@ function CardList({
   message: string
   server: string
 }) {
-  const small = useSyncExternalStore(observeWindow, () => compactWindow?.matches ?? false)
+  const small = useSyncExternalStore(compactWindow.observe, compactWindow.matches)
+  const dense = useSyncExternalStore(denseScreen.observe, denseScreen.matches)
   return (
     <div className="chat-links">
       {cards.map(({ preview, href, invite }, i) => {
@@ -495,6 +530,7 @@ function CardList({
             href={href}
             invite={invite}
             secondary={i > 0 || (small && cards.length === 3)}
+            dense={dense}
           />
         )
       })}
