@@ -857,6 +857,7 @@ async fn link_previews_reach_another_member_live_and_in_text_and_voice_history()
             url: url.into(),
             title: Some(title.into()),
             image_url: Some(image.into()),
+            alternates: vec!["https://cdn.example.invalid/small.jpg".into()],
             description: Some("On the trail".into()),
             site_name: Some("Hiking".into()),
             details: Some(details.clone()),

@@ -923,7 +923,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "/api/v1/messages/{message_id}/thumbnail",
         perms_and(
             &["VIEW_CHANNEL"],
-            &["caller(", "authorized_image(", "current_cards("],
+            &["caller(", "authorized_images(", "current_cards("],
         ),
     ),
     (

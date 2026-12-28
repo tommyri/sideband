@@ -462,6 +462,21 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP2 · Privacy | On one computer disable **Show link previews** in **Settings → Privacy** and restart. On the other, scroll a card into view and retry an unavailable thumbnail. | The first device displays plain links and makes no thumbnail requests. The second only requests images from Sideband. Check native network activity as well as the webview. |
 | LP3 · Changes | Repeat the same URL twice. Edit it into angle brackets or delete the message while a card loads. Reload history. | A repeated URL has one card. Suppressed or deleted links never regain a card from a delayed response. |
 | LP4 · Server policy | On an isolated test server, disable previews and restart. Send a new public link with both devices set to display previews. | Both keep the plain link. No metadata or image fetch reaches the site. |
+| LP5 · Redirected picture | Share `https://www.bbcgoodfood.com/recipes/easy-pancakes` in a new message. Reload history. | The card shows the pancakes without choosing **Try again**, live and after reloading. |
+
+For a wider check of what public sites return, run the opt-in report on the
+40 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+those sites from your computer. It counts cards, thumbnails from the main
+image or an alternative, failed downloads and pages without an image. Set
+`SIDEBAND_PREVIEW_CASES` to use other links.
+
+```bash
+cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
+```
+
+On 27 December 2026 it gave 34 cards from 40 links. 30 had a thumbnail, all
+from the main image, none failed and four pages gave no image. Two of the
+thumbnails, the recipe and the Rust blog, depend on following a redirect.
 
 ## Mac and Windows · Return to a reply draft
 

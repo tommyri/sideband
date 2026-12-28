@@ -114,7 +114,11 @@ async fn preview_picture(
         .await?;
     let jpeg = state
         .thumbnails
-        .get(state.callers.perms.pool(), &picture, &picture)
+        .get(
+            state.callers.perms.pool(),
+            &picture,
+            std::slice::from_ref(&picture),
+        )
         .await
         .ok_or(HttpError::NotFound)?;
     Ok(jpeg_response(jpeg))

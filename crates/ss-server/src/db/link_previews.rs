@@ -27,6 +27,8 @@ pub struct NewLinkPreview {
     pub description: Option<String>,
     /// Preview image URL.
     pub image_url: Option<String>,
+    /// Other addresses for the preview image, best first.
+    pub alternates: Vec<String>,
     /// Site name.
     pub site_name: Option<String>,
     /// Additional structured metadata from a public preview.
@@ -41,7 +43,7 @@ pub fn url_hash(url: &str) -> [u8; 32] {
     Sha256::digest(url.as_bytes()).into()
 }
 
-const BY_HASH: &str = "SELECT url_hash, url, status, title, description, image_url, site_name, details, fetched_at, expires_at FROM link_previews WHERE url_hash = ?";
+const BY_HASH: &str = "SELECT url_hash, url, status, title, description, image_url, alternates, site_name, details, fetched_at, expires_at FROM link_previews WHERE url_hash = ?";
 
 /// Inserts or replaces the preview for `preview.url`.
 pub async fn upsert(
@@ -52,14 +54,15 @@ pub async fn upsert(
     let fetched_at = Timestamp::now().as_millis();
     db(sqlx::query(
         "INSERT INTO link_previews
-         (url_hash, url, status, title, description, image_url, site_name, details, fetched_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (url_hash, url, status, title, description, image_url, alternates, site_name, details, fetched_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (url_hash) DO UPDATE SET
             url = excluded.url,
             status = excluded.status,
             title = excluded.title,
             description = excluded.description,
             image_url = excluded.image_url,
+            alternates = excluded.alternates,
             site_name = excluded.site_name,
             details = excluded.details,
             fetched_at = excluded.fetched_at,
@@ -71,6 +74,12 @@ pub async fn upsert(
     .bind(&preview.title)
     .bind(&preview.description)
     .bind(&preview.image_url)
+    .bind(
+        (!preview.alternates.is_empty())
+            .then(|| serde_json::to_string(&preview.alternates))
+            .transpose()
+            .map_err(|_| Error::Corrupt("link alternates"))?,
+    )
     .bind(&preview.site_name)
     .bind(preview.details.as_ref().map(serde_json::to_string).transpose().map_err(|_| Error::Corrupt("link details"))?)
     .bind(fetched_at)
@@ -148,7 +157,7 @@ pub async fn ready_for_message(
     message_id: Id,
 ) -> Result<Vec<LinkPreview>, Error> {
     let rows = db(sqlx::query_as::<_, PreviewRow>(
-        "SELECT p.url_hash, p.url, p.status, p.title, p.description, p.image_url, p.site_name, p.details, p.fetched_at, p.expires_at
+        "SELECT p.url_hash, p.url, p.status, p.title, p.description, p.image_url, p.alternates, p.site_name, p.details, p.fetched_at, p.expires_at
          FROM message_links l
          JOIN link_previews p ON p.url_hash = l.url_hash
          WHERE l.message_id = ? AND p.status = 1
@@ -179,6 +188,7 @@ struct PreviewRow {
     title: Option<String>,
     description: Option<String>,
     image_url: Option<String>,
+    alternates: Option<String>,
     site_name: Option<String>,
     details: Option<String>,
     fetched_at: i64,
@@ -194,6 +204,13 @@ impl PreviewRow {
             title: self.title,
             description: self.description,
             image_url: self.image_url,
+            alternates: self
+                .alternates
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| Error::Corrupt("link alternates"))?
+                .unwrap_or_default(),
             site_name: self.site_name,
             details: self
                 .details
@@ -245,6 +262,7 @@ mod tests {
                 title: Some("Example".into()),
                 description: None,
                 image_url: None,
+                alternates: vec!["https://example.com/b.png".into()],
                 site_name: Some("Example".into()),
                 details: None,
                 expires_at: ss_core::Timestamp::from_millis(100),
@@ -253,6 +271,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(created.url_hash, super::url_hash(url));
+        assert_eq!(created.alternates, ["https://example.com/b.png"]);
         let updated = upsert(
             &mut conn,
             NewLinkPreview {
@@ -261,6 +280,7 @@ mod tests {
                 title: None,
                 description: None,
                 image_url: None,
+                alternates: Vec::new(),
                 site_name: None,
                 details: None,
                 expires_at: ss_core::Timestamp::from_millis(200),
@@ -269,6 +289,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(updated.status, PreviewStatus::Failed);
+        assert_eq!(updated.alternates, Vec::<String>::new());
         link(&mut conn, message.id, url, 0).await.unwrap();
         link(&mut conn, message.id, url, 2).await.unwrap();
         assert_eq!(links(&mut conn, message.id).await.unwrap()[0].position, 2);
