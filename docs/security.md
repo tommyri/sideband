@@ -703,6 +703,9 @@ layers:
    together, and at most four apps at work. Over a limit, Sideband ends the
    hidden page's process and stops the app that caused it. If the desktop
    can't measure that process, no app runs.
+6. **Only tested systems.** No app runs on a system or web engine older than
+   the oldest one that passed these attacks, or on an Intel Mac. Newer ones may
+   run apps before they are tested.
 
 Development builds have the same layers. Hostile apps are part of the desktop's
 browser tests (`apps/desktop/e2e/apps.mjs`), which also check that the same

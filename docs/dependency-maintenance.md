@@ -18,7 +18,6 @@ workspaces passed their separate advisory checks.
 
 | Remaining update | What to verify before adopting it |
 | --- | --- |
-| Tauri runtime, build tools, window state, API and CLI | Move GTK, GDK Wayland and GDK X11 bindings together. Verify window state, screen sharing and packaging. |
 | `hang`, `moq-net`, `moq-video` and `quinn-udp` | Preserve the matched media versions and Quinn's UDP backend. Retest live playback and transport. |
 | `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
 | `bip39` and `moxcms` | Review incompatible releases against profile recovery and upload validation tests. |
@@ -34,6 +33,12 @@ so `deny.toml` allows that crate's BSL-1.0 licence.
 local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
 at 6.9 or later, since the exception hides older versions of it too. Remove the
 exception when the Tauri plugins and `moq-video` move to `zbus` 6.
+
+Tauri moved to 2.13 on the same day. Its Rust crates, `@tauri-apps/api` and
+`@tauri-apps/cli` share a minor version. On Linux, `gtk`, `gdkx11-sys` and
+`gdkwayland-sys` in `apps/desktop/src-tauri/Cargo.toml` must match the versions
+that Tauri uses, so move them together. Verify window state, the tray, file
+dialogs, screen sharing and packaging after each such update.
 
 `moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
 with the 0.22 releases of `hang` and `moq-video`, whose public types come from

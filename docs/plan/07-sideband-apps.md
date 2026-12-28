@@ -237,6 +237,24 @@ so limit how often it may before apps are drawn.
   up later, outside every limit.
 - **If Sideband can't measure the page, no app runs.**
 
+#### Where apps run
+
+Only where every attack has been tried, or on something newer:
+
+| System | Oldest that may run apps |
+|---|---|
+| macOS | 15, the oldest that Sideband opens on, with Apple silicon |
+| Windows | 11 version 24H2, with WebView2 158 |
+| Linux | WebKitGTK 2.52 |
+
+- **Everywhere else, no app starts,** and the reason is given. Chat and voice still work.
+- **Newer versions may run apps before anyone has tested them.** WebView2 gets a new version
+  every few weeks, and each would turn apps off. The checks above still hold there: no
+  policy, a worker that can't be emptied or a page that can't be measured means no apps.
+- **Intel Macs are left out** until the tests have passed on one. GitHub has them for CI.
+
+The numbers are in `apps/desktop/src-tauri/src/apps/system.rs`.
+
 #### When an app is stopped
 
 Approved on 27 December 2026 and drawn in the [workspace](../design/README.md), under

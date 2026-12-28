@@ -110,7 +110,7 @@ impl AppFailure {
             message: message.chars().take(500).collect(),
         }
     }
-    fn failed(message: &str) -> Self {
+    pub fn failed(message: &str) -> Self {
         Self::new(Why::Failed, message)
     }
     pub fn stopped() -> Self {
