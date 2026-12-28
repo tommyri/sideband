@@ -19,17 +19,35 @@ after(async () => {
 const SIZES = { room: [1118, 840], compact: [760, 540], card: [570, 400], beside: [386, 800] }
 async function open(t, query, size = 'room', options = {}) {
   const [width, height] = SIZES[size]
-  const page = await browser.newPage({ viewport: { width, height }, ...options })
+  const { lateFonts, ...context } = options
+  const page = await browser.newPage({ viewport: { width, height }, ...context })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   t.after(() => assert.deepEqual(errors, []))
+  if (lateFonts) {
+    // Until then, a font that is much wider.
+    await page.addInitScript(() =>
+      addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style')
+        style.textContent = ':root { font-family: Inter, monospace !important }'
+        document.head.append(style)
+      }),
+    )
+    await page.route('**/*.woff2', async (route) => {
+      await new Promise((done) => setTimeout(done, 700))
+      await route.continue()
+    })
+  }
   const where = size === 'compact' ? 'room' : size
   const url = `http://127.0.0.1:${server.httpServer.address().port}/e2e/scenes.html`
   await page.goto(`${url}?bare&where=${where}&${query}`)
   await page.locator('.scene, .app-stopped').first().waitFor()
-  await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  })
   if (process.env.CHAT_SHOTS)
     await page.screenshot({
       path: `${process.env.CHAT_SHOTS}/scene-${query.replace(/code=.*/, 'own').replace(/\W+/g, '-')}-${size}.png`,
@@ -147,8 +165,8 @@ test('a chart has details that are not buttons', async (t) => {
 })
 
 test('twenty people have room, and never stand on something to press', async (t) => {
-  for (const size of ['room', 'compact']) {
-    const page = await open(t, 'app=pip&many', size)
+  for (const [size, lateFonts] of [['room'], ['compact'], ['compact', true]]) {
+    const page = await open(t, 'app=pip&many', size, { lateFonts })
     const boxes = (selector) =>
       page.locator(selector).evaluateAll((all) =>
         all.map((one) => {
@@ -225,8 +243,8 @@ test('words can be read in any colour', async (t) => {
   assert.equal(looks[2][1], 'rgb(20, 24, 29)')
 })
 
-test('words stay inside a small frame', async (t) => {
-  const page = await open(t, 'app=ocean', 'card')
+test('words stay inside a small frame, also when their font comes late', async (t) => {
+  const page = await open(t, 'app=ocean', 'card', { lateFonts: true })
   const frame = await page.locator('.scene').boundingBox()
   const labels = await page.locator('.scene-label > span').all()
   assert.equal(labels.length, 5)
@@ -234,6 +252,12 @@ test('words stay inside a small frame', async (t) => {
     const { x, width } = await label.boundingBox()
     assert.ok(x >= frame.x && x + width <= frame.x + frame.width, `${x}`)
   }
+  // Everything stands where it would have with the font from the start.
+  const places = (page) =>
+    page
+      .locator('.scene-label, .scene-name, .scene-person')
+      .evaluateAll((all) => all.map((one) => [one.textContent, one.style.transform]))
+  assert.deepEqual(await places(page), await places(await open(t, 'app=ocean', 'card')))
 })
 
 test('things travel, and with reduced motion a trail shows where from', async (t) => {
@@ -266,13 +290,67 @@ test('things travel, and with reduced motion a trail shows where from', async (t
       assert.ok(places > 10, `${places} places`)
       assert.equal(await page.locator('.scene-trail').count(), 0)
       // Changing the size of the window isn't movement.
+      const steps = page.evaluate(
+        () =>
+          new Promise((done) => {
+            const person = document.querySelector('[data-stop="id alex"]')
+            const seen = new Set()
+            const start = performance.now()
+            const look = () => {
+              seen.add(person.style.transform + ' ' + getComputedStyle(person).transform)
+              if (performance.now() - start < 1000) requestAnimationFrame(look)
+              else done(seen.size)
+            }
+            look()
+          }),
+      )
       await page.setViewportSize({ width: 900, height: 700 })
-      await page.waitForTimeout(50)
-      const now = await at(page)
-      await page.waitForTimeout(300)
-      assert.deepEqual(await at(page), now)
+      // The width and the height can change one after the other.
+      const count = await steps
+      assert.ok(count >= 2 && count <= 3, `${count} places`)
     }
   }
+})
+
+test('people who pass each other travel, and the keyboard follows them', async (t) => {
+  const scene = `[
+    { person: 'mina', id: 'mina', x: data.fed === 1 ? 350 : 50, y: 100, moves: 'travel' },
+    { person: 'owen', id: 'owen', x: 200, y: 200, moves: 'travel' },
+    { person: 'jules', id: 'jules', x: data.fed === 1 ? 50 : 350, y: 100, moves: 'travel' },
+    data.fed === 1 && { person: 'noah', id: 'noah', x: 200, y: 40, moves: 'enter' },
+  ]`
+  const page = await open(t, code(scene))
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(page), 'Mina')
+  const seen = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const seen = { mina: new Set(), jules: new Set() }
+        let arrivals = 0
+        document.addEventListener('animationstart', () => arrivals++)
+        const start = performance.now()
+        const look = () => {
+          for (const name in seen) {
+            const person = document.querySelector(`[data-stop="id ${name}"]`)
+            seen[name].add(Math.round(person.getBoundingClientRect().left))
+          }
+          if (performance.now() - start < 1500) requestAnimationFrame(look)
+          else done([seen.mina.size, seen.jules.size, arrivals])
+        }
+        world.change('fed', 1)
+        look()
+      }),
+  )
+  assert.ok(seen[0] > 10 && seen[1] > 10, `${seen} places`)
+  // The picture and the name, once each.
+  assert.equal(seen[2], 2)
+  assert.equal(await focused(page), 'Mina')
+  const order = await page
+    .locator('[data-stop]')
+    .evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')))
+  assert.deepEqual(order, ['Jules', 'Noah', 'Owen, talking', 'Mina'])
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await focused(page), 'Jules')
 })
 
 test('an app that is too busy is slowed down and ends with the newest picture', async (t) => {

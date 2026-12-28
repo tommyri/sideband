@@ -73,6 +73,17 @@ const watchMotion = (changed: () => void) => {
   return () => query?.removeEventListener('change', changed)
 }
 
+// Words get another size once their font has loaded.
+let fonts = 0
+const watchFonts = (changed: () => void) => {
+  const loaded = () => {
+    fonts++
+    changed()
+  }
+  document.fonts?.addEventListener('loadingdone', loaded)
+  return () => document.fonts?.removeEventListener('loadingdone', loaded)
+}
+
 export const Scene = memo(function Scene({ server, scene, at, presses, openProfile }: SceneProps) {
   const frame = useRef<HTMLDivElement>(null)
   const drawing = useRef<SVGSVGElement>(null)
@@ -84,6 +95,7 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
   // After Escape, the next Tab goes past the scene.
   const [left, setLeft] = useState(false)
   const still = useSyncExternalStore(watchMotion, () => reduced()?.matches ?? false)
+  const font = useSyncExternalStore(watchFonts, () => fonts)
   const { moving, trails } = useMovement(scene, still)
   const { things, byKey } = useMemo(() => findThings(scene.shapes), [scene])
 
@@ -114,10 +126,10 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
       setLayout(
         measure(frame.current!, drawing.current!, { scene, things, people, who, size, scale }),
       )
-  }, [scene, things, people, who, size, scale, moving])
+  }, [scene, things, people, who, size, scale, moving, font])
 
   // From left to right, then from top to bottom.
-  const stops = useMemo(() => {
+  const sorted = useMemo(() => {
     const middle = (rect?: Rect) =>
       rect ? [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2] : [0, 0]
     return [
@@ -128,6 +140,7 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
       }),
     ].sort((a, b) => a.at[0]! - b.at[0]! || a.at[1]! - b.at[1]!)
   }, [things, people, layout])
+  const stops = useCalmOrder(sorted, moving)
   const first = stops.some(({ key }) => key === chosen) ? chosen : stops[0]?.key
   useKeptFocus(frame, focused, stops)
 
@@ -287,8 +300,15 @@ const Arriving = createContext(false)
 const Fresh = Arriving.Provider
 function useArrived(moves?: string) {
   const later = useContext(Arriving)
-  const [arrived] = useState(later)
-  return (moves === 'enter' && arrived) || undefined
+  const [arrived, setArrived] = useState(later)
+  return {
+    'data-moves': moves,
+    'data-arrived': (moves === 'enter' && arrived) || undefined,
+    // Only once, also if the element gets another place in the page.
+    onAnimationEnd: (event: React.AnimationEvent) => {
+      if (event.target === event.currentTarget) setArrived(false)
+    },
+  }
 }
 
 const Shapes = memo(function Shapes({ shapes }: { shapes: Shape[] }) {
@@ -297,7 +317,7 @@ const Shapes = memo(function Shapes({ shapes }: { shapes: Shape[] }) {
 
 function OneShape({ shape }: { shape: Shape }) {
   const { matrix, fade, moves, touch, kind } = shape
-  const arrived = useArrived(moves)
+  const arrival = useArrived(moves)
   const common = {
     // As a style and not as an attribute, so that it can move there.
     style: {
@@ -306,8 +326,7 @@ function OneShape({ shape }: { shape: Shape }) {
         : {}),
       ...(fade < 1 && { opacity: fade }),
     },
-    'data-moves': moves,
-    'data-arrived': arrived,
+    ...arrival,
     'data-thing': touch && shape.key,
     'data-presses': (touch?.action && true) || undefined,
   }
@@ -363,7 +382,7 @@ function Words({
   scale: number
   look?: Look
 }) {
-  const arrived = useArrived(item.moves)
+  const arrival = useArrived(item.moves)
   const label = item.kind === 'label'
   const tall = label && item.tall * scale * Math.hypot(item.matrix[0], item.matrix[1])
   return (
@@ -376,8 +395,7 @@ function Words({
       data-key={item.key}
       data-style={label ? item.style : undefined}
       data-align={label ? item.align : 'center'}
-      data-moves={item.moves}
-      data-arrived={arrived}
+      {...arrival}
       style={{
         transform: `translate(${x + (look?.dx ?? 0)}px, ${y + (look?.dy ?? 0)}px)`,
         opacity: item.fade < 1 ? item.fade : undefined,
@@ -425,9 +443,8 @@ function Person({
   state: ReturnType<Presses['state']>
   common: object
 }) {
-  const arrived = useArrived(item.moves)
+  const moves = useArrived(item.moves)
   const { x, y, r } = spot
-  const moves = { 'data-moves': item.moves, 'data-arrived': arrived }
   const more = details && (sayState(state) || item.more)
   const opacity = item.fade < 1 ? item.fade : undefined
   return (
@@ -593,6 +610,22 @@ function useKeptFocus(
     if (last.current && lost && stops.some(({ key }) => key === last.current))
       focusStop(frame.current!, last.current)
   }, [frame, stops])
+}
+
+/**
+ * An element that changes place in the page stops moving at once. So the order
+ * waits until nothing moves, and what is new goes last until then.
+ */
+function useCalmOrder<T extends { key: string }>(sorted: T[], moving: boolean) {
+  const [order, setOrder] = useState<string[]>([])
+  if (!moving && (order.length !== sorted.length || sorted.some(({ key }, i) => key !== order[i])))
+    setOrder(sorted.map(({ key }) => key))
+  return useMemo(() => {
+    if (!moving) return sorted
+    const at = new Map(order.map((key, i) => [key, i]))
+    const place = ({ key }: T) => at.get(key) ?? order.length
+    return [...sorted].sort((a, b) => place(a) - place(b))
+  }, [sorted, moving, order])
 }
 
 // Movement -------------------------------------------------------------------
