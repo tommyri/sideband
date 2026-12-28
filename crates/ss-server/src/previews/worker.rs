@@ -183,32 +183,15 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     {
         parse::merge_oembed(&mut card, &doc.body, &doc.url);
     }
-    provider_labels(&mut card, &page.url);
+    provider_labels(&mut card, &page.url, &page.body);
     card.oembed = None;
     Some(card)
 }
 
-fn provider_labels(card: &mut Card, url: &reqwest::Url) {
+fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
+    super::bluesky::apply(card, url, body);
+    super::maps::apply(card, url);
     match url.host_str() {
-        Some("bsky.app") => {
-            if let (Some(name), Some(handle)) = (&mut card.details.author, &card.details.handle)
-                && let Some(display) = name.strip_suffix(&format!(" ({handle})"))
-            {
-                *name = display.to_owned();
-            }
-            if card
-                .image
-                .as_deref()
-                .is_some_and(|s| s.starts_with("https://cdn.bsky.app/img/avatar_thumbnail/"))
-            {
-                // The other addresses are of the portrait too, not the post.
-                card.details.avatar = card.image.take();
-                card.alternates.clear();
-            }
-            if !url.path().contains("/post/") {
-                card.details.kind = Some("profile".into());
-            }
-        }
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
             if card.title.as_deref() == Some("Reddit") =>
         {
@@ -243,86 +226,7 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url) {
                 );
             }
         }
-        _ => map_labels(card, url),
-    }
-}
-
-// A directions page may have only a generic title. Read explicit place
-// labels from the final Maps URL without geocoding or requesting tiles.
-fn map_labels(card: &mut Card, url: &reqwest::Url) {
-    let host = url
-        .host_str()
-        .unwrap_or_default()
-        .trim_start_matches("www.");
-    if !(host == "maps.google.com"
-        || (host == "google.com" && (url.path() == "/maps" || url.path().starts_with("/maps/"))))
-    {
-        return;
-    }
-    let param = |key: &str| {
-        url.query_pairs()
-            .find(|(k, v)| k == key && !v.trim().is_empty())
-            .map(|(_, v)| v.chars().take(140).collect::<String>())
-    };
-    let mut paths = url
-        .path_segments()
-        .into_iter()
-        .flatten()
-        .skip(2)
-        .take(2)
-        .map(|part| {
-            percent_encoding::percent_decode_str(&part.replace('+', " "))
-                .decode_utf8_lossy()
-                .chars()
-                .take(140)
-                .collect::<String>()
-        })
-        .filter(|label| {
-            !label.is_empty() && !label.starts_with('@') && !label.starts_with("data=")
-        });
-    let first = paths.next();
-    let destination = param("destination").or_else(|| {
-        url.path()
-            .starts_with("/maps/dir/")
-            .then(|| paths.next())
-            .flatten()
-    });
-    let directions = url.path().starts_with("/maps/dir/") || destination.is_some();
-    if directions {
-        card.details.kind = Some("directions".into());
-    }
-    if card
-        .title
-        .as_deref()
-        .is_some_and(|t| !t.eq_ignore_ascii_case("Google Maps"))
-    {
-        return;
-    }
-    let title = if let Some(end) = destination {
-        Some(param("origin").or(first).map_or_else(
-            || format!("Directions to {end}"),
-            |start| format!("{start} to {end}"),
-        ))
-    } else {
-        param("query").or_else(|| param("q")).or_else(|| {
-            if url.path().starts_with("/maps/place/") {
-                first
-            } else {
-                None
-            }
-        })
-    };
-    if let Some(title) = title {
-        card.title = Some(title);
-        card.image = None;
-        card.alternates.clear();
-        card.description = match param("travelmode").as_deref() {
-            Some("walking") => Some("Walking directions".into()),
-            Some("driving") => Some("Driving directions".into()),
-            Some("bicycling") => Some("Cycling directions".into()),
-            Some("transit") => Some("Transit directions".into()),
-            _ => None,
-        };
+        _ => {}
     }
 }
 
@@ -478,15 +382,6 @@ mod tests {
             assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
         }
     }
-    #[test]
-    fn map_directions_keep_labels_without_guessing_a_thumbnail() {
-        let mut card = super::Card::default();
-        let url=reqwest::Url::parse("https://www.google.com/maps/dir/?api=1&origin=Bryggen&destination=Fl%C3%B8ibanen&travelmode=walking").unwrap();
-        super::map_labels(&mut card, &url);
-        assert_eq!(card.title.as_deref(), Some("Bryggen to Fløibanen"));
-        assert_eq!(card.description.as_deref(), Some("Walking directions"));
-        assert!(card.image.is_none());
-    }
 
     #[test]
     fn stored_addresses_are_usable_distinct_and_few() {
@@ -522,34 +417,6 @@ mod tests {
             assert_eq!(row.alternates, alternates);
             assert_eq!(row.details.unwrap_or_default().images, images);
         }
-    }
-
-    #[test]
-    fn a_portrait_or_generic_map_has_no_alternatives() {
-        let portrait = "https://cdn.bsky.app/img/avatar_thumbnail/plain/liv";
-        let mut card = super::Card {
-            title: Some("Liv".into()),
-            image: Some(portrait.into()),
-            alternates: vec![portrait.replace("_thumbnail", "")],
-            ..super::Card::default()
-        };
-        let url = reqwest::Url::parse("https://bsky.app/profile/liv.test/post/1").unwrap();
-        super::provider_labels(&mut card, &url);
-        assert_eq!(card.details.avatar.as_deref(), Some(portrait));
-        let row = super::stored(url.as_str(), card);
-        assert_eq!((row.image_url, row.alternates), (None, vec![]));
-
-        let mut card = super::Card {
-            title: Some("Google Maps".into()),
-            image: Some("https://maps.example/logo.png".into()),
-            alternates: vec!["https://maps.example/small.png".into()],
-            ..super::Card::default()
-        };
-        let url = reqwest::Url::parse("https://www.google.com/maps/place/Bryggen").unwrap();
-        super::provider_labels(&mut card, &url);
-        let row = super::stored(url.as_str(), card);
-        assert_eq!(row.title.as_deref(), Some("Bryggen"));
-        assert_eq!((row.image_url, row.alternates), (None, vec![]));
     }
 
     #[tokio::test]
@@ -633,3 +500,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "provider_tests.rs"]
+mod provider_tests;

@@ -397,7 +397,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connections | address | 64 open | closed on accept |
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
 | Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
-| Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 256 KiB output | image unavailable, link remains usable |
+| Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 512 KiB output | image unavailable, link remains usable |
 | Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
@@ -814,13 +814,39 @@ Images require public HTTPS on port 443. Each address may redirect up to
 three times, and every hop passes the same HTTPS, port, credential, host rule
 and DNS checks as the first. The server
 accepts PNG, JPEG, GIF and WebP images of at most 12 million pixels and
-8,192 pixels on each axis. It re-encodes a single frame as a JPEG up to
-640 × 480, discarding metadata and trailing data. Readers share a bounded
-in-memory cache of 96 entries. An entry holds the result for a picture and its
-alternatives, so a broken main image isn't requested again for each reader.
+8,192 pixels on each axis. It re-encodes a single frame, discarding metadata
+and trailing data. The app asks for one of three fixed sizes, at most
+320 × 480, 640 × 960 or 1040 × 1560 pixels, and can't ask for any other. The
+result is a JPEG, or a lossless WebP when the image is transparent in places.
+One over 512 KiB is made smaller until it fits. Readers share a bounded
+in-memory cache of 96 entries, so at most 48 MiB. An entry holds the result
+for one size of a picture and its alternatives, so a broken main image isn't
+requested again for each reader. Another size is downloaded separately.
 Successful images expire after 24 hours,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
+
+Some providers need care so a picture is never passed off as something else.
+Sideband only uses what they answer to an ordinary request without an account.
+
+- **Bluesky:** a post shows its own photos or the still of its video. When it
+  has neither, Bluesky offers the author's portrait, which is only used as a
+  portrait. Profile banners are ignored, and so is the artwork of a link in
+  the post, which belongs to the linked page. Bluesky doesn't list the
+  pictures of a quoted post.
+- **Nostr:** a note's pictures come from its signed text and `imeta` tags,
+  including the still of a video. A tag's `fallback` addresses count as other
+  addresses for the main image. Pictures in a quoted note aren't shown.
+- **X:** posts have a text card only. The page has no metadata and the public
+  oEmbed answer has no picture. Pictures would need the X API and a
+  credential, which is a separate decision.
+- **Google Maps:** labels come from the address after redirects. Google's map
+  is shown only when it is centred on the view in that address and contains
+  the place or stops the address gives positions for. Otherwise Google draws
+  the area around the server, which would be wrong and hint at where the
+  server is, so the card has text only. A link that ends on `maps.google.com`
+  can stop at Google's consent page and then has no card. A map for every
+  place would need a Google Maps Platform key, also a separate decision.
 
 ### Cards from bots and webhooks
 

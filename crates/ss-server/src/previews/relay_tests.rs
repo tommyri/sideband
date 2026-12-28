@@ -77,7 +77,7 @@ fn profile_event(keys: &Keys, name: &str, time: u64) -> Event {
 #[tokio::test]
 async fn note_author_and_quote_can_live_on_three_different_relays() {
     let keys = Keys::generate();
-    let quote = EventBuilder::new(Kind::TextNote, "The original")
+    let quote = EventBuilder::new(Kind::TextNote, "The original https://quoted.test/photo.jpg")
         .finalize(&Keys::generate())
         .unwrap();
     let note = EventBuilder::new(Kind::TextNote, "Interesting")
@@ -99,7 +99,12 @@ async fn note_author_and_quote_can_live_on_three_different_relays() {
     let card = fetch(&client, query, deadline).await.unwrap();
     assert_eq!(card.description.as_deref(), Some("Interesting"));
     assert_eq!(card.details.author.as_deref(), Some("Ada"));
-    assert_eq!(card.details.quote.as_deref(), Some("The original"));
+    assert_eq!(
+        card.details.quote.as_deref(),
+        Some("The original https://quoted.test/photo.jpg")
+    );
+    // A picture in the quoted post is not a picture of this one.
+    assert_eq!((card.image, card.details.images), (None, vec![]));
 }
 
 #[tokio::test]

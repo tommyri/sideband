@@ -277,32 +277,69 @@ fn image(raw: &str) -> Option<String> {
     super::thumbnail::valid_url(&url).then(|| url.to_string())
 }
 
-fn post_images(event: &Event) -> Vec<String> {
-    let mut images = Vec::new();
-    let tagged = event.tags.iter().filter_map(|t| {
-        let [key, fields @ ..] = t.as_slice() else {
-            return None;
-        };
-        if key != "imeta" {
-            return None;
+/// A picture the author attached to a note.
+struct Picture {
+    url: String,
+    /// Copies of the same file on other hosts.
+    copies: Vec<String>,
+}
+
+/// NIP-92 describes a file by type, so its address needs no extension.
+fn attachment(fields: &[String]) -> Option<Picture> {
+    let field = |name: &'static str| {
+        fields
+            .iter()
+            .filter_map(move |field| field.split_once(' ').filter(|(key, _)| *key == name))
+            .map(|(_, value)| value.trim())
+    };
+    let url = field("url").next()?;
+    match field("m").next().map(str::to_ascii_lowercase).as_deref() {
+        Some("image/jpeg" | "image/png" | "image/webp" | "image/gif") => {}
+        // A video can come with a still.
+        Some(kind) if kind.starts_with("video/") => {
+            let still = field("image").chain(field("thumb")).find_map(image)?;
+            return Some(Picture {
+                url: still,
+                copies: Vec::new(),
+            });
         }
-        fields.iter().find_map(|f| f.strip_prefix("url "))
+        Some(kind) if kind.contains('/') => return None,
+        _ if has_image_extension(url) => {}
+        _ => return None,
+    }
+    Some(Picture {
+        url: image(url)?,
+        copies: field("fallback").filter_map(image).take(2).collect(),
+    })
+}
+
+fn has_image_extension(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let path = path.to_ascii_lowercase();
+    [".jpg", ".jpeg", ".png", ".webp", ".gif"]
+        .iter()
+        .any(|extension| path.ends_with(extension))
+}
+
+fn post_images(event: &Event) -> Vec<Picture> {
+    let mut images: Vec<Picture> = Vec::new();
+    let tagged = event.tags.iter().filter_map(|t| match t.as_slice() {
+        [key, fields @ ..] if key == "imeta" => attachment(fields),
+        _ => None,
     });
-    for value in tagged.chain(
-        event
-            .content
-            .split_whitespace()
-            .filter(|v| v.starts_with("https://")),
-    ) {
-        if let Some(url) = image(value)
-            && url.split(['?', '#']).next().is_some_and(|path| {
-                [".jpg", ".jpeg", ".png", ".webp", ".gif"]
-                    .iter()
-                    .any(|ext| path.to_ascii_lowercase().ends_with(ext))
+    let written = event
+        .content
+        .split_whitespace()
+        .filter(|v| v.starts_with("https://") && has_image_extension(v))
+        .filter_map(|v| {
+            Some(Picture {
+                url: image(v)?,
+                copies: Vec::new(),
             })
-            && !images.contains(&url)
-        {
-            images.push(url);
+        });
+    for picture in tagged.chain(written) {
+        if images.iter().all(|known| known.url != picture.url) {
+            images.push(picture);
             if images.len() == 2 {
                 break;
             }
@@ -347,13 +384,18 @@ fn public_card(event: &Event) -> Option<Card> {
             let body = event
                 .content
                 .split_whitespace()
-                .filter(|s| !images.iter().any(|v| v == s))
+                .filter(|s| {
+                    !image(s).is_some_and(|url| images.iter().any(|picture| picture.url == url))
+                })
                 .collect::<Vec<_>>()
                 .join(" ");
             card.description = text(&body, 500);
             let mut images = images.into_iter();
-            card.image = images.next();
-            card.details.images = images.collect();
+            if let Some(main) = images.next() {
+                card.image = Some(main.url);
+                card.alternates = main.copies;
+            }
+            card.details.images = images.map(|picture| picture.url).collect();
             if card.image.is_none() && card.description.is_none() {
                 return None;
             }
@@ -522,6 +564,58 @@ mod tests {
             .finalize(&keys)
             .unwrap();
         assert!(!verified(&Filter::new(), &protected));
+    }
+
+    #[test]
+    fn image_metadata_names_pictures_and_their_copies() {
+        let keys = Keys::generate();
+        let note = |text: &str, media: &[&[&str]]| {
+            let tags = media.iter().map(|fields| {
+                Tag::parse(std::iter::once("imeta").chain(fields.iter().copied())).unwrap()
+            });
+            let event = EventBuilder::new(Kind::TextNote, text)
+                .tags(tags)
+                .finalize(&keys)
+                .unwrap();
+            assert!(verified(&Filter::new().id(event.id), &event));
+            public_card(&event).unwrap()
+        };
+        // The type is enough. A blob address often has no extension.
+        let card = note(
+            "Harbour https://blobs.test/1f2e",
+            &[&[
+                "url https://blobs.test/1f2e",
+                "m image/jpeg",
+                "alt Boats",
+                "fallback http://plain.test/1f2e",
+                "fallback https://copy.test/1f2e.jpg",
+            ]],
+        );
+        assert_eq!(card.description.as_deref(), Some("Harbour"));
+        assert_eq!(card.image.as_deref(), Some("https://blobs.test/1f2e"));
+        assert_eq!(card.alternates, ["https://copy.test/1f2e.jpg"]);
+        assert_eq!(card.details.images, Vec::<String>::new());
+
+        // A video shows its still, or nothing. Other files never do.
+        let clip = "url https://blobs.test/clip";
+        let still = "image https://blobs.test/still.jpg";
+        for (fields, shown) in [
+            (
+                &[clip, "m video/mp4", still] as &[_],
+                Some("https://blobs.test/still.jpg"),
+            ),
+            (&[clip, "m video/mp4"], None),
+            (&["url https://blobs.test/a.svg", "m image/svg+xml"], None),
+            (&["url https://blobs.test/a", "x 1f2e"], None),
+            (&["url http://blobs.test/a.png", "m image/png"], None),
+            (&["m image/png"], None),
+        ] {
+            assert_eq!(
+                note("Post", &[fields]).image.as_deref(),
+                shown,
+                "{fields:?}"
+            );
+        }
     }
 
     #[test]

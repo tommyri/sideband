@@ -463,20 +463,31 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP3 · Changes | Repeat the same URL twice. Edit it into angle brackets or delete the message while a card loads. Reload history. | A repeated URL has one card. Suppressed or deleted links never regain a card from a delayed response. |
 | LP4 · Server policy | On an isolated test server, disable previews and restart. Send a new public link with both devices set to display previews. | Both keep the plain link. No metadata or image fetch reaches the site. |
 | LP5 · Redirected picture | Share `https://www.bbcgoodfood.com/recipes/easy-pancakes` in a new message. Reload history. | The card shows the pancakes without choosing **Try again**, live and after reloading. |
+| LP6 · Sharp thumbnails | On a high-density screen, share an article with a large photo and a link whose picture is a transparent logo. Move the window to an ordinary screen and back. | The photo is as sharp as the text around it on both screens. The logo has no black or white box and no fringe around its edges. |
+| LP7 · Post pictures | Share a Bluesky post with one photo, one with several, a text post, a profile and a post that quotes a photo. Share an X post with a photo. Share Nostr notes with a photo and with a quote. | Photos appear below the text of their own post. Author portraits stay in the round frame. A quoted post's photo and a profile's banner never appear as the post's picture. X shows text only. |
+| LP8 · Maps pictures | In Google Maps on a computer, share a place and a route with the map in view. Also share a place name without a map position, and a place from a phone. Compare desktop and compact widths. | Each card keeps the place or route name and opens the shared address. A picture shows the area of that place or route. Without a map position the card has text only, never a map of somewhere else. |
 
 For a wider check of what public sites return, run the opt-in report on the
-40 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
-those sites from your computer. It counts cards, thumbnails from the main
-image or an alternative, failed downloads and pages without an image. Set
+63 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+those sites from your computer. It counts cards, pages it couldn't reach,
+pages without usable metadata, thumbnails from the main image or an
+alternative, failed downloads and cards without an image. Set
 `SIDEBAND_PREVIEW_CASES` to use other links.
 
 ```bash
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 27 December 2026 it gave 34 cards from 40 links. 30 had a thumbnail, all
-from the main image, none failed and four pages gave no image. Two of the
-thumbnails, the recipe and the Rust blog, depend on following a redirect.
+On 28 December 2026 it gave 56 cards from 63 links. 40 had a thumbnail, all
+from the main image. Six pages couldn't be reached and one had no usable
+metadata. For the providers with their own rules:
+
+| Provider | Links | Thumbnail | Text card, no image offered | Failed |
+|---|---|---|---|---|
+| X | 2 | 0 | 2, one of them with a photo | 0 |
+| Bluesky | 8 | 4: a photo, several photos, a video still, a photo with a quote | 4: a profile, a text post, a shared link, a quoted photo | 0 |
+| Nostr | 7 | 3 | 2: a text note and a quote | 2 downloads: photos of 12 and 24 megapixels are over the image size limit |
+| Google Maps | 9 | 4: a place and a route with a map position, each also as a short link | 4: a place, a pin, directions and a short link without one | 1 page: `maps.google.com` stops at Google's consent page |
 
 ## Mac and Windows · Return to a reply draft
 

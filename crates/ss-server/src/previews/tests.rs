@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+use futures::StreamExt;
 use ss_core::Id;
 use ss_proto::v1::server_envelope;
 use tokio::{
@@ -23,7 +24,7 @@ use crate::{
 };
 
 use super::{
-    PreviewJob,
+    PreviewJob, Size,
     fetch::{Fetcher, Lookup},
     worker::enrich,
 };
@@ -565,17 +566,35 @@ async fn thumbnails_coalesce_readers_normalize_pixels_and_reject_invalid_media()
     let url = |path| reqwest::Url::parse(&page(server.port, path)).unwrap();
     let src = url("/image");
     let src = std::slice::from_ref(&src);
-    let (a, b) = tokio::join!(cache.fetch(&client, src), cache.fetch(&client, src));
+    let (a, b) = tokio::join!(
+        cache.fetch(&client, src, Size::Medium),
+        cache.fetch(&client, src, Size::Medium)
+    );
     let bytes = a.unwrap();
     assert_eq!(bytes, b.unwrap());
-    assert_eq!(bytes, cache.fetch(&client, src).await.unwrap());
+    assert_eq!(
+        bytes,
+        cache.fetch(&client, src, Size::Medium).await.unwrap()
+    );
     assert_eq!(server.hits.load(Ordering::SeqCst), 1);
-    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap();
+    let image =
+        image::load_from_memory_with_format(&bytes.bytes, image::ImageFormat::Jpeg).unwrap();
     assert_eq!((image.width(), image.height()), (640, 320));
     for path in ["/spoof", "/oversized", "/go", "/og"] {
-        assert!(cache.fetch(&client, &[url(path)]).await.is_none(), "{path}");
+        assert!(
+            cache
+                .fetch(&client, &[url(path)], Size::Medium)
+                .await
+                .is_none(),
+            "{path}"
+        );
     }
     assert_eq!(server.hits.load(Ordering::SeqCst), 5);
+    // Another size is a picture of its own, never the smaller one again.
+    let small = cache.fetch(&client, src, Size::Small).await.unwrap();
+    assert_ne!(small, bytes);
+    assert_eq!(cache.fetch(&client, src, Size::Medium).await, Some(bytes));
+    assert_eq!(server.hits.load(Ordering::SeqCst), 6);
 }
 
 #[tokio::test]
@@ -602,7 +621,7 @@ async fn thumbnails_follow_a_few_redirects_and_check_each_one() {
     ] {
         let before = server.hits.load(Ordering::SeqCst);
         let url = reqwest::Url::parse(&page(server.port, path)).unwrap();
-        let image = cache.fetch(&client, &[url]).await;
+        let image = cache.fetch(&client, &[url], Size::Medium).await;
         assert_eq!(image.is_some(), shown, "{path}");
         let made = server.hits.load(Ordering::SeqCst) - before;
         assert_eq!(made, requests, "{path}");
@@ -622,29 +641,32 @@ async fn the_next_address_replaces_a_thumbnail_that_fails() {
     };
     let hits = || server.hits.load(Ordering::SeqCst);
     let list = urls(&["/missing", "/spoof", "/go", "/image"]);
-    let (a, b) = tokio::join!(cache.fetch(&client, &list), cache.fetch(&client, &list));
+    let (a, b) = tokio::join!(
+        cache.fetch(&client, &list, Size::Medium),
+        cache.fetch(&client, &list, Size::Medium)
+    );
     assert!(a.is_some());
     assert_eq!(a, b);
     assert_eq!(hits(), 4);
     // The broken addresses aren't asked again for the next reader.
-    assert_eq!(cache.fetch(&client, &list).await, a);
+    assert_eq!(cache.fetch(&client, &list, Size::Medium).await, a);
     assert_eq!(hits(), 4);
     // A working first address is the only one contacted.
     assert!(
         cache
-            .fetch(&client, &urls(&["/image", "/missing"]))
+            .fetch(&client, &urls(&["/image", "/missing"]), Size::Medium)
             .await
             .is_some()
     );
     assert_eq!(hits(), 5);
     assert!(
         cache
-            .fetch(&client, &urls(&["/missing", "/spoof"]))
+            .fetch(&client, &urls(&["/missing", "/spoof"]), Size::Medium)
             .await
             .is_none()
     );
     assert_eq!(hits(), 7);
-    assert!(cache.fetch(&client, &[]).await.is_none());
+    assert!(cache.fetch(&client, &[], Size::Medium).await.is_none());
 }
 
 #[tokio::test]
@@ -683,14 +705,15 @@ async fn thumbnail_fetches_reject_private_dns_and_host_policy() {
     let client = fetcher(false, &[]);
     let cache = super::Thumbnails::default();
     let url = reqwest::Url::parse("https://preview.test/image").unwrap();
-    assert!(cache.fetch(&client, &[url]).await.is_none());
+    assert!(cache.fetch(&client, &[url], Size::Medium).await.is_none());
     let server = mock().await;
     let denied = fetcher(true, &["preview.test"]);
     assert!(
         cache
             .fetch(
                 &denied,
-                &[reqwest::Url::parse(&page(server.port, "/image")).unwrap()]
+                &[reqwest::Url::parse(&page(server.port, "/image")).unwrap()],
+                Size::Medium,
             )
             .await
             .is_none()
@@ -761,21 +784,42 @@ async fn live_preview_providers() {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| line.split_once(' ').unwrap())
         .collect();
-    let mut results = Vec::new();
-    for group in cases.chunks(8) {
-        let checks = group
-            .iter()
-            .map(|(_, url)| live_result(&world, &client, url));
-        results.extend(futures::future::join_all(checks).await);
+    // One site answers one request at a time, and waiting for a turn counts
+    // against the deadline. Ask each site for one link at a time instead.
+    let mut sites = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (index, (_, url)) in cases.iter().enumerate() {
+        let host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_owned));
+        sites.entry(host).or_default().push((index, *url));
     }
+    let checks = sites.into_values().map(|links| async {
+        let mut results = Vec::new();
+        for (index, url) in links {
+            results.push((index, live_result(&world, &client, url).await));
+        }
+        results
+    });
+    let mut results: Vec<_> = futures::stream::iter(checks)
+        .buffer_unordered(8)
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    results.sort_by_key(|(index, _)| *index);
+    let results: Vec<_> = results.into_iter().map(|(_, result)| result).collect();
     for ((label, _), result) in cases.iter().zip(&results) {
         println!("{result:?} {label}");
     }
     let count = |wanted: fn(&Live) -> bool| results.iter().filter(|r| wanted(r)).count();
     println!(
-        "{} links · {} cards · thumbnails: {} main, {} alternative, {} failed, {} none advertised",
+        "{} links · {} cards, {} unreachable, {} without metadata · \
+         thumbnails: {} main, {} alternative, {} failed, {} none advertised",
         results.len(),
-        count(|r| !matches!(r, Live::NoCard)),
+        count(|r| !matches!(r, Live::Unreachable | Live::NoCard)),
+        count(|r| matches!(r, Live::Unreachable)),
+        count(|r| matches!(r, Live::NoCard)),
         count(|r| matches!(r, Live::Main(_))),
         count(|r| matches!(r, Live::Alternative(_))),
         count(|r| matches!(r, Live::Failed(_))),
@@ -787,6 +831,9 @@ async fn live_preview_providers() {
 #[derive(Debug)]
 #[expect(dead_code, reason = "printed in the live report")]
 enum Live {
+    /// The page could not be fetched.
+    Unreachable,
+    /// The page has nothing a card can use.
     NoCard,
     NoImage,
     Main(String),
@@ -809,7 +856,13 @@ async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
     let row = link_previews::get(&mut conn, url).await.unwrap().unwrap();
     drop(conn);
     let Some(card) = history.link_previews.first() else {
-        return Live::NoCard;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let page = client.load(url, "text/html", deadline).await;
+        return if page.is_ok() || url.starts_with("nostr:") {
+            Live::NoCard
+        } else {
+            Live::Unreachable
+        };
     };
     assert_eq!(&first_preview(&events.try_recv().unwrap()), card);
     let Some(image) = row.image_url else {
@@ -817,12 +870,20 @@ async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
     };
     let mut images = vec![image.clone()];
     let thumbs = super::Thumbnails::default();
-    if thumbs.get(&world.pool, url, &images).await.is_some() {
+    if thumbs
+        .get(&world.pool, url, &images, Size::Large)
+        .await
+        .is_some()
+    {
         return Live::Main(image);
     }
     images.extend(row.alternates);
     images.extend(row.details.unwrap_or_default().images);
-    if thumbs.get(&world.pool, url, &images).await.is_some() {
+    if thumbs
+        .get(&world.pool, url, &images, Size::Large)
+        .await
+        .is_some()
+    {
         Live::Alternative(image)
     } else {
         Live::Failed(image)
