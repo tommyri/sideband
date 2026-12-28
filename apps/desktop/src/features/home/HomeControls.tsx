@@ -211,9 +211,6 @@ export function Modal({
         e.preventDefault()
         if (!busy) close()
       }}
-      onClick={(e) => {
-        if (!busy && e.target === ref.current) close()
-      }}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
         const choices = Array.from(

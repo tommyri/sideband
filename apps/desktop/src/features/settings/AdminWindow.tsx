@@ -179,6 +179,7 @@ export function AdminWindow({ initial, summary, view, online, gone, elsewhere, c
   return (
     <dialog
       className="admin-window"
+      data-asks=""
       data-picker={picker}
       ref={dialog}
       aria-label={active.label}
