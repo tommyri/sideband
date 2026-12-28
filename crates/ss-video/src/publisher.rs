@@ -1,6 +1,6 @@
 //! Capture, scale, and encode one selected source.
 
-use std::{pin::Pin, time::Instant};
+use std::{fmt, pin::Pin, sync::Arc, time::Instant};
 
 use crate::{
     Error, Source,
@@ -20,10 +20,45 @@ pub struct PublisherConfig {
     pub hardware_only: bool,
     /// Whether to offer a second, low rendition.
     pub low: LowRendition,
+    /// Lets a capture that ended be opened again. Without it the share ends.
+    pub same_source: Option<SameSource>,
 }
 
-type Opening =
-    Pin<Box<dyn Future<Output = Result<moq_video::capture::Stream, moq_video::Error>> + Send>>;
+/// The host's check that `source` still names what the user picked. Native ids
+/// can be list positions, so another screen can take over an unplugged one's.
+#[derive(Clone)]
+pub struct SameSource(Arc<dyn Fn() -> bool + Send + Sync>);
+
+impl SameSource {
+    /// Wrap a quick check that compares native identities.
+    pub fn new(check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(check))
+    }
+
+    /// Run `open` only for the picked source. A source that changed meanwhile
+    /// is refused too, before any of its pictures are read.
+    async fn reopen<T>(
+        self,
+        open: impl Future<Output = Result<T, moq_video::Error>>,
+    ) -> Result<T, Error> {
+        if !(self.0)() {
+            return Err(Error::SourceEnded);
+        }
+        let opened = captured(open.await.map(Some))?;
+        if !(self.0)() {
+            return Err(Error::SourceEnded);
+        }
+        Ok(opened)
+    }
+}
+
+impl fmt::Debug for SameSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SameSource")
+    }
+}
+
+type Opening = Pin<Box<dyn Future<Output = Result<moq_video::capture::Stream, Error>> + Send>>;
 
 /// Pull-driven screen capture feeding the [`Encoders`] stage.
 pub struct Publisher {
@@ -31,7 +66,7 @@ pub struct Publisher {
     capture_config: moq_video::capture::Config,
     /// Kept across reads, so interrupting one doesn't start the opening over.
     reopening: Option<Opening>,
-    reopens: bool,
+    same_source: Option<SameSource>,
     timeline: Timeline,
     encoders: Encoders,
     next_at: Option<u128>,
@@ -74,7 +109,9 @@ impl Publisher {
                 capture_config,
                 reopening: None,
                 // Reopening a portal can show its picker again.
-                reopens: config.source.kind != crate::SourceKind::Portal,
+                same_source: config
+                    .same_source
+                    .filter(|_| config.source.kind != crate::SourceKind::Portal),
                 timeline: Timeline::default(),
                 encoders,
                 next_at: None,
@@ -108,17 +145,18 @@ impl Publisher {
             if let Some(opening) = &mut self.reopening {
                 let opened = opening.await;
                 self.reopening = None;
-                self.capture = captured(opened.map(Some))?;
+                self.capture = opened?;
                 self.timeline.restart();
             }
             let read = self.capture.read().await;
-            // Capture ends without an error when the source changed size. A
-            // closed source or withdrawn permission is an error.
-            if self.reopens && matches!(read, Ok(None)) {
+            // Capture ends without an error when the source changed size, but
+            // on X11 also when it closed or the monitors changed.
+            if let (Ok(None), Some(same)) = (&read, self.same_source.clone()) {
                 let config = self.capture_config.clone();
-                self.reopening = Some(Box::pin(
-                    async move { moq_video::capture::open(&config).await },
-                ));
+                self.reopening =
+                    Some(Box::pin(same.reopen(async move {
+                        moq_video::capture::open(&config).await
+                    })));
                 continue;
             }
             let mut frame = captured(read)?;
@@ -223,6 +261,24 @@ mod tests {
             super::captured::<crate::Frame>(Err(PermissionDenied("screen recording".into()))),
             Err(Error::Video(PermissionDenied(_)))
         ));
+    }
+
+    #[tokio::test]
+    async fn only_the_picked_source_is_captured_again() {
+        use crate::Error::SourceEnded;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static SAME: AtomicBool = AtomicBool::new(true);
+        let same = super::SameSource::new(|| SAME.load(Ordering::Relaxed));
+        assert!(matches!(same.clone().reopen(async { Ok(7) }).await, Ok(7)));
+        // Another source took the id while the capture was opening.
+        let replaced = same.clone().reopen(async {
+            SAME.store(false, Ordering::Relaxed);
+            Ok(7)
+        });
+        assert!(matches!(replaced.await, Err(SourceEnded)));
+        // Or before that, and then it is never opened.
+        let gone = same.reopen::<()>(async { panic!("opened another source") });
+        assert!(matches!(gone.await, Err(SourceEnded)));
     }
 
     #[test]

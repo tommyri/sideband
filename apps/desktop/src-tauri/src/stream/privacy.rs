@@ -63,8 +63,12 @@ impl Selection {
         if !choice.quality.available.contains(&quality::name(preset)) {
             return Err(error("That quality is unavailable."));
         }
+        let (identity, source) = (choice.identity.clone(), choice.source.clone());
         Ok(Self {
             config: PublisherConfig {
+                same_source: Some(ss_video::SameSource::new(move || {
+                    identity.unavailable(&source).is_none()
+                })),
                 source: choice.source,
                 preset,
                 cursor,

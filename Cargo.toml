@@ -22,7 +22,7 @@ version = "0.1.3"
 
 [workspace.dependencies]
 ashpd = { version = "0.14.0", default-features = false, features = ["tokio", "global_shortcuts"] }
-x11rb = { version = "0.14", features = ["xinput", "xkb"] }
+x11rb = { version = "0.14", features = ["randr", "xinput", "xkb"] }
 evdev = "0.13"
 inotify = { version = "0.11", default-features = false }
 zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }

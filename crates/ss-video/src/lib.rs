@@ -16,7 +16,7 @@ mod source;
 
 pub use preset::{Preset, PresetSupport, SubscriberHint};
 #[cfg(feature = "capture")]
-pub use publisher::{Publisher, PublisherConfig};
+pub use publisher::{Publisher, PublisherConfig, SameSource};
 #[cfg(feature = "capture")]
 pub use renditions::{
     CodecInfo, EncodedFrame, EncoderConfig, EncoderProbe, EncoderStats, Encoders, LOW_BITRATE,
