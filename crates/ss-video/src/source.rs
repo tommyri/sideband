@@ -109,22 +109,20 @@ pub async fn list_sources() -> Result<Vec<Source>, Error> {
         moq_video::capture::displays(),
         moq_video::capture::windows()
     );
+    #[cfg(target_os = "macos")]
+    let displays = displays.map(|displays| {
+        let displays = displays.into_iter().filter_map(with_display_id);
+        displays.collect::<Vec<_>>()
+    });
     let mut sources = displays?
         .into_iter()
-        .filter_map(|display| {
-            // On macOS only the name tells which screen this is.
-            #[cfg(target_os = "macos")]
-            let id = display_id(&display.name)?.to_owned();
-            #[cfg(not(target_os = "macos"))]
-            let id = display.id;
-            Some(Source {
-                id,
-                label: display.name,
-                app: None,
-                kind: SourceKind::Display,
-                width: display.width,
-                height: display.height,
-            })
+        .map(|display| Source {
+            id: display.id,
+            label: display.name,
+            app: None,
+            kind: SourceKind::Display,
+            width: display.width,
+            height: display.height,
         })
         .collect::<Vec<_>>();
     sources.extend(windows?.into_iter().filter_map(|window| {
@@ -143,6 +141,15 @@ pub async fn list_sources() -> Result<Vec<Source>, Error> {
 fn display_id(name: &str) -> Option<&str> {
     name.strip_prefix("Display ")
         .filter(|id| id.parse::<u32>().is_ok())
+}
+
+/// Replace a display's position with its ID, which only the name tells.
+#[cfg(target_os = "macos")]
+fn with_display_id(
+    mut display: moq_video::capture::Display,
+) -> Option<moq_video::capture::Display> {
+    display.id = display_id(&display.name)?.to_owned();
+    Some(display)
 }
 
 #[cfg(target_os = "macos")]
