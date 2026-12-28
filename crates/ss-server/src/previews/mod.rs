@@ -5,9 +5,11 @@
 //! fetching; `link_preview_allow` and `link_preview_deny` are comma-separated
 //! host lists (`*.example.com` matches a suffix).
 
+mod bluesky;
 mod extract;
 mod fetch;
 mod guard;
+mod maps;
 mod parse;
 mod relay;
 mod thumbnail;

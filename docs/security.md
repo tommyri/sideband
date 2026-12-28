@@ -819,6 +819,28 @@ Successful images expire after 24 hours,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
 
+Some providers need care so a picture is never passed off as something else.
+Sideband only uses what they answer to an ordinary request without an account.
+
+- **Bluesky:** a post shows its own photos or the still of its video. When it
+  has neither, Bluesky offers the author's portrait, which is only used as a
+  portrait. Profile banners are ignored, and so is the artwork of a link in
+  the post, which belongs to the linked page. Bluesky doesn't list the
+  pictures of a quoted post.
+- **Nostr:** a note's pictures come from its signed text and `imeta` tags,
+  including the still of a video. A tag's `fallback` addresses count as other
+  addresses for the main image. Pictures in a quoted note aren't shown.
+- **X:** posts have a text card only. The page has no metadata and the public
+  oEmbed answer has no picture. Pictures would need the X API and a
+  credential, which is a separate decision.
+- **Google Maps:** labels come from the address after redirects. Google's map
+  is shown only when it is centred on the view in that address and contains
+  the place or stops the address gives positions for. Otherwise Google draws
+  the area around the server, which would be wrong and hint at where the
+  server is, so the card has text only. A link that ends on `maps.google.com`
+  can stop at Google's consent page and then has no card. A map for every
+  place would need a Google Maps Platform key, also a separate decision.
+
 ### Cards from bots and webhooks
 
 Anyone with a webhook address can send a card, so nothing in one is trusted.
