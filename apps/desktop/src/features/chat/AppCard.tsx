@@ -295,7 +295,11 @@ function LoadedPicture({
 const TOOLTIP_DELAY_MS = 500
 const EDGE = 8
 
-function CardButton({ part, place, follow }: PartProps & { part: Part<'button'> }) {
+export function CardButton({
+  part,
+  place,
+  follow,
+}: Pick<PartProps, 'follow' | 'place'> & { part: { label: string; link: string } }) {
   const link = safeLink(part.link)
   const button = useRef<HTMLButtonElement>(null)
   const [tip, setTip] = useState(false)

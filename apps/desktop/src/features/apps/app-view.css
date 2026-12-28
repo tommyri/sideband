@@ -1,0 +1,203 @@
+/* An app's parts in each of its places (#244), and what Sideband says when it
+   stopped (#239). Text follows the cards in chat: see app-card.css. */
+.app-place {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text);
+}
+.app-place[data-where='card'] {
+  width: min(100%, 520px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.app-place[data-where='room'],
+.app-place[data-where='beside'] {
+  height: 100%;
+}
+.app-picture {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-place:is([data-where='room'], [data-where='beside']) .app-picture {
+  overflow-y: auto;
+}
+.app-view.card-parts {
+  flex: 1;
+  align-items: stretch;
+  padding: 15px;
+  overflow-wrap: anywhere;
+}
+.app-view .card-row {
+  align-items: center;
+}
+.app-view .card-row > .app-button {
+  margin-right: 8px;
+}
+.app-view .card-row > .app-button:last-child {
+  margin-right: 0;
+  padding-right: 17px;
+}
+
+/* Beside chat, a row of buttons uses the whole width. */
+.app-place[data-where='beside'] .card-row:not(:has(> :not(.app-button))) > .app-button {
+  flex: 1;
+}
+
+/* A scene reaches the edges, and in a room it takes all the space there is. */
+.app-view.card-parts > .scene {
+  width: calc(100% + 30px);
+  max-width: none;
+  margin: 0 -15px 15px;
+}
+.app-view > .scene:first-child {
+  margin-top: -15px;
+}
+.app-view > .scene:last-child {
+  margin-bottom: -15px;
+}
+.app-place[data-where='room'] .app-view > .scene {
+  flex: 1 0 200px;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.app-place[data-where='beside'] .app-view > .scene:not(:last-child) {
+  margin-bottom: 20px;
+}
+/* What stands above the scene is a bar of its own. */
+.app-place[data-where='room'] .app-view > .card-row:first-child:has(+ .scene) {
+  margin: -15px -15px 0;
+  width: calc(100% + 30px);
+  max-width: none;
+  padding: 12px 16px 13px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.app-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 17px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.app-button:hover {
+  background: var(--panel-hover);
+}
+.app-button[data-main] {
+  border-color: transparent;
+  background: var(--coral);
+  color: var(--on-coral);
+}
+.app-button[data-main]:hover {
+  filter: brightness(1.08);
+}
+.app-button[data-waiting],
+.app-view[data-offline] .app-button {
+  opacity: 0.7;
+  cursor: default;
+}
+.app-view[data-offline] .app-button {
+  opacity: 0.5;
+}
+.app-view[data-offline] .scene [data-presses] {
+  cursor: default;
+}
+/* The button keeps its size when the ring shows. */
+.app-view .app-button[data-waiting],
+.app-view .card-row > .app-button[data-waiting]:last-child {
+  padding-inline: 6.5px;
+}
+.app-button[data-waiting] > svg {
+  animation: app-turn 800ms linear infinite;
+}
+@keyframes app-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-button[data-waiting] > svg {
+    animation-duration: 2.4s;
+  }
+}
+.app-view .card-text[data-failed] {
+  color: var(--alert);
+}
+
+/* An app that stopped */
+.app-place[data-stopped] .app-picture {
+  opacity: 0.6;
+}
+.app-stopped {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px 15px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-stopped > [role='status'] {
+  flex: 1;
+  min-width: 0;
+  color: var(--secondary);
+}
+.app-stopped strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.app-stopped p {
+  margin: 0;
+}
+.app-stopped-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.app-stopped[data-shape='row'] {
+  padding-block: 9px;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+.app-stopped[data-shape='alone'] {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  border: 0;
+  background: none;
+  text-align: center;
+}
+.app-stopped[data-shape='alone'] > [role='status'] {
+  flex: none;
+  max-width: 420px;
+  font-size: 16px;
+  text-wrap: balance;
+  line-height: 24px;
+}
+.app-stopped[data-shape='alone'] strong {
+  margin-bottom: 8px;
+  font-size: 19px;
+  line-height: 26px;
+}

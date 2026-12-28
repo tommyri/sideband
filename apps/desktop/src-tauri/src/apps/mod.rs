@@ -58,7 +58,7 @@ pub fn may_use(window: &str, command: &str) -> bool {
 #[tauri::command]
 pub async fn start_app(apps: State<'_, Apps>, app: String, code: String) -> Result<(), AppFailure> {
     if let Some(why) = apps.refusal {
-        return Err(AppFailure::failed(why));
+        return Err(AppFailure::unavailable(why));
     }
     apps.ask(|tell| Event::Start { app, code, tell })
         .await

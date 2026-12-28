@@ -699,6 +699,9 @@ layers:
    parts, 40 levels and 256 KB, and the window checks every part again before
    it is used. Links must start with `https://` and can't hold a user name or
    password.
+   A [scene](plan/notes/scene-format.md) is shapes, plain colours and text, so it
+   can't load anything. It stays inside its frame, and Sideband writes people's
+   names itself.
 5. **Limits in native code.** One second for an answer, 512 MB for all apps
    together, and at most four apps at work. Over a limit, Sideband ends the
    hidden page's process and stops the app that caused it. If the desktop
