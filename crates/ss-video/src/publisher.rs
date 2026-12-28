@@ -37,14 +37,14 @@ impl SameSource {
 
     /// Run `open` only for the picked source. A source that changed meanwhile
     /// is refused too, before any of its pictures are read.
-    async fn reopen<T>(
-        self,
-        open: impl Future<Output = Result<T, moq_video::Error>>,
-    ) -> Result<T, Error> {
+    async fn reopen<T>(self, open: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
         if !(self.0)() {
             return Err(Error::SourceEnded);
         }
-        let opened = captured(open.await.map(Some))?;
+        let opened = match open.await {
+            Err(Error::Video(error)) => captured(Err(error))?,
+            opened => opened?,
+        };
         if !(self.0)() {
             return Err(Error::SourceEnded);
         }
@@ -63,6 +63,7 @@ type Opening = Pin<Box<dyn Future<Output = Result<moq_video::capture::Stream, Er
 /// Pull-driven screen capture feeding the [`Encoders`] stage.
 pub struct Publisher {
     capture: moq_video::capture::Stream,
+    source: Source,
     capture_config: moq_video::capture::Config,
     /// Kept across reads, so interrupting one doesn't start the opening over.
     reopening: Option<Opening>,
@@ -80,7 +81,6 @@ impl Publisher {
         // throughout, including when going from 30 to 60 fps.
         let rate = moq_video::FrameRate::new(60, 1)?;
         let mut capture_config = moq_video::capture::Config::default();
-        capture_config.source = config.source.native();
         // Don't inflate a small source to 1440p on every capture tick. The
         // encoder can still scale to the requested dimensions on demand.
         let ceiling = match config.source.height {
@@ -96,7 +96,7 @@ impl Publisher {
         } else {
             moq_video::capture::Cursor::Hidden
         };
-        let capture = moq_video::capture::open(&capture_config).await?;
+        let capture = config.source.open(&mut capture_config).await?;
         let mut encoder = EncoderConfig::new(config.preset);
         encoder.hardware_only = config.hardware_only;
         encoder.low = config.low;
@@ -106,6 +106,7 @@ impl Publisher {
         Ok((
             Self {
                 capture,
+                source: config.source.clone(),
                 capture_config,
                 reopening: None,
                 // Reopening a portal can show its picker again.
@@ -152,11 +153,11 @@ impl Publisher {
             // Capture ends without an error when the source changed size, but
             // on X11 also when it closed or the monitors changed.
             if let (Ok(None), Some(same)) = (&read, self.same_source.clone()) {
-                let config = self.capture_config.clone();
-                self.reopening =
-                    Some(Box::pin(same.reopen(async move {
-                        moq_video::capture::open(&config).await
-                    })));
+                let source = self.source.clone();
+                let mut config = self.capture_config.clone();
+                self.reopening = Some(Box::pin(
+                    same.reopen(async move { source.open(&mut config).await }),
+                ));
                 continue;
             }
             let mut frame = captured(read)?;
