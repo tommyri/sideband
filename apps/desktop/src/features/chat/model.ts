@@ -33,6 +33,10 @@ export function canEdit(message: BridgeMessage, own: string | null, now = Date.n
 export function atBottom(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= 8
 }
+/** Whether the list is above `top`, allowing for rounded positions. */
+export function scrolledUp(element: HTMLElement, top: number) {
+  return element.scrollTop < top - 1
+}
 
 /**
  * Where the newest run scrolls when it lost its oldest messages under the
