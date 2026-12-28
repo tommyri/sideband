@@ -65,6 +65,8 @@ pub struct Publisher {
     capture: moq_video::capture::Stream,
     source: Source,
     capture_config: moq_video::capture::Config,
+    #[cfg(target_os = "macos")]
+    resized: Resized,
     /// Kept across reads, so interrupting one doesn't start the opening over.
     reopening: Option<Opening>,
     same_source: Option<SameSource>,
@@ -81,15 +83,21 @@ impl Publisher {
         // throughout, including when going from 30 to 60 fps.
         let rate = moq_video::FrameRate::new(60, 1)?;
         let mut capture_config = moq_video::capture::Config::default();
-        // Don't inflate a small source to 1440p on every capture tick. The
-        // encoder can still scale to the requested dimensions on demand.
+        // Only macOS scales here. Elsewhere the encoder does, on the graphics
+        // card if it can. Don't inflate a small source to 1440p on every tick.
+        #[cfg(target_os = "macos")]
         let ceiling = match config.source.height {
             0 | 1081.. => crate::Preset::QuadHd60,
             721.. => crate::Preset::FullHd60,
             _ => crate::Preset::Hd30,
         };
-        capture_config.width = Some(ceiling.width());
-        capture_config.height = Some(ceiling.height());
+        #[cfg(target_os = "macos")]
+        let resized = {
+            let bounds = moq_video::Size::new(ceiling.width(), ceiling.height());
+            let resized = Resized::watch(config.source.clone(), bounds).await;
+            resized.apply(&mut capture_config);
+            resized
+        };
         capture_config.framerate = Some(rate);
         capture_config.cursor = if config.cursor {
             moq_video::capture::Cursor::Drawn
@@ -101,6 +109,7 @@ impl Publisher {
         encoder.hardware_only = config.hardware_only;
         encoder.low = config.low;
         encoder.color = capture.color().unwrap_or(encoder.color);
+        encoder.source = Some(moq_video::Size::new(capture.width(), capture.height()));
         let encoders = Encoders::open(&encoder).await?;
         let info = encoders.renditions()[0].codec.clone();
         Ok((
@@ -108,6 +117,8 @@ impl Publisher {
                 capture,
                 source: config.source.clone(),
                 capture_config,
+                #[cfg(target_os = "macos")]
+                resized,
                 reopening: None,
                 // Reopening a portal can show its picker again.
                 same_source: config
@@ -149,7 +160,17 @@ impl Publisher {
                 self.capture = opened?;
                 self.timeline.restart();
             }
+            #[cfg(not(target_os = "macos"))]
             let read = self.capture.read().await;
+            // End the capture here too, so that it opens again in the new shape.
+            #[cfg(target_os = "macos")]
+            let read = tokio::select! {
+                read = self.capture.read() => read,
+                () = self.resized.changed(), if self.same_source.is_some() => {
+                    self.resized.apply(&mut self.capture_config);
+                    Ok(None)
+                }
+            };
             // Capture ends without an error when the source changed size, but
             // on X11 also when it closed or the monitors changed.
             if let (Ok(None), Some(same)) = (&read, self.same_source.clone()) {
@@ -181,6 +202,7 @@ impl Publisher {
         config.low = LowRendition::Off;
         config.hardware_only = self.hardware_only;
         config.color = self.encoders.color();
+        config.source = self.encoders.source();
         config
     }
 
@@ -194,6 +216,53 @@ impl Publisher {
     #[must_use]
     pub fn stats(&self) -> EncoderStats {
         self.encoders.stats()
+    }
+}
+
+/// The size to capture at on macOS. A capture there keeps the size it was opened
+/// with, and puts a window of another shape in its top left corner.
+#[cfg(target_os = "macos")]
+struct Resized(tokio::sync::watch::Receiver<moq_video::Size>);
+
+#[cfg(target_os = "macos")]
+impl Resized {
+    /// Follow the shape of `source` until this is dropped.
+    async fn watch(source: Source, bounds: moq_video::Size) -> Self {
+        let picked = moq_video::Size::new(source.width, source.height);
+        let size = source.size().await.unwrap_or(picked);
+        let (sender, receiver) = tokio::sync::watch::channel(crate::shape::fitted(size, bounds));
+        if source.kind == crate::SourceKind::Window {
+            tokio::spawn(async move {
+                let mut before = *sender.borrow();
+                loop {
+                    tokio::select! {
+                        () = sender.closed() => return,
+                        () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+                    }
+                    let Some(size) = source.size().await else {
+                        continue;
+                    };
+                    let size = crate::shape::fitted(size, bounds);
+                    // Wait until the user has let go of the window's edge.
+                    if std::mem::replace(&mut before, size) == size {
+                        sender.send_if_modified(|sent| std::mem::replace(sent, size) != size);
+                    }
+                }
+            });
+        }
+        Self(receiver)
+    }
+
+    fn apply(&self, config: &mut moq_video::capture::Config) {
+        let size = *self.0.borrow();
+        config.width = Some(size.width);
+        config.height = Some(size.height);
+    }
+
+    async fn changed(&mut self) {
+        if self.0.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
     }
 }
 

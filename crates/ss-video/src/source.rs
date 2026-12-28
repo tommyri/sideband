@@ -54,6 +54,23 @@ impl Source {
         Ok(moq_video::capture::open(config).await?)
     }
 
+    /// The window's or display's size right now, if it is still there.
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn size(&self) -> Option<moq_video::Size> {
+        let (width, height) = if self.kind == SourceKind::Display {
+            let displays = moq_video::capture::displays().await.ok()?;
+            let display = displays
+                .into_iter()
+                .find(|display| display_id(&display.name) == Some(&self.id))?;
+            (display.width, display.height)
+        } else {
+            let windows = moq_video::capture::windows().await.ok()?;
+            let window = windows.into_iter().find(|window| window.id == self.id)?;
+            (window.width, window.height)
+        };
+        Some(moq_video::Size::new(width, height))
+    }
+
     /// Where a display is in the capture library's list right now.
     #[cfg(target_os = "macos")]
     async fn position(&self) -> Result<String, Error> {

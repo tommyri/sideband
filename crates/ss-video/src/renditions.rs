@@ -17,7 +17,7 @@ use moq_video::{
     encode::{Backend, Config, Sink},
 };
 
-use crate::{Error, Preset, h264};
+use crate::{Error, Preset, h264, shape};
 
 /// Low rendition size, frame rate and bitrate.
 pub const LOW_WIDTH: u32 = 640;
@@ -58,6 +58,8 @@ pub struct EncoderConfig {
     pub low_gop: Option<Duration>,
     /// Color space of the pictures to expect. Another one reopens the encoder.
     pub(crate) color: Color,
+    /// Size of the pictures to expect. Another shape reopens the encoder.
+    pub(crate) source: Option<moq_video::Size>,
 }
 
 /// One encoder attempt, without driver messages or source metadata.
@@ -132,13 +134,20 @@ impl EncoderConfig {
             low: LowRendition::Auto,
             low_gop: Some(LOW_GOP),
             color: Color::BT709,
+            source: None,
         }
+    }
+
+    fn size(&self, bounds: moq_video::Size) -> moq_video::Size {
+        self.source
+            .map_or(bounds, |source| shape::encoded(source, bounds))
     }
 
     fn full_config(&self) -> Result<Config, Error> {
         let preset = self.preset;
         let rate = moq_video::FrameRate::new(preset.fps(), 1)?;
-        let mut config = Config::new(preset.width(), preset.height(), rate);
+        let size = self.size(moq_video::Size::new(preset.width(), preset.height()));
+        let mut config = Config::new(size.width, size.height, rate);
         config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(preset.bitrate()));
         config.backend = Backend::Hardware;
         config.color = Some(self.color);
@@ -215,9 +224,9 @@ pub struct CodecInfo {
 pub struct RenditionInfo {
     /// 0 for the full rendition, 1 for the low one.
     pub index: u8,
-    /// Encoded width.
+    /// Most the picture can be wide. Another shape than 16:9 leaves some unused.
     pub width: u32,
-    /// Encoded height.
+    /// Most the picture can be high.
     pub height: u32,
     /// Encoded frame rate.
     pub fps: u32,
@@ -313,7 +322,6 @@ enum Keyframes {
 struct Low {
     encoder: Sink,
     config: Config,
-    size: moq_video::Size,
     /// Fed only while a viewer is on the low rendition.
     wanted: bool,
     cut: bool,
@@ -327,7 +335,10 @@ struct Low {
 pub struct Encoders {
     full: Sink,
     config: Config,
-    size: moq_video::Size,
+    /// The preset's size. Pictures fill it in the shape of their source.
+    bounds: moq_video::Size,
+    /// The last captured picture's size.
+    source: Option<moq_video::Size>,
     low: Option<Low>,
     force_keyframe: bool,
     waiting_for_first_keyframe: bool,
@@ -390,7 +401,10 @@ impl Encoders {
                 software,
             )?;
             let pictures = decoder.decode_keyframe(&first.payload, first.timestamp)?;
-            if !pictures.iter().any(|picture| picture.size() == self.size) {
+            if !pictures
+                .iter()
+                .any(|picture| picture.size() == self.config.size())
+            {
                 return Err(Error::UndecodablePicture);
             }
             Ok(())
@@ -444,18 +458,16 @@ impl Encoders {
         }];
         let (low, state) = match config.low {
             LowRendition::Off => (None, LowState::Off),
-            LowRendition::Auto => {
-                match startup(cfg!(windows), open_low(config.low_gop, config.color)).await {
-                    Ok((low, info)) => {
-                        renditions.push(info);
-                        (Some(low), LowState::Idle)
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "second video encoder unavailable; publishing one rendition");
-                        (None, LowState::Unavailable(error.to_string()))
-                    }
+            LowRendition::Auto => match startup(cfg!(windows), open_low(config.clone())).await {
+                Ok((low, info)) => {
+                    renditions.push(info);
+                    (Some(low), LowState::Idle)
                 }
-            }
+                Err(error) => {
+                    tracing::warn!(%error, "second video encoder unavailable; publishing one rendition");
+                    (None, LowState::Unavailable(error.to_string()))
+                }
+            },
         };
         Ok(Self {
             stats: EncoderStats {
@@ -466,7 +478,8 @@ impl Encoders {
             },
             full,
             config: settings,
-            size: moq_video::Size::new(preset.width(), preset.height()),
+            bounds: moq_video::Size::new(preset.width(), preset.height()),
+            source: config.source,
             low,
             force_keyframe: false,
             waiting_for_first_keyframe: true,
@@ -484,6 +497,11 @@ impl Encoders {
     /// Color space the full rendition is encoded in.
     pub(crate) fn color(&self) -> Color {
         self.config.color.unwrap_or(Color::BT709)
+    }
+
+    /// Size of the pictures the source delivers.
+    pub(crate) fn source(&self) -> Option<moq_video::Size> {
+        self.source
     }
 
     /// Force a keyframe on one rendition's next frame.
@@ -535,16 +553,17 @@ impl Encoders {
         let began = Instant::now();
         let frame = Arc::new(frame);
         let micros = crate::micros(frame.timestamp)?;
-        let full_frame = if frame.size() == self.size {
+        self.source = Some(frame.size());
+        let full_frame = if frame.size() == shape::encoded(frame.size(), self.bounds) {
             Arc::clone(&frame)
         } else {
-            Arc::new(frame.resize(self.size, &moq_video::resize::Config::default())?)
+            Arc::new(shape::scaled(&frame, self.bounds)?)
         };
-        if let Some(color) = new_color(&self.config, &full_frame) {
+        if refuses(&self.config, &full_frame) {
             self.config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(
                 self.stats.target_bitrate,
             ));
-            self.full = reopen(&mut self.config, color).await?;
+            self.full = reopen(&mut self.config, &full_frame).await?;
             self.waiting_for_first_keyframe = true;
         }
         if self.force_keyframe {
@@ -578,9 +597,9 @@ impl Encoders {
             if low.next_at.is_none_or(|next| micros >= next) {
                 let slack = 500_000 / u128::from(self.renditions[0].fps);
                 low.next_at = Some(micros + period - slack.min(period / 2));
-                let small = frame.resize(low.size, &moq_video::resize::Config::default())?;
-                if let Some(color) = new_color(&low.config, &small) {
-                    low.encoder = reopen(&mut low.config, color).await?;
+                let small = shape::scaled(&frame, moq_video::Size::new(LOW_WIDTH, LOW_HEIGHT))?;
+                if refuses(&low.config, &small) {
+                    low.encoder = reopen(&mut low.config, &small).await?;
                     low.waiting_for_keyframe = true;
                 }
                 if low.cut {
@@ -623,17 +642,18 @@ impl Encoders {
     }
 }
 
-/// The color space of `frame` when an encoder opened with `config` refuses it.
-/// Scaling keeps the source's space, and a resized window can change its own.
-fn new_color(config: &Config, frame: &moq_video::Frame) -> Option<Color> {
-    let color = frame.surface.color()?;
-    (config.color != Some(color)).then_some(color)
+/// Whether an encoder opened with `config` refuses `frame`. A resized window
+/// has another size, and can also change its color space.
+fn refuses(config: &Config, frame: &moq_video::Frame) -> bool {
+    let color = frame.surface.color();
+    config.size() != frame.size() || (color.is_some() && config.color != color)
 }
 
-/// An encoder states its color space once, so another one needs a new session.
-/// Its first picture is a keyframe carrying the new parameter sets.
-async fn reopen(config: &mut Config, color: Color) -> Result<Sink, Error> {
-    config.color = Some(color);
+/// An encoder states its size and color space once, so other ones need a new
+/// session. Its first picture is a keyframe carrying the new parameter sets.
+async fn reopen(config: &mut Config, frame: &moq_video::Frame) -> Result<Sink, Error> {
+    (config.width, config.height) = (frame.size().width, frame.size().height);
+    config.color = frame.surface.color().or(config.color);
     let settings = config.clone();
     let hardware = config.backend == Backend::Hardware;
     startup(cfg!(windows) && hardware, async move {
@@ -650,9 +670,11 @@ fn receive(encoder: &mut Sink, rendition: u8) -> Result<Vec<EncodedFrame>, Error
     Ok(frames)
 }
 
-async fn open_low(gop: Option<Duration>, color: Color) -> Result<(Low, RenditionInfo), Error> {
+async fn open_low(wanted: EncoderConfig) -> Result<(Low, RenditionInfo), Error> {
+    let gop = wanted.low_gop;
     let rate = moq_video::FrameRate::new(LOW_FPS, 1)?;
-    let mut config = moq_video::encode::Config::new(LOW_WIDTH, LOW_HEIGHT, rate);
+    let size = wanted.size(moq_video::Size::new(LOW_WIDTH, LOW_HEIGHT));
+    let mut config = Config::new(size.width, size.height, rate);
     config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(LOW_BITRATE));
     // Only a second hardware session: a software one would cost the CPU the
     // full rendition's hardware encoder saves.
@@ -660,7 +682,7 @@ async fn open_low(gop: Option<Duration>, color: Color) -> Result<(Low, Rendition
     // Aligned: the full rendition's keyframes cut this one, so its own
     // interval only has to be longer than theirs.
     config.join = gop.unwrap_or(Duration::from_secs(600));
-    config.color = Some(color);
+    config.color = Some(wanted.color);
     let codec = config.probe().await?;
     let encoder = Sink::open(&config).await?;
     let info = RenditionInfo {
@@ -677,7 +699,6 @@ async fn open_low(gop: Option<Duration>, color: Color) -> Result<(Low, Rendition
     Ok((
         Low {
             encoder,
-            size: config.size(),
             config,
             wanted: false,
             cut: true,
