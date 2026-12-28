@@ -670,6 +670,20 @@ mod preview_tests {
     use super::*;
     use ss_core::{ChannelKind, Timestamp};
 
+    #[test]
+    fn a_reader_can_only_ask_for_a_fixed_size() {
+        let size = |query: &str| {
+            let uri = format!("/thumbnail?slot=1&size={query}").parse().unwrap();
+            Query::<ThumbnailQuery>::try_from_uri(&uri)
+                .ok()
+                .map(|query| query.0.size)
+        };
+        assert_eq!(size("small"), Some(Size::Small));
+        assert_eq!(size("large"), Some(Size::Large));
+        assert_eq!(size("viewer"), Some(Size::Viewer));
+        assert_eq!(size("1600x1200"), None);
+    }
+
     #[tokio::test]
     async fn thumbnail_authorization_tracks_membership_message_and_current_link() {
         let dir = tempfile::tempdir().unwrap();

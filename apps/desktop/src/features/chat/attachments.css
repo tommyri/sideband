@@ -260,6 +260,7 @@
   border: 0;
   background: var(--rail);
   overflow: hidden;
+  outline: none;
 }
 .chat-lightbox[open] {
   display: grid;
@@ -289,6 +290,27 @@
   font-size: 19px;
   line-height: 26px;
 }
+.image-viewer-name .link-viewer-details {
+  display: flex;
+  min-width: 0;
+}
+.link-viewer-details span {
+  flex: none;
+}
+.link-viewer-details [title] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-viewer-details span + span::before {
+  content: '·';
+  margin: 0 11px;
+}
+.image-viewer-bar > .link-viewer-open {
+  min-width: 118px;
+}
 .image-viewer-content {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr) 46px;
@@ -310,6 +332,38 @@
   width: 100%;
   height: 100%;
   background: none;
+}
+/* The same plates as on the card. */
+.image-viewer-stage .chat-image-tile[data-fit='light'] {
+  background: #f7f7f5;
+}
+.image-viewer-stage .chat-image-tile[data-fit='dark'] {
+  background: #11161c;
+}
+.link-viewer-notice {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  height: 100%;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.link-viewer-notice div {
+  display: grid;
+  gap: 4px;
+}
+.link-viewer-notice strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.link-viewer-notice p {
+  margin: 0;
+  color: var(--secondary);
 }
 .image-viewer-content > button {
   height: 46px;

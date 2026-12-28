@@ -412,6 +412,15 @@ mod tests {
                 ..
             }
         ));
+        for (name, expected) in [
+            ("small", ThumbnailSize::Small),
+            ("medium", ThumbnailSize::Medium),
+            ("viewer", ThumbnailSize::Viewer),
+        ] {
+            let value = serde_json::json!({"message": id.to_string(), "url": url, "size": name});
+            let preview: Preview = serde_json::from_value(value).unwrap();
+            assert!(matches!(preview, Preview::Link { size, .. } if size == expected));
+        }
         let preview: Preview =
             serde_json::from_value(serde_json::json!({"message": id.to_string(), "picture": 2}))
                 .unwrap();

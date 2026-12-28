@@ -76,3 +76,7 @@ export function draftNonce(key: string, identity: string) {
 export function clearDraftNonce(key: string) {
   attempts.delete(key)
 }
+
+/** Puts the keyboard in the message box of the conversation shown in `chat`. */
+export const focusComposer = (chat?: Element | null) =>
+  chat?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')?.focus()
