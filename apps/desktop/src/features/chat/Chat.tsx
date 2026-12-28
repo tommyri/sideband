@@ -11,10 +11,12 @@ import { AppCard } from './AppCard'
 import { TopicStrip } from '../topics/TopicStrip'
 import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
+import { ViewerOpen } from './viewer-frame'
 import { RichMessage } from './RichMessage'
 import { canonicalId, messageLink } from './rich-model'
 import {
   draftKey,
+  focusComposer as focusComposerIn,
   markReplyUnavailable,
   replyPreview,
   updateDraft,
@@ -110,6 +112,7 @@ export function Chat({
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
+  const [viewing, setViewing] = useState(false)
   const editing = useOpenEdit(draftId)
   const reply = useChatDraft(draftId, (draft) => draft.reply)
   const sending = useChatDraft(draftId, (draft) => draft.sending)
@@ -131,7 +134,8 @@ export function Chat({
     overscan: 6,
     anchorTo: 'end',
     // Loading newer pages below a jumped-to message must not scroll past them.
-    followOnAppend: latest,
+    // Nor may a new message, while the reader looks at a picture from this one.
+    followOnAppend: latest && !viewing,
     scrollEndThreshold: 8,
   })
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
@@ -207,14 +211,14 @@ export function Chat({
       } else if (move === 'start') {
         virtual.scrollToIndex(0, { align: 'start' })
         setBottom(false)
-      } else if (!before.latest && scroll.current) setBottom(atBottom(scroll.current))
+      } else if ((!before.latest || viewing) && scroll.current) setBottom(atBottom(scroll.current))
     }
     const element = scroll.current
     noteReading(
       move === 'end' || (latest ? !element || atBottom(element) : following),
       element?.scrollTop ?? 0,
     )
-  }, [messages, latest, pendingJump, position, virtual, noteReading])
+  }, [messages, latest, pendingJump, position, virtual, noteReading, viewing])
   useLayoutEffect(() => {
     if (view && initialRead.current === undefined) {
       initialRead.current = view.lastRead
@@ -285,11 +289,7 @@ export function Chat({
       document.removeEventListener('visibilitychange', markRead)
     }
   }, [markRead])
-  const focusComposer = () =>
-    scroll.current
-      ?.closest('.chat')
-      ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
-      ?.focus()
+  const focusComposer = () => focusComposerIn(scroll.current?.closest('.chat'))
   const focusMessage = useCallback(
     (id: string) => {
       const index = messages.findIndex((m) => m.id === id)
@@ -650,15 +650,16 @@ export function Chat({
                     />
                   )}
                   {!message.deleted && (
-                    <MessageFiles
-                      key={draftId}
-                      conversation={draftId}
-                      server={server}
-                      message={message.id}
-                      attachments={message.attachments}
-                      previews={message.previews}
-                      content={message.card ? '' : message.content}
-                    />
+                    <ViewerOpen key={draftId} value={setViewing}>
+                      <MessageFiles
+                        conversation={draftId}
+                        server={server}
+                        message={message.id}
+                        attachments={message.attachments}
+                        previews={message.previews}
+                        content={message.card ? '' : message.content}
+                      />
+                    </ViewerOpen>
                   )}
                   {!message.card && !shared && strip}
                   {reactions.row(message)}

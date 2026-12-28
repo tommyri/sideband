@@ -189,12 +189,64 @@
   position: relative;
   z-index: 2;
 }
-.link-thumbnail:has(button) {
+.link-thumbnail:has(.button) {
   justify-content: space-between;
   padding: 12px;
 }
+/* The rest of the card opens the link. */
+.chat-link-card .link-enlarge {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: inherit;
+}
+/* The picture would cover an outline that is drawn inside the button. */
+.chat-link-card .link-enlarge:focus-visible {
+  outline: none;
+}
+.chat-link-card .link-enlarge:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--focus);
+  border-radius: inherit;
+}
+.link-enlarge-mark {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  opacity: 0;
+}
+.link-enlarge:is(:hover, :focus-visible) .link-enlarge-mark {
+  opacity: 1;
+}
+.chat-link-card[data-layout='compact'] .link-enlarge-mark {
+  left: 6px;
+  bottom: 6px;
+  width: 28px;
+  height: 28px;
+}
+.link-open:hover ~ * .link-headline,
+.link-open:hover ~ .link-headline {
+  text-decoration: underline;
+}
 .link-badge {
   position: absolute;
+  z-index: 3;
+  pointer-events: none;
   bottom: 9px;
   right: 10px;
   border-radius: 6px;
@@ -217,7 +269,7 @@
   display: grid;
   place-items: center;
 }
-.link-art:has(.link-thumbnail button) .link-play {
+.link-art:has(.link-thumbnail .button) .link-play {
   display: none;
 }
 .chat-link-card .link-play:hover {
@@ -383,11 +435,11 @@
 .chat-link-card[data-layout='compact'] .link-thumbnail[data-fit] img {
   padding: 6px;
 }
-.chat-link-card[data-layout='compact'] .link-thumbnail :is([role='status'], span),
+.chat-link-card[data-layout='compact'] .link-thumbnail :is([role='status'], .link-thumbnail > span),
 .link-art:not([data-count='1']) .link-thumbnail [role='status'] {
   display: none;
 }
-.chat-link-card[data-layout='compact'] .link-thumbnail button {
+.chat-link-card[data-layout='compact'] .link-thumbnail .button {
   font-size: 12px;
   padding: 2px;
   min-width: 0;

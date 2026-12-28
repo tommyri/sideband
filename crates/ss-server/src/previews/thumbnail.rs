@@ -27,10 +27,7 @@ const TTL: Duration = Duration::from_hours(24);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most addresses tried for one picture.
 const MAX_ATTEMPTS: usize = 4;
-const MAX_ENTRIES: usize = 96;
-/// The most bytes in a thumbnail. The app refuses more.
-const MAX_BYTES: usize = 512 * 1024;
-/// How often a thumbnail over [`MAX_BYTES`] is made smaller before giving up.
+/// How often a picture over its byte limit is made smaller before giving up.
 const MAX_ENCODES: usize = 6;
 
 /// How much room the app has for a thumbnail, in the pixels of its screen.
@@ -45,6 +42,8 @@ pub(crate) enum Size {
     Medium,
     /// The width of a card on a high-density screen.
     Large,
+    /// The image viewer. Requested only when a reader opens a picture.
+    Viewer,
 }
 
 impl Size {
@@ -55,7 +54,30 @@ impl Size {
             Self::Small => (320, 480),
             Self::Medium => (640, 960),
             Self::Large => (1040, 1560),
+            Self::Viewer => (1600, 1200),
         }
+    }
+
+    /// The most bytes in a picture of this size. The app refuses more.
+    const fn max_bytes(self) -> usize {
+        match self {
+            Self::Viewer => 1024 * 1024,
+            _ => 512 * 1024,
+        }
+    }
+
+    /// How many pictures are kept. Viewer pictures have their own room, so
+    /// opening them never pushes out what the cards show.
+    const fn max_entries(self) -> usize {
+        match self {
+            Self::Viewer => 16,
+            _ => 96,
+        }
+    }
+
+    /// Whether both sizes share the room for kept pictures.
+    fn shares_room(self, other: Self) -> bool {
+        (self == Self::Viewer) == (other == Self::Viewer)
     }
 }
 
@@ -192,9 +214,9 @@ impl Thumbnails {
         if let Some(entry) = entries.get(&key) {
             return Some(entry.clone());
         }
-        if entries.len() >= MAX_ENTRIES {
-            let oldest = entries
-                .iter()
+        let room = || entries.iter().filter(|(k, _)| k.0.shares_room(key.0));
+        if room().count() >= key.0.max_entries() {
+            let oldest = room()
                 .filter_map(|(k, v)| Some((k, v.value.get()?.0)))
                 .min_by_key(|(_, at)| *at)?
                 .0
@@ -256,13 +278,13 @@ fn thumbnail(bytes: &[u8], format: ImageFormat, size: Size) -> Option<Still> {
     let mut image = shrink(image, width, height);
     // The rotation is metadata, which the result doesn't carry.
     image.apply_orientation(header.orientation);
-    shrink_to_limit(image)
+    shrink_to_limit(image, size.max_bytes())
 }
 
-fn shrink_to_limit(mut image: DynamicImage) -> Option<Still> {
+fn shrink_to_limit(mut image: DynamicImage, max_bytes: usize) -> Option<Still> {
     for _ in 0..MAX_ENCODES {
         let still = encode(&image)?;
-        if still.bytes.len() <= MAX_BYTES {
+        if still.bytes.len() <= max_bytes {
             return Some(still);
         }
         let (width, height) = (image.width() * 3 / 4, image.height() * 3 / 4);
@@ -365,7 +387,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_fits_its_size_and_is_never_enlarged() {
-        use Size::{Large, Medium, Small};
+        use Size::{Large, Medium, Small, Viewer};
         for (w, h, size, shown) in [
             // A video still, a portrait photo, an album cover and a small logo.
             (1920, 1080, Small, (320, 180)),
@@ -378,6 +400,9 @@ mod tests {
             (1500, 1500, Large, (1040, 1040)),
             (200, 80, Small, (200, 80)),
             (200, 80, Large, (200, 80)),
+            (4000, 2250, Viewer, (1600, 900)),
+            (1200, 1800, Viewer, (800, 1200)),
+            (1280, 720, Viewer, (1280, 720)),
             (4000, 1, Small, (320, 1)),
         ] {
             let image = png(image::RgbImage::from_pixel(w, h, image::Rgb([90; 3])));
@@ -400,7 +425,7 @@ mod tests {
                 [255, 0, 0, 255]
             })
         });
-        for size in [Size::Small, Size::Medium, Size::Large] {
+        for size in [Size::Small, Size::Medium, Size::Large, Size::Viewer] {
             let still = thumbnail(&png(disc.clone()), ImageFormat::Png, size).unwrap();
             assert_eq!(still.mime, "image/webp");
             let image = decoded(&still).into_rgba8();
@@ -454,10 +479,12 @@ mod tests {
             Rgba([noise(), noise(), noise(), noise()])
         });
         let still = encode(&clear.clone().into()).unwrap();
-        assert!(still.bytes.len() > MAX_BYTES);
-        let still = shrink_to_limit(clear.into()).unwrap();
-        assert!(still.bytes.len() <= MAX_BYTES);
-        assert!(decoded(&still).width() >= 300);
+        for (size, least) in [(Size::Large, 300), (Size::Viewer, 430)] {
+            assert!(still.bytes.len() > size.max_bytes());
+            let still = shrink_to_limit(clear.clone().into(), size.max_bytes()).unwrap();
+            assert!(still.bytes.len() <= size.max_bytes());
+            assert!(decoded(&still).width() >= least);
+        }
     }
 
     #[test]
@@ -502,17 +529,42 @@ mod tests {
 
     #[test]
     fn memory_bound_holds_even_when_every_slot_is_in_flight() {
-        let key = |name: &str| (Size::Medium, name.to_owned());
+        for size in [Size::Medium, Size::Viewer] {
+            let key = |name: &str| (size, name.to_owned());
+            let cache = Thumbnails::default();
+            let held: Vec<_> = (0..size.max_entries())
+                .map(|i| cache.entry(key(&i.to_string())).unwrap())
+                .collect();
+            assert!(cache.entry(key("next")).is_none());
+            held[0].value.set((Instant::now(), None)).unwrap();
+            assert!(cache.entry(key("next")).is_some());
+            assert_eq!(cache.entries.lock().len(), size.max_entries());
+            drop(held);
+            assert!(cache.entry(key("retry")).is_some());
+            assert_eq!(cache.entries.lock().len(), 1);
+        }
+    }
+
+    #[test]
+    fn opened_pictures_do_not_push_out_what_the_cards_show() {
         let cache = Thumbnails::default();
-        let held: Vec<_> = (0..MAX_ENTRIES)
-            .map(|i| cache.entry(key(&i.to_string())).unwrap())
-            .collect();
-        assert!(cache.entry(key("next")).is_none());
-        held[0].value.set((Instant::now(), None)).unwrap();
-        assert!(cache.entry(key("next")).is_some());
-        assert_eq!(cache.entries.lock().len(), MAX_ENTRIES);
-        drop(held);
-        assert!(cache.entry(key("retry")).is_some());
-        assert_eq!(cache.entries.lock().len(), 1);
+        let keep = |size: Size, name: usize| {
+            let entry = cache.entry((size, name.to_string())).unwrap();
+            let picture = Still {
+                mime: "image/jpeg",
+                bytes: Bytes::new(),
+            };
+            let _ = entry.value.set((Instant::now(), Some(picture)));
+        };
+        for i in 0..Size::Large.max_entries() {
+            keep(Size::Large, i);
+        }
+        for i in 0..2 * Size::Viewer.max_entries() {
+            keep(Size::Viewer, i);
+        }
+        let entries = cache.entries.lock();
+        let kept = |size| entries.keys().filter(|(s, _)| *s == size).count();
+        assert_eq!(kept(Size::Large), Size::Large.max_entries());
+        assert_eq!(kept(Size::Viewer), Size::Viewer.max_entries());
     }
 }
