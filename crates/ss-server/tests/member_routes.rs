@@ -30,7 +30,12 @@ enum Input {
 }
 use Input::{Form, Json, Nothing, Pairing};
 
+/// Sets no server password: with one, a session without a live connection is
+/// refused, and every route after this one would answer that.
 const SETTINGS: &str = r#"{"name":"a","description":"","iconId":null,"publicIcon":false,
+    "profileSync":false,"registrationMode":"open","serverPasswordRequired":false,
+    "revision":"0"}"#;
+const PASSWORD: &str = r#"{"name":"a","description":"","iconId":null,"publicIcon":false,
     "profileSync":false,"registrationMode":"open","serverPasswordRequired":true,
     "serverPassword":"correct horse","revision":"0"}"#;
 const CLEANUP: &str = r#"{"kind":"cleanup","rule":{"kind":"selection","ids":[]}}"#;
@@ -314,7 +319,7 @@ async fn a_busy_password_service_says_when_to_retry() {
     // Two passwords are hashed at once. The rest are turned away.
     let save = || {
         world.send(
-            ("PUT", "/api/v1/server/settings", Json(SETTINGS)),
+            ("PUT", "/api/v1/server/settings", Json(PASSWORD)),
             Some(&world.bearer),
         )
     };
