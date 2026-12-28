@@ -32,14 +32,23 @@ test('asks at most ten times a second, and always for the newest data', async ()
 })
 
 test('pictures that take long to draw come less often', async () => {
-  const app = feed(50)
-  app.want(1)
-  await vi.advanceTimersByTimeAsync(0)
-  app.want(2)
-  await vi.advanceTimersByTimeAsync(400)
-  expect(app.asked).toEqual([1])
-  await vi.advanceTimersByTimeAsync(100)
-  expect(app.asked).toEqual([1, 2])
+  // The wait after each one. The first opens the app, and doesn't count.
+  for (const [takes, wait] of [
+    [50, 450],
+    [300, 1000],
+  ] as const) {
+    const app = feed(takes)
+    app.want(1)
+    app.want(2)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(app.asked).toEqual([1, 2])
+    app.want(3)
+    await vi.advanceTimersByTimeAsync(wait - 110)
+    expect(app.asked).toEqual([1, 2])
+    await vi.advanceTimersByTimeAsync(120)
+    expect(app.asked).toEqual([1, 2, 3])
+    app.end()
+  }
 })
 
 test('waits while nobody sees it, but gives the place its size first', async () => {

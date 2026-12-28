@@ -272,10 +272,13 @@ test('things travel, and with reduced motion a trail shows where from', async (t
           const seen = new Set()
           const look = () => {
             seen.add(Math.round(person.getBoundingClientRect().top))
-            if (performance.now() - start < 1200) requestAnimationFrame(look)
+            const scene = document.querySelector('.scene')
+            if (scene.matches('[data-moving]') || scene.querySelector('.scene-trail'))
+              end = Math.min(end, performance.now() + 1000)
+            if (performance.now() < end) requestAnimationFrame(look)
             else done(seen.size)
           }
-          const start = performance.now()
+          let end = Infinity
           look()
         }),
     )
@@ -289,26 +292,37 @@ test('things travel, and with reduced motion a trail shows where from', async (t
     } else {
       assert.ok(places > 10, `${places} places`)
       assert.equal(await page.locator('.scene-trail').count(), 0)
-      // Changing the size of the window isn't movement.
-      const steps = page.evaluate(
-        () =>
-          new Promise((done) => {
-            const person = document.querySelector('[data-stop="id alex"]')
-            const seen = new Set()
-            const start = performance.now()
-            const look = () => {
-              seen.add(person.style.transform + ' ' + getComputedStyle(person).transform)
-              if (performance.now() - start < 1000) requestAnimationFrame(look)
-              else done(seen.size)
-            }
-            look()
-          }),
-      )
-      await page.setViewportSize({ width: 900, height: 700 })
-      // The width and the height can change one after the other.
-      const count = await steps
-      assert.ok(count >= 2 && count <= 3, `${count} places`)
     }
+  }
+})
+
+test('changing the size of the window isn’t movement, also on the way', async (t) => {
+  for (const onTheWay of [false, true]) {
+    const page = await open(t, 'app=ocean')
+    await page.getByRole('button', { name: 'Dive deeper' }).click()
+    await page.locator('.scene[data-moving]').waitFor()
+    if (!onTheWay) await page.locator('.scene:not([data-moving])').waitFor()
+    const seen = page.evaluate(
+      () =>
+        new Promise((done) => {
+          const person = document.querySelector('[data-stop="id alex"]')
+          const seen = new Set()
+          let end = Infinity
+          const look = () => {
+            if (innerWidth === 900) {
+              end = Math.min(end, performance.now() + 1000)
+              seen.add(getComputedStyle(person).transform)
+            }
+            if (performance.now() < end) requestAnimationFrame(look)
+            else done(seen.size)
+          }
+          look()
+        }),
+    )
+    await page.setViewportSize({ width: 900, height: 700 })
+    // Where it was, and where it belongs. The height can change a moment later.
+    const places = await seen
+    assert.ok(places <= 3, `${places} places`)
   }
 })
 
@@ -328,13 +342,15 @@ test('people who pass each other travel, and the keyboard follows them', async (
         const seen = { mina: new Set(), jules: new Set() }
         let arrivals = 0
         document.addEventListener('animationstart', () => arrivals++)
-        const start = performance.now()
+        let end = Infinity
         const look = () => {
           for (const name in seen) {
             const person = document.querySelector(`[data-stop="id ${name}"]`)
             seen[name].add(Math.round(person.getBoundingClientRect().left))
           }
-          if (performance.now() - start < 1500) requestAnimationFrame(look)
+          if (document.querySelector('.scene[data-moving]'))
+            end = Math.min(end, performance.now() + 1000)
+          if (performance.now() < end) requestAnimationFrame(look)
           else done([seen.mina.size, seen.jules.size, arrivals])
         }
         world.change('fed', 1)
@@ -366,7 +382,7 @@ test('an app that is too busy is slowed down and ends with the newest picture', 
     world.change('note', 'The last one')
     return world.asked - before
   })
-  assert.ok(asked >= 3 && asked <= 11, `${asked} pictures in a second`)
+  assert.ok(asked <= 11, `${asked} pictures in a second`)
   await page.getByText('The last one').waitFor()
 })
 

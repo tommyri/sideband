@@ -96,7 +96,7 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
   const [left, setLeft] = useState(false)
   const still = useSyncExternalStore(watchMotion, () => reduced()?.matches ?? false)
   const font = useSyncExternalStore(watchFonts, () => fonts)
-  const { moving, trails } = useMovement(scene, still)
+  const { moving, trails } = useMovement(scene, still, size)
   const { things, byKey } = useMemo(() => findThings(scene.shapes), [scene])
 
   const [x0, y0, w, h] = scene.shows
@@ -654,14 +654,16 @@ function travellers(scene: SceneOf) {
 
 /**
  * Things only move when the app sends a new picture, and not when the window
- * changes size. With reduced motion they are in their new place at once, and a
+ * changes size: then everything is where it belongs at once. With reduced motion they are in their new place at once, and a
  * trail shows where they came from.
  */
-function useMovement(scene: SceneOf, still: boolean) {
+function useMovement(scene: SceneOf, still: boolean, size: object) {
   const [drawn, setDrawn] = useState(scene)
-  const [moving, setMoving] = useState(false)
+  const [travelling, setMoving] = useState(false)
   const [trails, setTrails] = useState<{ key: string; from: Point; to: Point }[]>([])
+  let moving = travelling
   if (drawn !== scene) {
+    moving = !still
     setDrawn(scene)
     setMoving(!still)
     const before = travellers(drawn)
@@ -674,6 +676,12 @@ function useMovement(scene: SceneOf, still: boolean) {
             return far ? [{ key, from, to }] : []
           }),
     )
+  }
+  const [sized, setSized] = useState(size)
+  if (sized !== size) {
+    moving = false
+    setSized(size)
+    setMoving(false)
   }
   useEffect(() => {
     if (!moving) return
