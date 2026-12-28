@@ -7,7 +7,7 @@
 import type { AppFailure } from '../../lib/bindings'
 import { invokeBridge } from '../../lib/tauri'
 import type { Data } from './check'
-import { checkView, type AppPart } from './view'
+import { checkLine, checkView, type AppPart, type Line } from './view'
 
 export type Question =
   { kind: 'view'; data: Data } | { kind: 'act'; name: string; data: Data; value: Data }
@@ -17,6 +17,8 @@ export interface RunningApp {
   ready: Promise<void>
   /** Draws the app with this data. */
   view(data: Data): Promise<AppPart[]>
+  /** What the app says in the channel list. */
+  line(data: Data): Promise<Line | null>
   /** Tells the app that someone pressed an action. It answers with the changes it wants. */
   act(name: string, data: Data, value?: Data): Promise<Data>
   stop(): void
@@ -57,6 +59,7 @@ export function startApp(code: string): RunningApp {
   return {
     ready,
     view: async (data) => checkView(await ask({ kind: 'view', data })),
+    line: async (data) => checkLine(await ask({ kind: 'view', data })),
     act: (name, data, value = null) => ask({ kind: 'act', name, data, value }),
     // Sideband has to know the app before it can stop it.
     stop: () => void ready.then(stop, stop),

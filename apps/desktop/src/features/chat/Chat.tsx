@@ -8,6 +8,9 @@ import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { AppCard } from './AppCard'
+import { AppIcon } from '../apps/AppIcon'
+import { AppPost } from '../apps/AppPost'
+import { usePosted } from '../apps/installed'
 import { TopicStrip } from '../topics/TopicStrip'
 import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
@@ -134,6 +137,7 @@ export function Chat({
     followOnAppend: latest,
     scrollEndThreshold: 8,
   })
+  const posted = usePosted(server)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   const parent = reply ? byId.get(reply.id) : undefined
   const target = editing
@@ -233,19 +237,38 @@ export function Chat({
       } else virtual.scrollToEnd()
     }
   }, [view, virtual, position])
+  // Apps draw their cards a moment after the list has gone to its end, and
+  // often one after the other. Until that is over, only scrolling up means that
+  // someone stopped following the newest messages.
+  const settled = useRef(0)
+  const stays = useCallback(
+    (element: HTMLElement) => {
+      if (atBottom(element)) return true
+      const { end, top, latest } = reading.current
+      const follows =
+        end && latest && element.scrollTop >= top && performance.now() < settled.current
+      if (follows) virtual.scrollToEnd()
+      return follows
+    },
+    [virtual],
+  )
+  const cardGrew = useCallback(() => {
+    settled.current = performance.now() + 500
+    if (scroll.current) setBottom(stays(scroll.current))
+  }, [stays])
   useEffect(() => {
     const element = scroll.current
     if (!element) return
     const observer = new ResizeObserver(() => {
       // The message box takes room from the list as it grows, for example to
-      // edit a message. Whoever follows the newest messages still does.
+      // edit a message.
       const { end, top, latest } = reading.current
       if (end && latest && element.scrollTop === top && !atBottom(element)) virtual.scrollToEnd()
-      setBottom(atBottom(element))
+      setBottom(stays(element))
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [virtual])
+  }, [virtual, stays])
   // Read only what is actually visible in the foreground at the latest edge.
   // A delayed ack must not suppress the next message arriving while it is pending.
   const markRead = useCallback(async () => {
@@ -475,7 +498,7 @@ export function Chat({
         onScroll={() => {
           const element = scroll.current
           if (element) {
-            const end = atBottom(element)
+            const end = stays(element)
             const { end: following, top } = reading.current
             setBottom(end)
             if (latest) noteReading(end, element.scrollTop)
@@ -532,6 +555,7 @@ export function Chat({
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
             const author = message.authorName || message.username || 'Unknown author'
+            const app = message.app && !message.deleted ? posted(message.id) : undefined
             const original = message.replyTo ? byId.get(message.replyTo) : undefined
             const quote = original && !original.deleted ? replyPreview(original) : null
             const quotedAuthor = quote && (quote.authorName || original?.username)
@@ -578,13 +602,17 @@ export function Chat({
                         data-app={message.app || undefined}
                         data-tone={iconTone(author)}
                       >
-                        <MemberPhoto
-                          server={server}
-                          user={sender?.id ?? ''}
-                          avatar={sender?.avatarId ?? null}
-                        >
-                          {Array.from(author.trim())[0]?.toLocaleUpperCase()}
-                        </MemberPhoto>
+                        {app ? (
+                          <AppIcon app={app} />
+                        ) : (
+                          <MemberPhoto
+                            server={server}
+                            user={sender?.id ?? ''}
+                            avatar={sender?.avatarId ?? null}
+                          >
+                            {Array.from(author.trim())[0]?.toLocaleUpperCase()}
+                          </MemberPhoto>
+                        )}
                       </span>
                       <header>
                         <strong>{author}</strong>
@@ -613,6 +641,11 @@ export function Chat({
                   )}
                   {message.deleted ? (
                     <p className="chat-deleted">Message deleted</p>
+                  ) : app ? (
+                    <>
+                      <p className="chat-card-text sr-only">{message.content}</p>
+                      <AppPost server={server} message={message.id} app={app} onGrow={cardGrew} />
+                    </>
                   ) : message.card ? (
                     <>
                       <p className="chat-card-text sr-only">{message.content}</p>

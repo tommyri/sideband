@@ -1,9 +1,13 @@
 // One place where an app shows: its picture, and what Sideband says when the app
 // has stopped (#239, #244).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { AppView } from './AppView'
 import type { Action, Data } from './check'
-import { useAppView, type Stopped } from './running'
+import type { RunningApp } from './runner'
+import { useApp, type Stopped } from './running'
+import { useVisible } from './useVisible'
+
+const askView = (app: RunningApp, data: Data) => app.view(data)
 
 export interface AppPlaceProps {
   server: string
@@ -26,7 +30,7 @@ export function AppPlace(props: AppPlaceProps) {
   const { server, id, name, icon, code, data, where, save, openProfile, offline, addedBy } = props
   const place = useRef<HTMLDivElement>(null)
   const visible = useVisible(place)
-  const { parts, stopped, act, startAgain } = useAppView(id, code, data, visible)
+  const { shown: parts, stopped, act, startAgain } = useApp({ id, code, data }, visible, askView)
   const send = useCallback(async (action: Action) => save(await act(action)), [act, save])
 
   // If the keyboard was inside the app, it goes on in the message.
@@ -67,16 +71,6 @@ export function AppPlace(props: AppPlaceProps) {
       {where === 'card' && message}
     </div>
   )
-}
-
-function useVisible(place: React.RefObject<HTMLElement | null>) {
-  const [visible, setVisible] = useState(true)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry!.isIntersecting))
-    observer.observe(place.current!)
-    return () => observer.disconnect()
-  }, [place])
-  return visible
 }
 
 /** The approved words: "App stopped · #239" in the FigCraft workspace. */

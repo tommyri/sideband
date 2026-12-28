@@ -193,7 +193,7 @@ test('an app that goes wrong says why, and harmful views are refused', async (t)
     ['throw new Error("No dice")', 'No dice'],
     [
       'return [{ picture: "https://a.example/p.png" }]',
-      'view[0] must be one text, button, row, column or scene.',
+      'view[0] must be one text, button, row, column, person, table, tabs or scene.',
     ],
     [
       'return [{ button: "x", link: "javascript:alert(1)" }]',

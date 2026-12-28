@@ -175,8 +175,10 @@ Draw scenes as SVG, with at most 1,000 shapes. That
 [held 60 pictures a second](../../experiments/app-scenes/README.md) on one Mac, also under a
 shared screen. Windows and Linux aren't tested yet.
 
-**Drawing and people are built.** The [scene format](notes/scene-format.md) is the reference
-for authors. The places come next. Until then, scenes only show on a test page. With the
+**Drawing, people and the places outside voice are built.** [What an app shows](notes/app-views.md)
+and the [scene format](notes/scene-format.md) are the reference for authors. Voice rooms come next.
+No app shows in Sideband until apps can be installed ([#87](https://github.com/tommyri/sideband/issues/87))
+and share data ([#243](https://github.com/tommyri/sideband/issues/243)). Until then, use the test pages. With the
 real drawing code, the largest scene allowed, changing all the time, held 57 to 60 pictures
 a second on the same Mac. Sideband took a new one from the app 3 to 5 times a second.
 
@@ -223,7 +225,7 @@ move app code from the hidden page to a separate helper program. Keep the contra
 
 The native part is in `apps/desktop/src-tauri/src/apps`, with the hidden page and the
 worker in `apps/desktop/public`. The window asks through
-`apps/desktop/src/features/apps`. Nothing in Sideband uses it yet. An
+`apps/desktop/src/features/apps`. `installed.ts` there is where installed apps go. An
 app calls `app()` once. Its `view` gets data and returns parts in the
 [card format](notes/card-format.md), nested as it likes. A button names an action
 and can carry a value, and the action returns the changes the app wants:
@@ -295,7 +297,7 @@ The numbers are in `apps/desktop/src-tauri/src/apps/system.rs`.
 #### When an app is stopped
 
 Approved on 27 December 2026 and drawn in the [workspace](../design/README.md), under
-**App stopped · #239**. Built, and used as soon as apps have places in Sideband.
+**App stopped · #239**. Built, and used as soon as apps can be installed.
 
 - **The last picture stays.** It fades and can't be pressed. Sideband's own bar above it
   says why the app stopped and has **Start again**. A card in chat gets one row instead.

@@ -163,8 +163,8 @@
 }
 
 /* Everything that has a name has a button here for the keyboard. The mouse
-   presses the shape itself. The ring has two colours, so it shows on any
-   picture. */
+   presses the shape itself. Its outline is drawn from the shape. The one for the
+   keyboard has two colours, so it shows on any picture. */
 .scene-thing {
   padding: 0;
   border: 0;
@@ -173,16 +173,22 @@
 .scene .scene-front > :is(.scene-thing, .scene-person):focus-visible {
   z-index: 1;
   outline: none;
+}
+.scene .scene-front > .scene-person:focus-visible {
   box-shadow:
     0 0 0 3px var(--focus),
     0 0 0 5px var(--voice-canvas);
 }
-.scene-thing:focus-visible {
-  border-radius: 9px;
+.scene-outline {
+  fill: none;
+  stroke: var(--text);
+  pointer-events: none;
 }
-.scene-thing[data-pointed] {
-  border-radius: 5px;
-  box-shadow: 0 0 0 2px var(--text);
+.scene-outline[data-focus] {
+  stroke: var(--focus);
+}
+.scene-outline [data-outer] {
+  stroke: var(--voice-canvas);
 }
 
 /* Movement. The author says why, and only a new picture starts it. */

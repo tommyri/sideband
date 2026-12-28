@@ -17,6 +17,8 @@ const WATER = [
 ]
 const SKY = ['#7db9cf', '#9bc9d3', '#b9d9d6', '#dadeca', '#fbe3bd']
 const RARE = { 10: '#c4d2dc', 30: '#4fd0e8', 85: '#b79bff', 100: '#ffcf70' }
+/** How often someone can dive in a day. */
+const ROUNDS = 9
 const [WIDE, SURFACE, FLOOR, BOTTOM] = [1118, 160, 640, 760]
 /** The top of a wave, and everything below it. */
 const swell = (y, phase, height) => {
@@ -41,11 +43,15 @@ const krill = [
 app({
   view: ({ dives, me, where }) => {
     const step = (WIDE - 126) / dives.length
-    const depth = (points) => SURFACE + 14 + ((FLOOR - SURFACE - 14) * points) / 500
     const divers = dives.map(({ id, name, rounds }, i) => {
       const score = rounds.reduce((sum, { points }) => sum + points, 0)
       return { id, name: id === me ? 'You' : name, rounds, score, x: 78 + step * (i + 0.5) }
     })
+    if (where === 'line') return { text: `${divers.length} have dived today` }
+    // The sea is as deep as the deepest dive, so everyone stays in the picture.
+    const deepest = Math.max(500, ...divers.map(({ score }) => Math.ceil(score / 100) * 100))
+    const depth = (points) => SURFACE + 14 + ((FLOOR - SURFACE - 14) * points) / deepest
+    const marks = [0, 1, 2, 3, 4].map((i) => i * (deepest > 500 ? 200 : 100))
     const scene = {
       title: 'Today’s dive',
       says: divers.map(({ name, score }) => `${name}, ${score * 10} metres`).join('. ') + '.',
@@ -88,16 +94,18 @@ app({
           fill: '#f29a86',
           fade: 0.45,
         })),
-        [0, 100, 200, 300, 400].flatMap((mark) => [
-          { box: [WIDE - 70, 1], x: 70, y: depth(mark), fill: '#f2f5f6', fade: 0.09 },
-          {
-            label: `${(mark * 10).toLocaleString('en')} m`,
-            x: 62,
-            y: depth(mark),
-            as: 'note',
-            align: 'right',
-          },
-        ]),
+        marks
+          .filter((mark) => mark < deepest)
+          .flatMap((mark) => [
+            { box: [WIDE - 70, 1], x: 70, y: depth(mark), fill: '#f2f5f6', fade: 0.09 },
+            {
+              label: `${(mark * 10).toLocaleString('en')} m`,
+              x: 62,
+              y: depth(mark),
+              as: 'note',
+              align: 'right',
+            },
+          ]),
         divers.map(({ id, rounds, x }) => {
           let total = 0
           const own = id === me
@@ -145,7 +153,12 @@ app({
     }
     const best = divers.reduce((a, b) => (b.score > a.score ? b : a))
     const words = `${best.name} dived deepest: ${best.score * 10} metres.`
-    const dive = { button: 'Dive deeper', does: 'dive', main: true }
+    const mine = dives.find(({ id }) => id === me)
+    const dive = mine?.rounds.length < ROUNDS && {
+      button: 'Dive deeper',
+      does: 'dive',
+      main: true,
+    }
     if (where === 'room') return [{ row: [{ text: words, as: 'note' }, dive] }, scene]
     return [
       scene,
@@ -167,7 +180,7 @@ app({
       {
         set: 'dives',
         to: dives.map((dive) =>
-          dive.id === me && dive.rounds.length < 9
+          dive.id === me && dive.rounds.length < ROUNDS
             ? { ...dive, rounds: [...dive.rounds, { answer: 'Wryneck', points: 85 }] }
             : dive,
         ),
