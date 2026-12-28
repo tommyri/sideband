@@ -6,7 +6,8 @@
 // questions that it can rely on: Sideband may start it afresh at any time.
 import type { AppFailure } from '../../lib/bindings'
 import { invokeBridge } from '../../lib/tauri'
-import { checkView, type AppPart, type Data } from './view'
+import type { Data } from './check'
+import { checkView, type AppPart } from './view'
 
 export type Question =
   { kind: 'view'; data: Data } | { kind: 'act'; name: string; data: Data; value: Data }
@@ -31,12 +32,16 @@ export class AppStopped extends Error {
   }
 }
 
+/** Why nothing can be asked of any app: none can run on this computer. */
+export class AppUnavailable extends Error {}
+
 async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
   try {
     return await invokeBridge<T>(command, args)
   } catch (error) {
     const { why, message } = error as AppFailure
-    throw why === 'time' || why === 'memory' ? new AppStopped(why, message) : new Error(message)
+    if (why === 'time' || why === 'memory') throw new AppStopped(why, message)
+    throw why === 'unavailable' ? new AppUnavailable(message) : new Error(message)
   }
 }
 

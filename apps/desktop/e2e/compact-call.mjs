@@ -29,6 +29,7 @@ import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
 import './apps.mjs'
+import './scenes.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
@@ -51,6 +52,7 @@ import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
 import { checkRicherChat } from './richer-chat.mjs'
+import { checkFollowing } from './following.mjs'
 import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
@@ -95,6 +97,12 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkRicherChat(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
+  })
+  test(`the newest message stays in view as link cards arrive at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkFollowing(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
   })
   test(`cards in posts at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

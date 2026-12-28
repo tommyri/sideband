@@ -10,7 +10,8 @@
 // it. So an answer waits until the app's promises have settled, and nothing is
 // left that could wake the app up later.
 ;(() => {
-  const PARTS = 5000
+  // Every value counts, also numbers. A scene of 1,000 shapes has about 10,000.
+  const PARTS = 20000
   const DEPTH = 40
   const TEXT = 4000
   const SIZE = 262144

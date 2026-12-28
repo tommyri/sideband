@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { checkView, type Data } from './view'
+import type { Data } from './check'
+import { checkView } from './view'
 
 const why = (view: Data) => {
   try {
@@ -19,7 +20,7 @@ it('reads every part, and nests rows and columns freely', () => {
         row: [
           { column: [{ text: 'Votes', as: 'note' }, { row: [{ text: 'Four', as: 'strong' }] }] },
           { button: ' Tacos ', does: 'vote', with: { dish: 'tacos' } },
-          { button: 'Leave', does: 'leave' },
+          { button: 'Leave', does: 'leave', main: true },
           { button: 'Recipe', link: 'https://food.example/ø' },
         ],
       },
@@ -37,8 +38,13 @@ it('reads every part, and nests rows and columns freely', () => {
             { kind: 'row', parts: [{ kind: 'text', text: 'Four', style: 'strong' }] },
           ],
         },
-        { kind: 'action', label: 'Tacos', action: 'vote', value: { dish: 'tacos' } },
-        { kind: 'action', label: 'Leave', action: 'leave', value: null },
+        {
+          kind: 'action',
+          label: 'Tacos',
+          main: false,
+          action: { name: 'vote', value: { dish: 'tacos' } },
+        },
+        { kind: 'action', label: 'Leave', main: true, action: { name: 'leave', value: null } },
         { kind: 'link', label: 'Recipe', link: 'https://food.example/%C3%B8' },
       ],
     },
@@ -70,9 +76,15 @@ it('shows the fallback of a part it doesn’t know', () => {
 it.each<[string, Data]>([
   ['view must be a list of parts.', { text: 'Hi' }],
   ["view[0] must be a part, such as { text: 'Hello' }.", ['Hi']],
-  ['view[0] must be one text, button, row or column.', [{ picture: 'https://a.example/p.png' }]],
-  ['view[0] must be one text, button, row or column.', [{ text: 'Hi', row: [] }]],
-  ['view[0] must be one text, button, row or column.', [JSON.parse('{"__proto__":{"text":"Hi"}}')]],
+  [
+    'view[0] must be one text, button, row, column or scene.',
+    [{ picture: 'https://a.example/p.png' }],
+  ],
+  ['view[0] must be one text, button, row, column or scene.', [{ text: 'Hi', row: [] }]],
+  [
+    'view[0] must be one text, button, row, column or scene.',
+    [JSON.parse('{"__proto__":{"text":"Hi"}}')],
+  ],
   ['view[0] can’t have “style”.', [{ text: 'Hi', style: 'position:fixed' }]],
   ['view[0].as can’t be “constructor”.', [{ text: 'Hi', as: 'constructor' }]],
   ['view[0].text must be text.', [{ text: ['Hi'] }]],
