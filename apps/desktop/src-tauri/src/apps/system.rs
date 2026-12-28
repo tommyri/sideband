@@ -40,23 +40,21 @@ pub fn refusal() -> Option<&'static str> {
 #[cfg(any(target_os = "windows", test))]
 fn on_windows(build: u32, engine: Option<&str>) -> Option<&'static str> {
     if build < WINDOWS {
-        return Some("Apps can’t run here: they need Windows 11 version 24H2 or later.");
+        return Some("They need Windows 11 version 24H2 or later.");
     }
     (!at_least(engine, &WEBVIEW2))
-        .then_some("Apps can’t run here. Update Microsoft Edge WebView2, then restart Sideband.")
+        .then_some("Update Microsoft Edge WebView2, then restart Sideband.")
 }
 
 #[cfg(any(target_os = "linux", test))]
 fn on_linux(engine: Option<&str>) -> Option<&'static str> {
-    (!at_least(engine, &WEBKITGTK)).then_some(
-        "Apps can’t run here: they need WebKitGTK 2.52 or later. Update it, then restart Sideband.",
-    )
+    (!at_least(engine, &WEBKITGTK))
+        .then_some("They need WebKitGTK 2.52 or later. Update it, then restart Sideband.")
 }
 
 #[cfg(any(target_os = "macos", test))]
 fn on_mac(apple_silicon: bool) -> Option<&'static str> {
-    (!apple_silicon)
-        .then_some("Apps can’t run here: they haven’t been tested on Macs with an Intel processor.")
+    (!apple_silicon).then_some("They haven’t been tested on Macs with an Intel processor.")
 }
 
 /// A version that can't be read is not one that passed.

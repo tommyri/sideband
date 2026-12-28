@@ -8,13 +8,12 @@ import { createServer as listen } from 'node:http'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer, preview } from 'vite'
-import { checkView } from '../src/features/apps/view.ts'
 
 const policy = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8').trim()
 const POLICY = policy('app-worker-policy.txt')
 const HOST_POLICY = policy('app-host-policy.txt')
 const WORKER = readFileSync(new URL('../public/app-worker.js', import.meta.url), 'utf8')
-let browser, server, outside, port
+let browser, server, outside, port, checkView
 const hits = new Set()
 before(async () => {
   // Anything that gets out ends up here.
@@ -32,6 +31,7 @@ before(async () => {
   port = outside.address().port
   server = await createServer({ server: { port: 0, strictPort: false }, logLevel: 'error' })
   await server.listen()
+  ;({ checkView } = await server.ssrLoadModule('/src/features/apps/view.ts'))
   // Chromium keeps pages that a test makes up away from this computer. That
   // would hide what gets out.
   browser = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks'] })
@@ -153,8 +153,13 @@ test('an app gets data, returns a view and answers an action', async (t) => {
       },
     ),
   )
-  seen.views = seen.views.map(checkView)
-  const vote = { kind: 'action', label: 'Vote', action: 'vote', value: { more: 1 } }
+  seen.views = seen.views.map((view) => checkView(view))
+  const vote = {
+    kind: 'action',
+    label: 'Vote',
+    main: false,
+    action: { name: 'vote', value: { more: 1 } },
+  }
   const text = (words, style) => ({ kind: 'text', text: words, style })
   assert.deepEqual(seen, {
     views: [
@@ -188,7 +193,7 @@ test('an app that goes wrong says why, and harmful views are refused', async (t)
     ['throw new Error("No dice")', 'No dice'],
     [
       'return [{ picture: "https://a.example/p.png" }]',
-      'view[0] must be one text, button, row or column.',
+      'view[0] must be one text, button, row, column or scene.',
     ],
     [
       'return [{ button: "x", link: "javascript:alert(1)" }]',
@@ -206,7 +211,7 @@ test('an app that goes wrong says why, and harmful views are refused', async (t)
     [
       `Array.isArray = () => false; JSON.stringify = () => '[]'; Object.prototype.hasOwnProperty = () => true
       Array.prototype[Symbol.iterator] = null; String.prototype.slice = () => { throw 1 }
-      return Array.from({ length: 9999 }, () => 1)`,
+      return Array.from({ length: 29999 }, () => 1)`,
       'That has too many parts.',
     ],
   ])

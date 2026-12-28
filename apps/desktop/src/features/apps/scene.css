@@ -1,0 +1,220 @@
+/* What Sideband adds to an app's scene (#244). Sizes follow "What Sideband adds
+   to every scene" and "A room of its own" in the FigCraft workspace. */
+.scene {
+  position: relative;
+  flex: none;
+  width: 100%;
+  min-height: 96px;
+  max-height: 420px;
+  aspect-ratio: var(--shape);
+  background: var(--rail);
+  color: var(--text);
+  overflow: hidden;
+  /* Nothing in here can cover anything outside it. */
+  contain: strict;
+  isolation: isolate;
+  user-select: none;
+}
+.scene:focus {
+  outline: none;
+}
+.scene > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.scene [data-presses] {
+  cursor: pointer;
+}
+/* A place in the picture is only known once it has a size. */
+.scene:not([data-measured]) > .scene-front {
+  visibility: hidden;
+}
+.scene-front {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.scene-front > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* Words from the author */
+.scene-label > span,
+.scene-words > span {
+  position: absolute;
+  width: max-content;
+  translate: -50% -50%;
+  white-space: pre;
+}
+.scene-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.scene-label > span {
+  padding: 0 0.3em;
+  border-radius: 0.4em;
+}
+.scene-label[data-align='left'] > span {
+  translate: -0.3em -50%;
+}
+.scene-label[data-align='right'] > span {
+  translate: calc(-100% + 0.3em) -50%;
+}
+.scene-label > span[style*='background'] {
+  padding: 0.35em 0.9em;
+}
+.scene-label[data-style='title'] {
+  font-size: 19px;
+}
+.scene-label[data-style='note'] {
+  font-size: 12px;
+  font-weight: 400;
+}
+.scene-words > span {
+  max-width: 260px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+
+/* People */
+.scene-person {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow:
+    0 0 0 1px rgb(13 17 22 / 55%),
+    0 0 0 3px var(--text);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.scene-person[data-pointed] {
+  box-shadow:
+    0 0 0 2px rgb(13 17 22 / 55%),
+    0 0 0 5px var(--text);
+}
+.scene-person[data-talks] {
+  box-shadow:
+    0 0 0 3px var(--mint),
+    0 0 0 9px rgb(134 218 195 / 26%);
+}
+.scene-person[data-left] {
+  background: #56607a;
+  box-shadow: 0 0 0 3px rgb(242 245 246 / 40%);
+  color: var(--text);
+  font-weight: 600;
+  cursor: default;
+}
+.scene-name > span,
+.scene-plate {
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  max-width: 240px;
+  padding: 3px 11px;
+  border-radius: 7px;
+  background: rgb(13 17 22 / 90%);
+  text-align: center;
+}
+.scene-name > span {
+  position: absolute;
+  translate: -50%;
+}
+.scene-name[data-hidden] {
+  visibility: hidden;
+}
+.scene-name strong,
+.scene-plate strong {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-plate strong {
+  white-space: normal;
+}
+.scene-name small,
+.scene-plate small {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.scene :is(.scene-name, .scene-plate) small[data-failed] {
+  color: var(--alert);
+}
+.scene-front > .scene-plate {
+  z-index: 2;
+}
+
+/* Everything that has a name has a button here for the keyboard. The mouse
+   presses the shape itself. The ring has two colours, so it shows on any
+   picture. */
+.scene-thing {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.scene .scene-front > :is(.scene-thing, .scene-person):focus-visible {
+  z-index: 1;
+  outline: none;
+  box-shadow:
+    0 0 0 3px var(--focus),
+    0 0 0 5px var(--voice-canvas);
+}
+.scene-thing:focus-visible {
+  border-radius: 9px;
+}
+.scene-thing[data-pointed] {
+  border-radius: 5px;
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+/* Movement. The author says why, and only a new picture starts it. */
+.scene-trail {
+  fill: none;
+  stroke: rgb(255 255 255 / 55%);
+  stroke-width: 2;
+  stroke-dasharray: 5 6;
+  vector-effect: non-scaling-stroke;
+}
+@keyframes scene-arrive {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes scene-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene[data-moving] [data-moves='travel'] {
+    transition: transform 700ms cubic-bezier(0.3, 0.1, 0.2, 1);
+  }
+  .scene [data-arrived] {
+    animation: scene-arrive 400ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene [data-arrived],
+  .scene-trail {
+    animation: scene-fade 150ms ease-out;
+  }
+}

@@ -176,6 +176,11 @@ Draw scenes as SVG, with at most 1,000 shapes. That
 [held 60 pictures a second](../../experiments/app-scenes/README.md) on one Mac, also under a
 shared screen. Windows and Linux aren't tested yet.
 
+**Drawing and people are built.** The [scene format](notes/scene-format.md) is the reference
+for authors. The places come next. Until then, scenes only show on a test page. With the
+real drawing code, the largest scene allowed, changing all the time, held 57 to 60 pictures
+a second on the same Mac. Sideband took a new one from the app 3 to 5 times a second.
+
 ### Running app code
 
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
@@ -242,8 +247,9 @@ until apps can bring their own.
 
 Decided on 26 December 2026, and [measured](../../experiments/app-isolation/README.md#limits-on-the-hidden-page--26-december-2026)
 on a Mac, Windows and Linux, also during voice. They don't cover the memory that
-views take in Sideband's own window. A view has a largest size, but an app can send many,
-so limit how often it may before apps are drawn.
+views take in Sideband's own window. A view has a largest size, and an app that sends many
+is slowed down: at most 10 pictures a second in each place, and never more than a tenth of
+the time spent drawing them. It isn't stopped for that. The newest always comes through.
 
 | Limit | Value | Why |
 |---|---|---|
@@ -286,7 +292,7 @@ The numbers are in `apps/desktop/src-tauri/src/apps/system.rs`.
 #### When an app is stopped
 
 Approved on 27 December 2026 and drawn in the [workspace](../design/README.md), under
-**App stopped · #239**. It gets built when apps are first drawn.
+**App stopped · #239**. Built, and used as soon as apps have places in Sideband.
 
 - **The last picture stays.** It fades and can't be pressed. Sideband's own bar above it
   says why the app stopped and has **Start again**. A card in chat gets one row instead.

@@ -101,6 +101,9 @@ enum Why {
     Failed,
     Time,
     Memory,
+    /// No app can run on this computer. The message says what would help, if
+    /// anything does.
+    Unavailable,
 }
 
 impl AppFailure {
@@ -112,6 +115,9 @@ impl AppFailure {
     }
     pub fn failed(message: &str) -> Self {
         Self::new(Why::Failed, message)
+    }
+    pub fn unavailable(message: &str) -> Self {
+        Self::new(Why::Unavailable, message)
     }
     pub fn stopped() -> Self {
         Self::failed("The app was stopped.")
@@ -253,9 +259,8 @@ impl<P: Page> Runner<P> {
                     self.empty = self.page.memory();
                 }
                 if self.empty.is_none() {
-                    let why = "Apps can’t run here: Sideband couldn’t open or measure their page.";
                     for mut job in std::mem::take(&mut self.jobs) {
-                        job.finish(Err(AppFailure::failed(why)));
+                        job.finish(Err(AppFailure::unavailable("")));
                     }
                     return;
                 }
@@ -729,7 +734,7 @@ mod tests {
         let test = Test::new();
         test.page.0.lock().unwrap().refuses = true;
         let failed = test.start("a").await.unwrap().unwrap_err();
-        assert!(failed.message.starts_with("Apps can’t run here"));
+        assert_eq!(failed, AppFailure::unavailable(""));
         test.page.0.lock().unwrap().refuses = false;
         let _later = test.ask("a", "one");
         sleep(Duration::from_millis(50)).await;
