@@ -18,7 +18,7 @@ workspaces passed their separate advisory checks.
 
 | Remaining update | What to verify before adopting it |
 | --- | --- |
-| `hang`, `moq-net`, `moq-video` and `quinn-udp` | Preserve the matched media versions and Quinn's UDP backend. Retest live playback and transport. |
+| `quinn-udp` | Preserve Quinn's UDP backend. Retest transport. |
 | `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
 | `bip39` and `moxcms` | Review incompatible releases against profile recovery and upload validation tests. |
 | TypeScript 7.1.2 and pnpm | Respect the release-age cutoff. Change pnpm together with the CI and local toolchain pins. |
@@ -40,9 +40,13 @@ Tauri moved to 2.13 on the same day. Its Rust crates, `@tauri-apps/api` and
 that Tauri uses, so move them together. Verify window state, the tray, file
 dialogs, screen sharing and packaging after each such update.
 
-`moq-net` 0.22 follows 0.3 in a renumbering of the moq.dev crates. Move it only
-with the 0.22 releases of `hang` and `moq-video`, whose public types come from
-it.
+`hang`, `moq-net` and `moq-video` moved to 0.22 on 2026-12-28. Their public types
+come from each other, so move them together. `moq-video` ends a capture when its
+source changes size, and its encoders refuse a picture in another color space.
+`crates/ss-video` reopens each of them. It also declares the picture order in
+H.264 parameter sets, since VideoToolbox otherwise shows pictures several frames
+late. After an update, resize a shared window, and share between Windows and
+macOS in both directions.
 
 ## Toolchains and Actions
 

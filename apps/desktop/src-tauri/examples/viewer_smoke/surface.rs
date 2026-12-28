@@ -102,8 +102,8 @@ fn measure(gpu: &mut Gpu, name: &str) {
                 pixel[2] = 160;
             }
             moq_video::Frame::new(
-                moq_video::Surface::rgba(&rgba, size).unwrap(),
                 moq_net::Timestamp::from_micros(0).unwrap(),
+                moq_video::Surface::rgba(&rgba, size).unwrap(),
             )
         })
         .collect();

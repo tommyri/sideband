@@ -3,8 +3,8 @@
 
 [graph]
 # Check optional dependencies too. Without this, the ss-video `vaapi` and
-# `nvidia` backends (moq-vaapi, moq-nvenc, cudarc, bindgen 0.70,
-# libloading 0.9 on 2026-11-11) were never license- or advisory-checked.
+# `nvidia` backends (kodecs-vaapi, kodecs-nvenc and cudarc on 2026-12-28)
+# would never be license- or advisory-checked.
 all-features = true
 
 [advisories]

@@ -32,10 +32,19 @@ pub struct Source {
 
 impl Source {
     pub(crate) fn native(&self) -> moq_video::capture::Source {
+        use moq_video::capture::Source as Capture;
         match self.kind {
-            SourceKind::Display => moq_video::capture::Source::Display(Some(self.id.clone())),
-            SourceKind::Window => moq_video::capture::Source::Window(self.id.clone()),
-            SourceKind::Portal => moq_video::capture::Source::Display(None),
+            SourceKind::Display => {
+                Capture::Display(moq_video::capture::DisplaySelection::new(self.id.clone()))
+            }
+            SourceKind::Window => Capture::Window(self.id.clone()),
+            // A new selection asks the user again for every share.
+            #[cfg(all(target_os = "linux", feature = "pipewire"))]
+            SourceKind::Portal => Capture::Portal(moq_video::capture::portal::Selection::new(
+                moq_video::capture::portal::Kind::Screen,
+            )),
+            #[cfg(not(all(target_os = "linux", feature = "pipewire")))]
+            SourceKind::Portal => Capture::Display(moq_video::capture::DisplaySelection::default()),
         }
     }
 }
@@ -81,23 +90,35 @@ pub async fn list_sources() -> Result<Vec<Source>, Error> {
             height: display.height,
         })
         .collect::<Vec<_>>();
-    sources.extend(windows?.into_iter().filter_map(window_source));
+    sources.extend(windows?.into_iter().filter_map(|window| {
+        window_source(
+            window.id,
+            &window.title,
+            &window.app,
+            (window.width, window.height),
+        )
+    }));
     Ok(sources)
 }
 
-fn window_source(window: moq_video::capture::Window) -> Option<Source> {
-    let title = window.title.trim();
-    let app = window.app.trim();
-    if title.is_empty() || window.width == 0 || window.height == 0 {
+fn window_source(
+    id: String,
+    title: &str,
+    app: &str,
+    (width, height): (u32, u32),
+) -> Option<Source> {
+    let title = title.trim();
+    let app = app.trim();
+    if title.is_empty() || width == 0 || height == 0 {
         return None;
     }
     Some(Source {
-        id: window.id,
+        id,
         label: title.to_owned(),
         app: (!app.is_empty()).then(|| app.to_owned()),
         kind: SourceKind::Window,
-        width: window.width,
-        height: window.height,
+        width,
+        height,
     })
 }
 
@@ -108,8 +129,8 @@ pub async fn thumbnail(source: &Source) -> Result<Thumbnail, Error> {
     config.source = source.native();
     config.width = Some(width);
     config.height = Some(height);
-    config.framerate = Some(moq_video::Rate::new(5, 1)?);
-    config.cursor = false;
+    config.framerate = Some(moq_video::FrameRate::new(5, 1)?);
+    config.cursor = moq_video::capture::Cursor::Hidden;
     let mut stream = moq_video::capture::open(&config).await?;
     let frame = stream.read().await?.ok_or(Error::SourceEnded)?;
     let size = moq_video::Size::new(width, height);
@@ -150,13 +171,7 @@ mod tests {
     #[test]
     fn only_named_windows_with_area_are_offered() {
         let window = |title: &str, width, height| {
-            window_source(moq_video::capture::Window {
-                id: "42".into(),
-                title: title.into(),
-                app: " Studio ".into(),
-                width,
-                height,
-            })
+            window_source("42".into(), title, " Studio ", (width, height))
         };
         assert!(window(" ", 800, 600).is_none());
         assert!(window("Mixer", 0, 600).is_none());

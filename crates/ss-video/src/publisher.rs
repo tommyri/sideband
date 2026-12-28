@@ -1,5 +1,7 @@
 //! Capture, scale, and encode one selected source.
 
+use std::{pin::Pin, time::Instant};
+
 use crate::{
     Error, Source,
     renditions::{CodecInfo, EncodedFrame, EncoderConfig, EncoderStats, Encoders, LowRendition},
@@ -20,9 +22,17 @@ pub struct PublisherConfig {
     pub low: LowRendition,
 }
 
+type Opening =
+    Pin<Box<dyn Future<Output = Result<moq_video::capture::Stream, moq_video::Error>> + Send>>;
+
 /// Pull-driven screen capture feeding the [`Encoders`] stage.
 pub struct Publisher {
     capture: moq_video::capture::Stream,
+    capture_config: moq_video::capture::Config,
+    /// Kept across reads, so interrupting one doesn't start the opening over.
+    reopening: Option<Opening>,
+    reopens: bool,
+    timeline: Timeline,
     encoders: Encoders,
     next_at: Option<u128>,
     hardware_only: bool,
@@ -33,7 +43,7 @@ impl Publisher {
     pub async fn open(config: PublisherConfig) -> Result<(Self, CodecInfo), Error> {
         // A portal grant belongs to this stream. Keep one capture and clock
         // throughout, including when going from 30 to 60 fps.
-        let rate = moq_video::Rate::new(60, 1)?;
+        let rate = moq_video::FrameRate::new(60, 1)?;
         let mut capture_config = moq_video::capture::Config::default();
         capture_config.source = config.source.native();
         // Don't inflate a small source to 1440p on every capture tick. The
@@ -46,16 +56,26 @@ impl Publisher {
         capture_config.width = Some(ceiling.width());
         capture_config.height = Some(ceiling.height());
         capture_config.framerate = Some(rate);
-        capture_config.cursor = config.cursor;
+        capture_config.cursor = if config.cursor {
+            moq_video::capture::Cursor::Drawn
+        } else {
+            moq_video::capture::Cursor::Hidden
+        };
         let capture = moq_video::capture::open(&capture_config).await?;
         let mut encoder = EncoderConfig::new(config.preset);
         encoder.hardware_only = config.hardware_only;
         encoder.low = config.low;
+        encoder.color = capture.color().unwrap_or(encoder.color);
         let encoders = Encoders::open(&encoder).await?;
         let info = encoders.renditions()[0].codec.clone();
         Ok((
             Self {
                 capture,
+                capture_config,
+                reopening: None,
+                // Reopening a portal can show its picker again.
+                reopens: config.source.kind != crate::SourceKind::Portal,
+                timeline: Timeline::default(),
                 encoders,
                 next_at: None,
                 hardware_only: config.hardware_only,
@@ -85,8 +105,29 @@ impl Publisher {
     /// with a control command, unlike an encode or a partially written group.
     pub async fn read(&mut self) -> Result<crate::Frame, Error> {
         loop {
-            let frame = captured_frame(self.capture.read().await)?;
-            let at = frame.timestamp.as_micros();
+            if let Some(opening) = &mut self.reopening {
+                let opened = opening.await;
+                self.reopening = None;
+                self.capture = captured(opened.map(Some))?;
+                self.timeline.restart();
+            }
+            let read = self.capture.read().await;
+            // Capture ends without an error when the source changed size. A
+            // closed source or withdrawn permission is an error.
+            if self.reopens && matches!(read, Ok(None)) {
+                let config = self.capture_config.clone();
+                self.reopening = Some(Box::pin(
+                    async move { moq_video::capture::open(&config).await },
+                ));
+                continue;
+            }
+            let mut frame = captured(read)?;
+            let at = self
+                .timeline
+                .place(crate::micros(frame.timestamp)?, Instant::now());
+            frame.timestamp =
+                moq_net::Timestamp::from_micros(u64::try_from(at).unwrap_or(u64::MAX))
+                    .map_err(moq_video::Error::from)?;
             let fps = self.encoders.renditions()[0].fps;
             if fps == 60 || accept_picture(&mut self.next_at, at) {
                 return Ok(frame);
@@ -100,6 +141,7 @@ impl Publisher {
         let mut config = EncoderConfig::new(preset);
         config.low = LowRendition::Off;
         config.hardware_only = self.hardware_only;
+        config.color = self.encoders.color();
         config
     }
 
@@ -117,14 +159,39 @@ impl Publisher {
 }
 
 // WGC reports a closed capture item and PipeWire a disconnected stream as
-// SourceUnavailable. Only normalize reads from an already open capture.
-fn captured_frame(
-    read: Result<Option<crate::Frame>, moq_video::Error>,
-) -> Result<crate::Frame, Error> {
+// SourceUnavailable. Only normalize a source that was already captured.
+fn captured<T>(read: Result<Option<T>, moq_video::Error>) -> Result<T, Error> {
     match read {
-        Ok(Some(frame)) => Ok(frame),
+        Ok(Some(value)) => Ok(value),
         Ok(None) | Err(moq_video::Error::SourceUnavailable(_)) => Err(Error::SourceEnded),
         Err(error) => Err(error.into()),
+    }
+}
+
+/// One clock for the whole share. Each capture counts from its own opening, so
+/// a reopened one is moved to follow the pictures before it.
+#[derive(Default)]
+struct Timeline {
+    first: Option<(u128, Instant)>,
+    offset: u128,
+    last: u128,
+    restarted: bool,
+}
+
+impl Timeline {
+    fn restart(&mut self) {
+        self.restarted = true;
+    }
+
+    /// Share time, in microseconds, of a picture the capture stamped `at`.
+    fn place(&mut self, at: u128, now: Instant) -> u128 {
+        let (first, began) = *self.first.get_or_insert((at, now));
+        if std::mem::take(&mut self.restarted) {
+            let due = first + now.saturating_duration_since(began).as_micros();
+            self.offset = due.max(self.last + 1).saturating_sub(at);
+        }
+        self.last = at + self.offset;
+        self.last
     }
 }
 
@@ -148,14 +215,31 @@ mod tests {
         use moq_video::Error::{PermissionDenied, SourceUnavailable};
         for read in [Ok(None), Err(SourceUnavailable("window closed".into()))] {
             assert!(matches!(
-                super::captured_frame(read),
+                super::captured::<crate::Frame>(read),
                 Err(Error::SourceEnded)
             ));
         }
         assert!(matches!(
-            super::captured_frame(Err(PermissionDenied("screen recording".into()))),
+            super::captured::<crate::Frame>(Err(PermissionDenied("screen recording".into()))),
             Err(Error::Video(PermissionDenied(_)))
         ));
+    }
+
+    #[test]
+    fn a_reopened_capture_continues_the_same_clock() {
+        let mut timeline = super::Timeline::default();
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        assert_eq!(timeline.place(5_000, start), 5_000);
+        assert_eq!(timeline.place(1_005_000, after(1_000)), 1_005_000);
+        // The new capture counts from zero again, 400 ms later.
+        timeline.restart();
+        assert_eq!(timeline.place(2_000, after(1_400)), 1_405_000);
+        assert_eq!(timeline.place(35_000, after(1_433)), 1_438_000);
+        // A picture stamped ahead of its arrival never makes the clock step back.
+        assert_eq!(timeline.place(900_000, after(1_434)), 2_303_000);
+        timeline.restart();
+        assert_eq!(timeline.place(0, after(1_500)), 2_303_001);
     }
 
     #[test]
@@ -174,27 +258,29 @@ mod tests {
     use crate::h264;
     use std::time::{Duration, Instant};
 
-    async fn forced_keyframe(kind: moq_video::encode::Kind) -> Duration {
-        let rate = moq_video::Rate::new(30, 1).unwrap();
+    async fn forced_keyframe(backend: moq_video::encode::Backend) -> Duration {
+        let rate = moq_video::FrameRate::new(30, 1).unwrap();
         let mut config = moq_video::encode::Config::new(320, 180, rate);
-        config.kind = kind;
+        config.backend = backend;
         let mut encoder = moq_video::encode::Sink::open(&config).await.unwrap();
         let size = config.size();
         let pixels = vec![0x80; moq_video::I420::len(size).unwrap()];
         let first = moq_video::Frame::new(
-            moq_video::Surface::I420(moq_video::I420::new(size, pixels.clone()).unwrap()),
             moq_net::Timestamp::from_millis(0).unwrap(),
+            moq_video::Surface::I420(moq_video::I420::new(size, pixels.clone()).unwrap()),
         );
-        let initial = encoder.encode(first).await.unwrap();
+        encoder.encode(first).await.unwrap();
+        let initial = encoder.receive().unwrap();
         assert!(initial.iter().any(|frame| h264::is_idr(&frame.payload)));
 
         encoder.cut().await.unwrap();
         let next = moq_video::Frame::new(
-            moq_video::Surface::I420(moq_video::I420::new(size, pixels).unwrap()),
             moq_net::Timestamp::from_millis(33).unwrap(),
+            moq_video::Surface::I420(moq_video::I420::new(size, pixels).unwrap()),
         );
         let began = Instant::now();
-        let output = encoder.encode(next).await.unwrap();
+        encoder.encode(next).await.unwrap();
+        let output = encoder.receive().unwrap();
         let elapsed = began.elapsed();
         assert!(output.iter().any(|frame| h264::is_idr(&frame.payload)));
         elapsed
@@ -202,7 +288,7 @@ mod tests {
 
     #[tokio::test]
     async fn software_encoder_forces_an_inline_idr() {
-        let elapsed = forced_keyframe(moq_video::encode::Kind::Software).await;
+        let elapsed = forced_keyframe(moq_video::encode::Backend::Software).await;
         assert!(elapsed < Duration::from_millis(100));
     }
 
@@ -210,7 +296,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires a VideoToolbox hardware encoder"]
     async fn videotoolbox_forces_idr_within_acceptance_budget() {
-        let elapsed = forced_keyframe(moq_video::encode::Kind::Hardware).await;
+        let elapsed = forced_keyframe(moq_video::encode::Backend::Hardware).await;
         assert!(elapsed < Duration::from_millis(100));
     }
 
@@ -218,14 +304,16 @@ mod tests {
     #[tokio::test]
     #[ignore = "hardware performance acceptance test; run with --release"]
     async fn videotoolbox_two_sessions_hold_full_motion_1080p30() {
-        let rate = moq_video::Rate::new(30, 1).unwrap();
+        let rate = moq_video::FrameRate::new(30, 1).unwrap();
         let mut config = moq_video::encode::Config::new(1920, 1080, rate);
-        config.kind = moq_video::encode::Kind::Hardware;
+        config.backend = moq_video::encode::Backend::Hardware;
         config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(4_000_000));
         let mut full = moq_video::encode::Sink::open(&config).await.unwrap();
-        let low_rate = moq_video::Rate::new(15, 1).unwrap();
+        let low_rate = moq_video::FrameRate::new(15, 1).unwrap();
         let mut low_config = moq_video::encode::Config::new(640, 360, low_rate);
-        low_config.kind = moq_video::encode::Kind::Hardware;
+        low_config.backend = moq_video::encode::Backend::Hardware;
+        // Scaled pictures keep the full rendition's color space.
+        low_config.color = Some(moq_video::Color::BT709);
         low_config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(300_000));
         let mut low = moq_video::encode::Sink::open(&low_config).await.unwrap();
         eprintln!("backends: {} + {}", full.name(), low.name());
@@ -246,17 +334,19 @@ mod tests {
         let (mut full_bytes, mut low_bytes) = (0, 0);
         for n in 0..300_usize {
             let frame = std::sync::Arc::new(moq_video::Frame::new(
-                moq_video::Surface::I420(frames[n % frames.len()].clone()),
                 moq_net::Timestamp::from_millis(u64::try_from(n).unwrap() * 33).unwrap(),
+                moq_video::Surface::I420(frames[n % frames.len()].clone()),
             ));
-            for unit in full.encode(frame.clone()).await.unwrap() {
+            full.encode(frame.clone()).await.unwrap();
+            while let Some(unit) = full.receive().unwrap() {
                 full_bytes += unit.payload.len();
             }
             if n % 2 == 0 {
                 let small = frame
                     .resize(low_config.size(), &moq_video::resize::Config::default())
                     .unwrap();
-                for unit in low.encode(small).await.unwrap() {
+                low.encode(small).await.unwrap();
+                while let Some(unit) = low.receive().unwrap() {
                     low_bytes += unit.payload.len();
                 }
             }
@@ -275,9 +365,9 @@ mod tests {
     #[tokio::test]
     #[ignore = "hardware performance acceptance test"]
     async fn videotoolbox_sustains_1080p30_under_encode_budget() {
-        let rate = moq_video::Rate::new(30, 1).unwrap();
+        let rate = moq_video::FrameRate::new(30, 1).unwrap();
         let mut config = moq_video::encode::Config::new(1920, 1080, rate);
-        config.kind = moq_video::encode::Kind::Hardware;
+        config.backend = moq_video::encode::Backend::Hardware;
         config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(4_000_000));
         let mut encoder = moq_video::encode::Sink::open(&config)
             .await
@@ -286,13 +376,13 @@ mod tests {
         let size = config.size();
         let pixels = vec![0x80; moq_video::I420::len(size).unwrap()];
         let frame = std::sync::Arc::new(moq_video::Frame::new(
-            moq_video::Surface::I420(moq_video::I420::new(size, pixels).unwrap()),
             moq_net::Timestamp::from_millis(0).unwrap(),
+            moq_video::Surface::I420(moq_video::I420::new(size, pixels).unwrap()),
         ));
         let began = Instant::now();
         for _ in 0..90 {
-            let output = encoder.encode(frame.clone()).await.unwrap();
-            assert!(!output.is_empty());
+            encoder.encode(frame.clone()).await.unwrap();
+            assert!(encoder.receive().unwrap().is_some());
         }
         let average = began.elapsed() / 90;
         eprintln!("VideoToolbox 1080p30 average encode: {average:?}");
