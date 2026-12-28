@@ -251,6 +251,9 @@ is slowed down: at most 10 pictures a second in each place, and never more than 
 the time spent drawing them, though a slow computer still gets one a second. It isn't
 stopped for that. The newest always comes through.
 
+Checking that words can be read has a limit of its own. Without it, a scene inside every other
+limit froze the window for more than 20 seconds. The worst one tried now takes 0.4 seconds.
+
 | Limit                                 | Value                          | Why                                                                                                           |
 | ------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | Time for one answer                   | 1 second                       | Beside 28 busy programs on a Mac, starting an ordinary app took 13 ms at most, and drawing a large view 12 ms |

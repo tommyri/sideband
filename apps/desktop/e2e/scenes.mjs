@@ -386,6 +386,40 @@ test('an app that is too busy is slowed down and ends with the newest picture', 
   await page.getByText('The last one').waitFor()
 })
 
+test('no scene can keep Sideband busy, and its words can still be read', async (t) => {
+  const labels = `...Array.from({ length: 200 }, (_, i) =>
+    ({ label: 'Label ' + i, x: (i * 37) % 400, y: (i * 53) % 300, color: '#ffffff' }))`
+  const wave = `'M0 0' + Array.from({ length: 12 }, (_, i) => 'q9 ' + (i % 2 ? 90 : -90) + ' 9 9').join('')`
+  for (const heavy of [
+    `{ box: [400, 300], x: data.fed % 9, fill: '#ffffff03', line: '#000000', thick: 2 }`,
+    `{ path: ${wave}, size: 8, y: i % 300 + data.fed % 9, fill: '#ffffff20', line: '#00000020', thick: 9 }`,
+  ]) {
+    const page = await open(
+      t,
+      code(`[...Array.from({ length: 780 }, (_, i) => (${heavy})), ${labels}]`),
+    )
+    const longest = await page.evaluate(async () => {
+      let longest = 0
+      let last = performance.now()
+      const start = last
+      while (last - start < 2500) {
+        world.change('fed', Math.round(last))
+        await new Promise((done) => setTimeout(done, 4))
+        const now = performance.now()
+        longest = Math.max(longest, now - last)
+        last = now
+      }
+      return longest
+    })
+    // It took 6 to 20 seconds before the work had a limit.
+    assert.ok(longest < 1500, `${longest} ms`)
+    const plain = await page
+      .locator('.scene-label > span')
+      .evaluateAll((all) => all.filter((one) => !one.style.background).length)
+    assert.equal(plain, 0)
+  }
+})
+
 test('an app that stops keeps its last picture, and a person starts it again', async (t) => {
   const own = code(
     `[data.fed === 1 ? (() => { for (;;); })() : data.fed === 2 ? nope : { circle: 9, fill: '#123456', says: 'Dot', does: 'x' }]`,

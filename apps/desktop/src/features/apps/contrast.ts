@@ -37,24 +37,28 @@ export function contrast(a: Color, b: Color) {
 export const css = ([r, g, b, a]: Color) =>
   `rgb(${Math.round(r)} ${Math.round(g)} ${Math.round(b)} / ${a})`
 
-/** How to draw words so that they can be read on everything behind them. */
+/** Every colour can be read on white or on black, and nearly all on dark. */
+function plateFor(color: Color) {
+  const best = contrast(color, DARK) >= contrast(color, WHITE) ? DARK : WHITE
+  return contrast(color, best) >= READABLE ? best : BLACK
+}
+
+/**
+ * How to draw words so that they can be read on everything behind them, or on a
+ * solid plate if nobody knows what that is.
+ */
 export function readable(
   wanted: string,
-  behind: readonly Color[],
+  behind: readonly Color[] | null,
 ): { color: string; plate?: string } {
+  if (!behind) {
+    const color = wanted ? readColor(wanted) : WHITE
+    return { color: css([color[0], color[1], color[2], 1]), plate: css(plateFor(color)) }
+  }
   const worst = (color: Color, on: readonly Color[]) =>
     Math.min(...on.map((back) => contrast(over(color, back), back)))
-  if (!wanted) {
-    const best = worst(WHITE, behind) >= worst(DARK, behind) ? WHITE : DARK
-    return worst(best, behind) >= READABLE ? { color: css(best) } : withPlate(best)
-  }
-  const color = readColor(wanted)
-  return worst(color, behind) >= READABLE ? { color: css(color) } : withPlate(color)
-
-  function withPlate(color: Color) {
-    // Every colour can be read on white or on black, and nearly all on dark.
-    const best = contrast(color, DARK) >= contrast(color, WHITE) ? DARK : WHITE
-    const base = contrast(color, best) >= READABLE ? best : BLACK
+  const withPlate = (color: Color) => {
+    const base = plateFor(color)
     // Some of the picture shows through, unless that makes the words hard to read.
     const thin: Color = [base[0], base[1], base[2], PLATE]
     const clear =
@@ -65,4 +69,10 @@ export function readable(
     const solid: Color = [color[0], color[1], color[2], 1]
     return { color: css(clear ? color : solid), plate: css(clear ? thin : base) }
   }
+  if (!wanted) {
+    const best = worst(WHITE, behind) >= worst(DARK, behind) ? WHITE : DARK
+    return worst(best, behind) >= READABLE ? { color: css(best) } : withPlate(best)
+  }
+  const color = readColor(wanted)
+  return worst(color, behind) >= READABLE ? { color: css(color) } : withPlate(color)
 }

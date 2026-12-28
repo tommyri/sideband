@@ -18,8 +18,9 @@ const SOON_MS = 10 * 60_000
 /** The most often a place gets a new picture, and the most of the time it may take. */
 export const FASTEST_MS = 100
 const SHARE = 0.1
-/** A slow computer still gets one this often. */
+/** A slow computer still gets one this often, unless drawing takes this long. */
 const SLOWEST_MS = 1000
+const HEAVY_MS = 250
 
 /** One app, shared by all of its places. It stops everywhere, and starts everywhere. */
 class SharedApp {
@@ -115,8 +116,9 @@ export function pictures(
       const from = performance.now()
       draw(parts)
       const now = performance.now()
-      // Opening takes longer than any change after it, so it doesn't count.
-      const rest = opened ? Math.min(SLOWEST_MS, (now - from) * (1 / SHARE - 1)) : 0
+      let rest = (now - from) * (1 / SHARE - 1)
+      // Opening takes longer than most changes after it, so it doesn't count.
+      if (now - from < HEAVY_MS) rest = opened ? Math.min(SLOWEST_MS, rest) : 0
       next = Math.max(asked + FASTEST_MS, now + rest)
       opened = true
     } catch (error) {

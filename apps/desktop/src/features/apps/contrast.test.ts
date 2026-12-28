@@ -21,7 +21,10 @@ test('every colour can be read on everything', () => {
   const colors = parts.flatMap((r) => parts.flatMap((g) => parts.map((b) => `#${r}${g}${b}`)))
   const read = (css: string) =>
     css.match(/[\d.]+/g)!.map(Number) as [number, number, number, number]
-  for (const color of ['', ...colors, '#ffffff40'])
+  for (const color of ['', ...colors, '#ffffff40']) {
+    // Nobody knows what is behind this one.
+    const sure = readable(color, null)
+    expect(contrast(read(sure.color), read(sure.plate!))).toBeGreaterThan(4.45)
     for (const back of colors) {
       const behind = [readColor(back), readColor('#808080')]
       const look = readable(color, behind)
@@ -31,4 +34,5 @@ test('every colour can be read on everything', () => {
         expect(contrast(over(read(look.color), on), on)).toBeGreaterThan(4.45)
       }
     }
+  }
 })

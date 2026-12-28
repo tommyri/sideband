@@ -35,7 +35,7 @@ test('pictures that take long to draw come less often', async () => {
   // The wait after each one. The first opens the app, and doesn't count.
   for (const [takes, wait] of [
     [50, 450],
-    [300, 1000],
+    [200, 1000],
   ] as const) {
     const app = feed(takes)
     app.want(1)
@@ -49,6 +49,17 @@ test('pictures that take long to draw come less often', async () => {
     expect(app.asked).toEqual([1, 2, 3])
     app.end()
   }
+})
+
+test('pictures that are very heavy never take more than a tenth of the time', async () => {
+  const app = feed(2000)
+  app.want(1)
+  app.want(2)
+  // Also not right after opening.
+  await vi.advanceTimersByTimeAsync(17_900)
+  expect(app.asked).toEqual([1])
+  await vi.advanceTimersByTimeAsync(200)
+  expect(app.asked).toEqual([1, 2])
 })
 
 test('waits while nobody sees it, but gives the place its size first', async () => {

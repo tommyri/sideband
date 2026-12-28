@@ -779,6 +779,13 @@ function measure(
   }
 }
 
+/**
+ * How much work finding what is behind the labels may be. An app could
+ * otherwise make a scene that takes many seconds. Ordinary scenes use a few
+ * hundred.
+ */
+const MOST_WORK = 6000
+
 /** Finds what is behind each label, and how to draw it so that it can be read. */
 function readableWords(
   scene: SceneOf,
@@ -792,30 +799,61 @@ function readableWords(
   const colors = new Map(
     scene.front.flatMap((item) => (item.kind === 'label' ? [[item.key, item.color]] : [])),
   )
-  const shapes = [...drawing.querySelectorAll<SVGGeometryElement>('[data-shape]')].map(
-    (element) => ({ element, box: element.getBoundingClientRect() }),
-  )
+  // The one in front first.
+  const shapes = [...drawing.querySelectorAll<SVGGeometryElement>('[data-shape]')]
+    .map((element) => ({ element, box: element.getBoundingClientRect(), read: once(readShape) }))
+    .reverse()
+  let work = 0
   for (const { key, rect, dx, dy } of labels) {
     const [left, top] = [rect.left + corner.left, rect.top + corner.top]
     const [right, bottom] = [rect.right + corner.left, rect.bottom + corner.top]
     const near = shapes.filter(
       ({ box }) => box.left < right && box.right > left && box.top < bottom && box.bottom > top,
     )
-    const behind: Color[] = []
-    for (const across of [0.04, 0.27, 0.5, 0.73, 0.96])
-      for (const down of [0.2, 0.5, 0.8]) {
-        const point = new DOMPoint(left + across * (right - left), top + down * (bottom - top))
-        behind.push(near.reduce((below, { element }) => paintAt(element, point, below), base))
+    /** Every paint at a point, down to the first that nothing shows through. */
+    const behind = (point: DOMPoint) => {
+      const paints: Color[] = []
+      for (const { element, read } of near) {
+        const { inverse, line, fill, cost } = read(element)
+        if (!inverse) continue
+        const local = point.matrixTransform(inverse)
+        for (const [color, hits] of [
+          [line, () => element.isPointInStroke(local)],
+          [fill, () => element.isPointInFill(local)],
+        ] as const) {
+          if (!color || work > MOST_WORK) continue
+          work += cost
+          if (!hits()) continue
+          paints.push(color)
+          if (color[3] === 1) return paints
+        }
       }
-    words.set(key, { ...readable(colors.get(key) ?? '', behind), dx, dy })
+      return paints
+    }
+    const points = [0.04, 0.27, 0.5, 0.73, 0.96].flatMap((across) =>
+      [0.2, 0.5, 0.8].map(
+        (down) => new DOMPoint(left + across * (right - left), top + down * (bottom - top)),
+      ),
+    )
+    const seen =
+      work > MOST_WORK
+        ? []
+        : points.map((point) =>
+            behind(point).reduceRight((below, paint) => over(paint, below), base),
+          )
+    // Without knowing what is behind, only a plate is sure to work.
+    const look = readable(colors.get(key) ?? '', work > MOST_WORK ? null : seen)
+    words.set(key, { ...look, dx, dy })
   }
   return words
 }
 
-function paintAt(element: SVGGeometryElement, point: DOMPoint, below: Color): Color {
-  const matrix = element.getScreenCTM?.()
-  if (!matrix || !element.isPointInFill) return below
-  const local = point.matrixTransform(matrix.inverse())
+function once<A, B>(read: (from: A) => B) {
+  let known: B | undefined
+  return (from: A) => (known ??= read(from))
+}
+
+function readShape(element: SVGGeometryElement) {
   let fade = 1
   for (
     let from: Element | null = element;
@@ -823,14 +861,17 @@ function paintAt(element: SVGGeometryElement, point: DOMPoint, below: Color): Co
     from = from.parentElement
   )
     fade *= Number((from as SVGElement).style.opacity || 1)
-  const paint = (name: 'fill' | 'stroke', at: Color) => {
+  const paint = (name: 'fill' | 'stroke'): Color | null => {
     const hex = element.getAttribute(name)
-    if (!hex || hex === 'none') return at
+    if (!hex || hex === 'none') return null
     const [r, g, b, a] = readColor(hex)
-    return over([r, g, b, a * fade], at)
+    return [r, g, b, a * fade]
   }
-  const filled = element.isPointInFill(local) ? paint('fill', below) : below
-  return element.getAttribute('stroke') && element.isPointInStroke(local)
-    ? paint('stroke', filled)
-    : filled
+  return {
+    inverse: 'isPointInFill' in element ? element.getScreenCTM()?.inverse() : undefined,
+    fill: paint('fill'),
+    line: paint('stroke'),
+    /** A long path takes longer. */
+    cost: 1 + (element.getAttribute('d')?.length ?? 0) / 100,
+  }
 }
