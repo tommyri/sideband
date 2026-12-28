@@ -148,6 +148,34 @@ our components.
 - Add general parts, not special ones. If it can be built from what exists, it is
   a package.
 
+### Scenes and voice rooms
+
+[The design](../design/README.md#desktop-prototypes) was approved on 28 December
+2026. Build it in two steps: drawing, people and the places outside voice first,
+then voice rooms.
+
+- **One app, up to five places.** A line in the channel list, a card in chat, the
+  panel beside chat, its own room and a voice room. The author picks what must
+  always show when the space is small.
+- **The panel follows you between channels.** It shares its place with Members
+  and search.
+- **A scene keeps its colours in light mode.** The controls around it follow the theme.
+- **A card changes for everyone, without marking anything unread.**
+- **The server takes one press at a time.** Trying again never counts twice.
+- **In a voice room, the author draws seats and Sideband puts people in them.** The
+  app learns how many are taken. If it must know who sits where, it asks when it's
+  installed.
+- **Nobody is moved into an app.** Others in the room get a still picture and **Sit
+  down**. When the seats are full, people stand behind.
+- **A scene can have a screen.** When someone shares theirs, it shows there. The app
+  never gets the picture.
+  It covers everything behind it, so seats must be clear of it.
+- **Voice comes first.** If an app stops, nobody drops out.
+
+Draw scenes as SVG, with at most 1,000 shapes. That
+[held 60 pictures a second](../../experiments/app-scenes/README.md) on one Mac, also under a
+shared screen. Windows and Linux aren't tested yet.
+
 ### Running app code
 
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
