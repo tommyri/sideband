@@ -16,7 +16,8 @@ pub enum SourceKind {
 /// A display or window offered to the source picker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-    /// Opaque native identifier.
+    /// Opaque native identifier. On macOS a display keeps it for as long as it
+    /// is connected. Elsewhere a display's is its position in the list.
     pub id: String,
     /// User-visible display or window name.
     pub label: String,
@@ -31,7 +32,36 @@ pub struct Source {
 }
 
 impl Source {
-    pub(crate) fn native(&self) -> moq_video::capture::Source {
+    /// Open the picked source, and never another screen that took its place.
+    pub(crate) async fn open(
+        &self,
+        config: &mut moq_video::capture::Config,
+    ) -> Result<moq_video::capture::Stream, Error> {
+        #[cfg(target_os = "macos")]
+        if self.kind == SourceKind::Display {
+            let position = self.position().await?;
+            config.source = moq_video::capture::Source::Display(
+                moq_video::capture::DisplaySelection::new(position.clone()),
+            );
+            let stream = moq_video::capture::open(config).await?;
+            // The screens may have changed while the capture was opening.
+            if self.position().await? != position {
+                return Err(Error::SourceEnded);
+            }
+            return Ok(stream);
+        }
+        config.source = self.native();
+        Ok(moq_video::capture::open(config).await?)
+    }
+
+    /// Where a display is in the capture library's list right now.
+    #[cfg(target_os = "macos")]
+    async fn position(&self) -> Result<String, Error> {
+        let displays = moq_video::capture::displays().await?;
+        position(&self.id, displays.into_iter().map(|d| (d.name, d.id))).ok_or(Error::SourceEnded)
+    }
+
+    fn native(&self) -> moq_video::capture::Source {
         use moq_video::capture::Source as Capture;
         match self.kind {
             SourceKind::Display => {
@@ -79,6 +109,11 @@ pub async fn list_sources() -> Result<Vec<Source>, Error> {
         moq_video::capture::displays(),
         moq_video::capture::windows()
     );
+    #[cfg(target_os = "macos")]
+    let displays = displays.map(|displays| {
+        let displays = displays.into_iter().filter_map(with_display_id);
+        displays.collect::<Vec<_>>()
+    });
     let mut sources = displays?
         .into_iter()
         .map(|display| Source {
@@ -99,6 +134,30 @@ pub async fn list_sources() -> Result<Vec<Source>, Error> {
         )
     }));
     Ok(sources)
+}
+
+/// The `CGDirectDisplayID` in a name such as "Display 2".
+#[cfg(target_os = "macos")]
+fn display_id(name: &str) -> Option<&str> {
+    name.strip_prefix("Display ")
+        .filter(|id| id.parse::<u32>().is_ok())
+}
+
+/// Replace a display's position with its ID, which only the name tells.
+#[cfg(target_os = "macos")]
+fn with_display_id(
+    mut display: moq_video::capture::Display,
+) -> Option<moq_video::capture::Display> {
+    display.id = display_id(&display.name)?.to_owned();
+    Some(display)
+}
+
+#[cfg(target_os = "macos")]
+fn position(id: &str, displays: impl IntoIterator<Item = (String, String)>) -> Option<String> {
+    displays
+        .into_iter()
+        .find(|(name, _)| display_id(name) == Some(id))
+        .map(|(_, position)| position)
 }
 
 fn window_source(
@@ -126,12 +185,11 @@ fn window_source(
 pub async fn thumbnail(source: &Source) -> Result<Thumbnail, Error> {
     let (width, height) = thumbnail_size(source.width, source.height);
     let mut config = moq_video::capture::Config::default();
-    config.source = source.native();
     config.width = Some(width);
     config.height = Some(height);
     config.framerate = Some(moq_video::FrameRate::new(5, 1)?);
     config.cursor = moq_video::capture::Cursor::Hidden;
-    let mut stream = moq_video::capture::open(&config).await?;
+    let mut stream = source.open(&mut config).await?;
     let frame = stream.read().await?.ok_or(Error::SourceEnded)?;
     let size = moq_video::Size::new(width, height);
     let frame = frame.resize(size, &moq_video::resize::Config::default())?;
@@ -179,6 +237,39 @@ mod tests {
         let source = window(" Mix — 1 ", 800, 600).unwrap();
         assert_eq!(source.label, "Mix — 1");
         assert_eq!(source.app.as_deref(), Some("Studio"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_display_keeps_its_id_when_the_list_moves() {
+        let list = |ids: &[u32]| -> Vec<_> {
+            ids.iter()
+                .enumerate()
+                .map(|(at, id)| (format!("Display {id}"), at.to_string()))
+                .collect()
+        };
+        assert_eq!(position("5", list(&[1, 5, 7])).as_deref(), Some("1"));
+        // Display 1 was unplugged. Position 1 is now another screen.
+        assert_eq!(position("5", list(&[5, 7])).as_deref(), Some("0"));
+        assert_eq!(position("5", list(&[1, 7])), None);
+        assert_eq!(display_id("Display 5"), Some("5"));
+        assert_eq!(display_id("Studio Display"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    #[ignore = "requires screen-recording permission and an interactive desktop"]
+    async fn every_display_opens_by_its_own_id() {
+        let mut displays = list_sources().await.unwrap();
+        displays.retain(|source| source.kind == SourceKind::Display);
+        assert_ne!(displays, []);
+        for display in &mut displays {
+            assert_eq!(display_id(&display.label), Some(display.id.as_str()));
+            thumbnail(display).await.unwrap();
+        }
+        let mut gone = displays.remove(0);
+        gone.id = "4000000000".into();
+        assert!(matches!(thumbnail(&gone).await, Err(Error::SourceEnded)));
     }
 
     #[tokio::test]

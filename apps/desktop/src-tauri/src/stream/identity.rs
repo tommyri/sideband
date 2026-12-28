@@ -8,10 +8,16 @@ type Owner = ss_audio::platform::share::Window;
 #[cfg(target_os = "linux")]
 type Owner = (u32, Option<u32>);
 
+/// The display ID with its vendor, model and serial number.
+#[cfg(target_os = "macos")]
+type Screen = [u32; 4];
+#[cfg(not(target_os = "macos"))]
+type Screen = usize;
+
 #[derive(Clone)]
 pub(super) enum Identity {
     Window(Option<Owner>),
-    Display(Option<usize>),
+    Display(Option<Screen>),
     Portal,
 }
 
@@ -44,10 +50,63 @@ impl Identity {
 }
 #[cfg(target_os = "macos")]
 use ss_audio::platform::share::window_identity as window;
+// macOS can give an ID to another monitor later, so compare the hardware too.
 #[cfg(target_os = "macos")]
-fn display(id: &str) -> Option<usize> {
+fn display(id: &str) -> Option<Screen> {
+    use objc2_core_graphics::{CGDisplayModelNumber, CGDisplaySerialNumber, CGDisplayVendorNumber};
     let id = id.parse::<u32>().ok()?;
-    objc2_core_graphics::CGDisplayIsActive(id).then_some(id as usize)
+    connected_displays().contains(&id).then(|| {
+        [
+            id,
+            CGDisplayVendorNumber(id),
+            CGDisplayModelNumber(id),
+            CGDisplaySerialNumber(id),
+        ]
+    })
+}
+
+/// Includes sleeping screens. `CGDisplayIsActive` can't be used here, since it
+/// also returns a nonzero value for an ID that doesn't exist.
+#[cfg(target_os = "macos")]
+#[allow(
+    unsafe_code,
+    reason = "Core Graphics fills a borrowed list synchronously"
+)]
+fn connected_displays() -> Vec<u32> {
+    use objc2_core_graphics::{CGError, CGGetOnlineDisplayList};
+    let mut ids = vec![0; 32];
+    let mut count = 0;
+    // SAFETY: the list holds as many IDs as the call is told, and both
+    // pointers outlive it.
+    let result = unsafe { CGGetOnlineDisplayList(32, ids.as_mut_ptr(), &raw mut count) };
+    ids.truncate(if result == CGError::Success {
+        count as usize
+    } else {
+        0
+    });
+    ids
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_display_is_recognized_by_its_id_and_not_its_position() {
+    let source = |id: u32| Source {
+        id: id.to_string(),
+        label: format!("Screen {id}"),
+        app: None,
+        kind: SourceKind::Display,
+        width: 1,
+        height: 1,
+    };
+    for id in connected_displays() {
+        assert_eq!(display(&id.to_string()).unwrap()[0], id);
+        // Another monitor took over the ID.
+        let other = Identity::Display(Some([id, 0, 0, 0]));
+        assert_eq!(other.unavailable(&source(id)).map(|_| ()), Some(()));
+    }
+    for missing in ["0", "4000000000", "x"] {
+        assert_eq!(display(missing), None);
+    }
 }
 #[cfg(target_os = "windows")]
 fn window(id: &str) -> Option<(Owner, bool)> {
