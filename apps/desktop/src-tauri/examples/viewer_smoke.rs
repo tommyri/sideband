@@ -44,9 +44,9 @@ fn main() {
                         let mut config = moq_video::encode::Config::new(
                             320,
                             180,
-                            moq_video::Rate::new(30, 1).unwrap(),
+                            moq_video::FrameRate::new(30, 1).unwrap(),
                         );
-                        config.kind = moq_video::encode::Kind::Software;
+                        config.backend = moq_video::encode::Backend::Software;
                         let mut encoder = moq_video::encode::Encoder::new(&config).unwrap();
                         let mut decoder = ss_video::decode::VideoDecoder::open(
                             "avc3.42001e",
@@ -69,10 +69,11 @@ fn main() {
                                 moq_video::Surface::rgba(&rgba, moq_video::Size::new(320, 180))
                                     .unwrap();
                             let frame = moq_video::Frame::new(
-                                surface,
                                 moq_net::Timestamp::from_micros(count * 33333).unwrap(),
+                                surface,
                             );
-                            for unit in encoder.encode(&frame).unwrap() {
+                            encoder.encode(&frame).unwrap();
+                            while let Some(unit) = encoder.receive().unwrap() {
                                 for decoded in decoder
                                     .decode(
                                         &unit.payload,

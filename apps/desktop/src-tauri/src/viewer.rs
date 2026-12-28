@@ -574,7 +574,7 @@ impl Playback {
         self.last_frame = now;
         self.lost = false;
         self.queued.push_back(Pending {
-            timestamp: ticks_48k(picture.timestamp.as_micros()),
+            timestamp: ticks_48k(picture.timestamp.as_micros().unwrap_or_default()),
             picture,
             decoded_at: now,
         });
@@ -820,7 +820,7 @@ mod tests {
     fn frame(stamp: u32) -> ss_video::Frame {
         let pixels = moq_video::Surface::rgba(&[0; 16], ss_video::Size::new(2, 2)).unwrap();
         let time = moq_net::Timestamp::from_micros(u64::from(stamp) * 1000 / 48).unwrap();
-        ss_video::Frame::new(pixels, time)
+        ss_video::Frame::new(time, pixels)
     }
 
     #[test]

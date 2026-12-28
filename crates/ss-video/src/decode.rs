@@ -1,7 +1,7 @@
 //! Thread-confined native decoding and wrap-safe video scheduling.
 use crate::{Error, Frame};
 use bytes::Bytes;
-use moq_video::decode::{Config, Decoder, Kind};
+use moq_video::decode::{Backend, Config, Decoder};
 use std::time::{Duration, Instant};
 
 /// One decoder owned, used and dropped on the viewer thread.
@@ -19,8 +19,13 @@ impl VideoDecoder {
         let mut catalog = hang::catalog::VideoConfig::new(codec);
         catalog.description = (!description.is_empty()).then_some(description);
         let mut config = Config::new();
+        // Copy pictures the renderer can't use once, here, not on every redraw.
+        #[cfg(feature = "render")]
+        {
+            config.output = moq_video::Output::Render;
+        }
         if software {
-            config.kind = Kind::Software;
+            config.backend = Backend::Software;
         }
         let decoder = Decoder::new(&catalog, &config)?;
         Ok(Self {
@@ -40,7 +45,7 @@ impl VideoDecoder {
     }
     /// Recover from a hardware decode failure through the software backend.
     pub fn recover(&mut self) -> Result<(), Error> {
-        self.config.kind = Kind::Software;
+        self.config.backend = Backend::Software;
         self.reset()
     }
     /// Drain the disposable verification decoder if it buffers the only picture.
@@ -52,7 +57,8 @@ impl VideoDecoder {
     ) -> Result<Vec<Frame>, Error> {
         let pictures = self.decode(bytes, timestamp, true)?;
         if pictures.is_empty() {
-            return Ok(self.decoder.flush()?);
+            self.decoder.flush()?;
+            return self.receive();
         }
         Ok(pictures)
     }
@@ -65,7 +71,20 @@ impl VideoDecoder {
     ) -> Result<Vec<Frame>, Error> {
         let time = moq_net::Timestamp::from_micros(u64::from(timestamp) * 1_000_000 / 48_000)
             .expect("u32 timestamp fits");
-        Ok(self.decoder.decode(bytes, time, keyframe)?)
+        let bytes = if keyframe {
+            crate::h264::in_decode_order(bytes)
+        } else {
+            bytes.clone()
+        };
+        self.decoder.decode(&bytes, time, keyframe)?;
+        self.receive()
+    }
+    fn receive(&mut self) -> Result<Vec<Frame>, Error> {
+        let mut pictures = Vec::new();
+        while let Some(picture) = self.decoder.receive()? {
+            pictures.push(picture);
+        }
+        Ok(pictures)
     }
 }
 /// Signed distance on the wrapping 48 kHz timestamp base (less than half a cycle).
@@ -179,8 +198,8 @@ mod tests {
     #[test]
     fn software_roundtrip_recovers_after_decoder_reset() {
         use moq_video::{Size, Surface, encode};
-        let mut cfg = encode::Config::new(64, 64, moq_video::Rate::new(30, 1).unwrap());
-        cfg.kind = encode::Kind::Software;
+        let mut cfg = encode::Config::new(64, 64, moq_video::FrameRate::new(30, 1).unwrap());
+        cfg.backend = encode::Backend::Software;
         let mut encoder = encode::Encoder::new(&cfg).unwrap();
         let mut decoder = VideoDecoder::open("avc3.42001e", Bytes::new(), true).unwrap();
         for timestamp in [0, 4800] {
@@ -193,10 +212,10 @@ mod tests {
                     .is_empty()
             );
             let surface = Surface::rgba(&vec![128; 64 * 64 * 4], Size::new(64, 64)).unwrap();
-            let frame = Frame::new(surface, moq_net::Timestamp::ZERO);
-            let units = encoder.encode(&frame).unwrap();
-            assert!(!units.is_empty());
-            let pictures = decoder.decode(&units[0].payload, timestamp, true).unwrap();
+            let frame = Frame::new(moq_net::Timestamp::ZERO, surface);
+            encoder.encode(&frame).unwrap();
+            let unit = encoder.receive().unwrap().unwrap();
+            let pictures = decoder.decode(&unit.payload, timestamp, true).unwrap();
             assert!(!pictures.is_empty());
             assert_eq!(pictures[0].size(), Size::new(64, 64));
         }

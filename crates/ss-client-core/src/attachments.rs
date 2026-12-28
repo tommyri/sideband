@@ -8,6 +8,34 @@ use ss_core::Id;
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// Verified session used for attachment transfers.
 pub type AttachmentSession = crate::http::HttpSession;
+/// How much room there is for a link thumbnail, in the pixels of the screen.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThumbnailSize {
+    /// A portrait or a compact card.
+    Small,
+    /// A full card on an ordinary screen.
+    #[default]
+    Medium,
+    /// A full card on a high-density screen.
+    Large,
+}
+impl std::fmt::Display for ThumbnailSize {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        })
+    }
+}
+/// A still picture the server normalized.
+pub struct Still {
+    /// `image/jpeg`, or `image/webp` when it is see-through in places.
+    pub mime: &'static str,
+    /// The encoded picture, at most 512 KiB.
+    pub bytes: Vec<u8>,
+}
 impl Client {
     /// Capture an authenticated session for file transfers.
     pub fn attachment_session(
@@ -77,11 +105,12 @@ impl AttachmentSession {
         page: &str,
         slot: u8,
         alone: bool,
-    ) -> Result<Vec<u8>, Error> {
+        size: ThumbnailSize,
+    ) -> Result<Still, Error> {
         let url = self
             .base
             .join(&format!(
-                "api/v1/messages/{message}/thumbnail?slot={slot}&alone={alone}"
+                "api/v1/messages/{message}/thumbnail?slot={slot}&alone={alone}&size={size}"
             ))
             .map_err(|_| Error::Protocol("invalid thumbnail origin"))?;
         let response = self
@@ -97,7 +126,7 @@ impl AttachmentSession {
 
     /// Fetch a normalized still of the card's picture at `index`, counting
     /// from 0. The server has its address, so none is sent.
-    pub async fn card_picture(&self, message: Id, index: u32) -> Result<Vec<u8>, Error> {
+    pub async fn card_picture(&self, message: Id, index: u32) -> Result<Still, Error> {
         let url = self
             .base
             .join(&format!("api/v1/messages/{message}/card/pictures/{index}"))
@@ -112,21 +141,27 @@ impl AttachmentSession {
         Self::still(response).await
     }
 
-    pub(crate) async fn still(response: reqwest::Response) -> Result<Vec<u8>, Error> {
+    pub(crate) async fn still(response: reqwest::Response) -> Result<Still, Error> {
         let response = response.error_for_status()?;
-        if response
+        let mime = match response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            != Some("image/jpeg")
         {
-            return Err(Error::Protocol("invalid thumbnail format"));
-        }
-        let bytes = read_bounded(response, 256 * 1024).await?;
-        if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            Some("image/jpeg") => "image/jpeg",
+            // For a picture that is see-through in places.
+            Some("image/webp") => "image/webp",
+            _ => return Err(Error::Protocol("invalid thumbnail format")),
+        };
+        let bytes = read_bounded(response, 512 * 1024).await?;
+        let genuine = match mime {
+            "image/jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+            _ => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        };
+        if !genuine {
             return Err(Error::Protocol("invalid thumbnail data"));
         }
-        Ok(bytes)
+        Ok(Still { mime, bytes })
     }
 
     /// Download a server attachment; arbitrary URLs and redirects are never followed.

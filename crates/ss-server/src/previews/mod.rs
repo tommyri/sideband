@@ -15,7 +15,7 @@ mod relay;
 mod thumbnail;
 mod worker;
 
-pub(crate) use thumbnail::Thumbnails;
+pub(crate) use thumbnail::{Size, Still, Thumbnails};
 
 /// Bound per-message fan-out and collapse equivalent endpoints before connecting.
 pub(crate) fn relay_urls(values: &[String]) -> Option<Vec<reqwest::Url>> {

@@ -19,7 +19,8 @@ pub(crate) struct ImageHeader {
     pub(crate) width: u32,
     /// Stored height in pixels. Never zero.
     pub(crate) height: u32,
-    orientation: Orientation,
+    /// The turn its metadata asks for before it is shown.
+    pub(crate) orientation: Orientation,
 }
 
 impl ImageHeader {

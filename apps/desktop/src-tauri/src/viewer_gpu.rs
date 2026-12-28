@@ -1,6 +1,6 @@
 //! Native swapchain presentation. No video pixels enter a webview.
 use font8x8::UnicodeFonts;
-use ss_video::{Frame, render};
+use ss_video::{Frame, Surface, render};
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -268,6 +268,20 @@ impl Gpu {
         Ok(())
     }
 
+    /// Copy a GPU picture this device can't use directly. On Windows that is
+    /// every captured one.
+    fn picture(&mut self, frame: &Frame) -> Result<wgpu::Texture, String> {
+        match self.renderer.render(frame) {
+            Err(_) if !matches!(frame.surface, Surface::I420(_)) => {
+                let pixels = frame.surface.to_i420().map_err(|e| e.to_string())?;
+                let copy = Frame::new(frame.timestamp, Surface::I420(pixels.into_owned()));
+                self.renderer.render(&copy)
+            }
+            drawn => drawn,
+        }
+        .map_err(|e| e.to_string())
+    }
+
     pub fn draw(&mut self, frame: Option<&Frame>, text: Option<&str>) -> Result<(), String> {
         self.draw_timed(frame, text, None).map(drop)
     }
@@ -307,10 +321,7 @@ impl Gpu {
                 return Err("GPU surface validation failed".into());
             }
         };
-        let video = frame
-            .map(|f| self.renderer.render(f))
-            .transpose()
-            .map_err(|e| e.to_string())?;
+        let video = frame.map(|f| self.picture(f)).transpose()?;
         let video_bind = video.as_ref().map(|t| self.bind(t));
         let overlay = text.map(|t| self.text(t));
         let text_bind = overlay.as_ref().map(|t| self.bind(t));
