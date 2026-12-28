@@ -230,6 +230,7 @@ export function Chat({
       // card drawn just before it can have pushed down.
       if (
         !move &&
+        !viewing &&
         following &&
         scroll.current &&
         before.messages.at(-1)?.id !== messages.at(-1)?.id &&
@@ -249,7 +250,9 @@ export function Chat({
     noteReading(
       move === 'end' ||
         (latest
-          ? !element || atBottom(element) || (following && !scrolledUp(element, before.top))
+          ? !element ||
+            atBottom(element) ||
+            (following && !viewing && !scrolledUp(element, before.top))
           : following),
       element?.scrollTop ?? 0,
     )
