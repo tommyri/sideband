@@ -381,7 +381,10 @@ async fn staged_keyframe(
 
 impl Encoders {
     /// Stage a change with an actual captured picture before switching any viewer.
-    pub async fn validate(mut self, frame: crate::Frame) -> Result<Replacement, Error> {
+    pub async fn validate(
+        mut self,
+        frame: impl Into<Arc<crate::Frame>>,
+    ) -> Result<Replacement, Error> {
         let frames = self.verified(frame).await?;
         Ok(Replacement {
             candidate: self,
@@ -390,8 +393,11 @@ impl Encoders {
     }
 
     /// Stage an independently decodable first picture before resuming a private track.
-    pub async fn verified(&mut self, frame: crate::Frame) -> Result<Vec<EncodedFrame>, Error> {
-        let frames = self.encode_frame(frame, true).await?;
+    pub async fn verified(
+        &mut self,
+        frame: impl Into<Arc<crate::Frame>>,
+    ) -> Result<Vec<EncodedFrame>, Error> {
+        let frames = self.encode_frame(frame.into(), true).await?;
         let codec = &self.renditions[0].codec;
         let first = &frames[0];
         let verify = |software| -> Result<(), Error> {
@@ -541,17 +547,19 @@ impl Encoders {
     }
 
     /// Encode one captured picture into every active rendition.
-    pub async fn encode(&mut self, frame: moq_video::Frame) -> Result<Vec<EncodedFrame>, Error> {
-        self.encode_frame(frame, false).await
+    pub async fn encode(
+        &mut self,
+        frame: impl Into<Arc<crate::Frame>>,
+    ) -> Result<Vec<EncodedFrame>, Error> {
+        self.encode_frame(frame.into(), false).await
     }
 
     async fn encode_frame(
         &mut self,
-        frame: moq_video::Frame,
+        frame: Arc<crate::Frame>,
         staging: bool,
     ) -> Result<Vec<EncodedFrame>, Error> {
         let began = Instant::now();
-        let frame = Arc::new(frame);
         let micros = crate::micros(frame.timestamp)?;
         self.source = Some(frame.size());
         let full_frame = if frame.size() == shape::encoded(frame.size(), self.bounds) {
