@@ -28,6 +28,8 @@ mod reactions;
 mod role_admin;
 mod safe_write;
 mod search;
+#[cfg(target_os = "windows")]
+mod second_start;
 mod server_apps;
 mod server_settings;
 mod state;
@@ -387,6 +389,8 @@ fn set_close_to_tray(state: tauri::State<'_, AppState>, enabled: bool) {
 
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "windows")]
+    second_start::accept(&app.config().identifier);
     let state = AppState::open(&app.path().app_data_dir()?)?;
     profile::management::resume_cleanup(&state);
     if let Ok(folder) = app.path().app_log_dir() {
