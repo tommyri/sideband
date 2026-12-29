@@ -210,8 +210,12 @@ fn openstreetmap_gives_names_and_positions_but_no_picture() {
         assert_eq!(shown(&row), expected, "{path}");
         assert_eq!((&row.image_url, row.alternates.len()), (&None, 0), "{path}");
     }
-    // The front page is about the site, whose logo is right.
-    assert!(osm("", site, "").image_url.is_some());
+    // The front page is about the site. Its logo is no map.
+    let front = osm("", site, "");
+    assert_eq!(
+        (front.title.as_deref(), front.image_url),
+        (Some(site), None)
+    );
 }
 
 fn facts(row: &NewLinkPreview) -> Vec<String> {

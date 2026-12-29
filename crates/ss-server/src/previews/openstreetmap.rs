@@ -19,12 +19,13 @@ pub(super) fn apply(card: &mut Card, url: &Url, body: &str) {
     let pin = param(url, &["mlat"])
         .zip(param(url, &["mlon"]))
         .and_then(|(lat, lng)| point(&format!("{lat},{lng}")));
+    // Always the logo.
+    card.image = None;
+    card.alternates.clear();
     if kind.is_empty() && pin.is_none() && view(url).is_none() {
         // The front page is about the site itself.
         return;
     }
-    card.image = None;
-    card.alternates.clear();
     card.description = None;
     // Such a page has not found out what it shows yet.
     card.title = card.title.take().filter(|title| title != "OpenStreetMap");
