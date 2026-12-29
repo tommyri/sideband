@@ -73,6 +73,18 @@ message LinkDetails {
   optional string quote = 9;
   // Display name on the quoted post.
   optional string quote_author = 10;
+  // Short facts in reading order, such as "40 min" and "Serves 4".
+  repeated string facts = 11;
+  // When an event starts, as an ISO 8601 date or time.
+  optional string starts = 12;
+  // The site's own icon, slot 4. Never fetch it directly.
+  optional string icon = 13;
+  // Host the link ends on, when a redirect left the site that was shared.
+  optional string landed = 14;
+  // Short name of a linked file's format, such as "PDF".
+  optional string format = 15;
+  // Size of a linked file in bytes, when the site gives it.
+  optional uint64 size = 16;
 }
 
 // A shortcode in the stored UTF-8 body. No ID means keep the literal text.

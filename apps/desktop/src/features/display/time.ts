@@ -16,6 +16,8 @@ export function timeFormats(mode: ClockFormat, timeZone?: string) {
   const spokenDay = format({ ...day, month: 'long' })
   const spokenDayWithYear = format({ ...day, month: 'long', year: 'numeric' })
   const eventDay = format({ ...day, year: 'numeric', weekday: 'short' })
+  const weekday = format({ ...day, weekday: 'short' })
+  const weekdayWithYear = format({ ...day, weekday: 'short', year: 'numeric' })
   const eventTime = format({ ...minutes, timeZoneName: 'short' })
   return {
     clock: format(minutes),
@@ -31,6 +33,11 @@ export function timeFormats(mode: ClockFormat, timeZone?: string) {
       return (
         spoken ? (thisYear ? spokenDay : spokenDayWithYear) : thisYear ? shortDay : dayWithYear
       ).format(at)
+    },
+    /** The day of something planned. The year only when it is another one. */
+    weekday: {
+      format: (at: Date) =>
+        (at.getFullYear() === new Date().getFullYear() ? weekday : weekdayWithYear).format(at),
     },
     eventLabel(ms: number) {
       return eventDay.format(ms) + ' · ' + eventTime.format(ms)

@@ -8,10 +8,13 @@
 mod bluesky;
 mod extract;
 mod fetch;
+mod files;
 mod guard;
 mod maps;
 mod parse;
 mod relay;
+mod structured;
+mod text;
 mod thumbnail;
 mod worker;
 
@@ -74,7 +77,9 @@ pub(crate) async fn current_cards(
     let mut cards = db::link_previews::ready_for_message(conn, message.id).await?;
     if !cards.is_empty() {
         let urls = preview_urls(&message.content);
-        cards.retain(|card| urls.contains(&card.url) && parse::useful(card.title.as_deref()));
+        cards.retain(|card| {
+            urls.contains(&card.url) && parse::shows(card.title.as_deref(), card.details.as_ref())
+        });
         cards.sort_by_key(|card| urls.iter().position(|url| *url == card.url));
     }
     Ok(cards)

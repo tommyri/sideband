@@ -340,6 +340,9 @@ impl Watches {
             };
             watch.behind = self.registry.is_behind(conn);
             if watch.behind {
+                // A close that has passed would wake the timer again at once.
+                // The device gets the new round when it has caught up.
+                watch.until = None;
                 continue;
             }
             let view = looking.view(app, watch.user, watch.day).await?;

@@ -1,6 +1,11 @@
 //! Capture, scale, and encode one selected source.
 
-use std::{fmt, pin::Pin, sync::Arc, time::Instant};
+use std::{
+    fmt,
+    pin::Pin,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     Error, Source,
@@ -58,18 +63,55 @@ impl fmt::Debug for SameSource {
     }
 }
 
-type Opening = Pin<Box<dyn Future<Output = Result<moq_video::capture::Stream, Error>> + Send>>;
+/// The longest viewers go without a picture. They drop the last one after a
+/// second. The capture library repeats a still picture sooner, after 250 ms.
+const QUIET: Duration = Duration::from_millis(300);
+
+/// The least time the capture gets before a picture is repeated. A slow encoder
+/// can use up all of [`QUIET`], and the new picture would then never get through.
+const TURN: Duration = Duration::from_millis(50);
+
+type Reading<'a> = Pin<Box<dyn Future<Output = Captured> + Send + 'a>>;
+type Captured = Result<Option<crate::Frame>, moq_video::Error>;
+
+/// An open capture. Its reads can be interrupted without losing a picture.
+trait Capture: Send {
+    fn read(&mut self) -> Reading<'_>;
+}
+
+impl Capture for moq_video::capture::Stream {
+    fn read(&mut self) -> Reading<'_> {
+        Box::pin(moq_video::capture::Stream::read(self))
+    }
+}
+
+type Opening = Pin<Box<dyn Future<Output = Result<Box<dyn Capture>, Error>> + Send>>;
+type Opener = Box<dyn Fn(moq_video::capture::Config) -> Opening + Send>;
+
+enum Event {
+    Opened(Result<Box<dyn Capture>, Error>),
+    Read(Captured),
+    Quiet,
+}
 
 /// Pull-driven screen capture feeding the [`Encoders`] stage.
 pub struct Publisher {
-    capture: moq_video::capture::Stream,
-    source: Source,
+    capture: Box<dyn Capture>,
+    opener: Opener,
     capture_config: moq_video::capture::Config,
     #[cfg(target_os = "macos")]
     resized: Resized,
     /// Kept across reads, so interrupting one doesn't start the opening over.
     reopening: Option<Opening>,
+    /// Allows a capture that ended to be opened again.
     same_source: Option<SameSource>,
+    /// Allows `last` to be sent again. Only for a window, see [`showing`].
+    showing: Option<SameSource>,
+    /// Whether an open capture has no pictures while its window is resized.
+    /// One on macOS still has them. It is only quiet when there is nothing to
+    /// show, for example while the screen sleeps.
+    settles: bool,
+    last: Option<Last>,
     timeline: Timeline,
     encoders: Encoders,
     next_at: Option<u128>,
@@ -112,14 +154,24 @@ impl Publisher {
         encoder.source = Some(moq_video::Size::new(capture.width(), capture.height()));
         let encoders = Encoders::open(&encoder).await?;
         let info = encoders.renditions()[0].codec.clone();
+        let source = config.source.clone();
+        let opener: Opener = Box::new(move |mut config| {
+            let source = source.clone();
+            Box::pin(
+                async move { Ok(Box::new(source.open(&mut config).await?) as Box<dyn Capture>) },
+            )
+        });
         Ok((
             Self {
-                capture,
-                source: config.source.clone(),
+                capture: Box::new(capture),
+                opener,
                 capture_config,
                 #[cfg(target_os = "macos")]
                 resized,
                 reopening: None,
+                showing: showing(config.source.kind, config.same_source.as_ref()),
+                settles: !cfg!(target_os = "macos"),
+                last: None,
                 // Reopening a portal can show its picker again.
                 same_source: config
                     .same_source
@@ -152,47 +204,102 @@ impl Publisher {
 
     /// Wait for the next picture at the chosen cadence. Safe to interrupt
     /// with a control command, unlike an encode or a partially written group.
-    pub async fn read(&mut self) -> Result<crate::Frame, Error> {
+    ///
+    /// While a window is being resized, the capture has no pictures until its
+    /// size settles, and then has to open again. Until there is a new picture,
+    /// this repeats the last one.
+    pub async fn read(&mut self) -> Result<Arc<crate::Frame>, Error> {
         loop {
-            if let Some(opening) = &mut self.reopening {
-                let opened = opening.await;
-                self.reopening = None;
-                self.capture = opened?;
-                self.timeline.restart();
-            }
-            #[cfg(not(target_os = "macos"))]
-            let read = self.capture.read().await;
-            // End the capture here too, so that it opens again in the new shape.
-            #[cfg(target_os = "macos")]
-            let read = tokio::select! {
-                read = self.capture.read() => read,
-                () = self.resized.changed(), if self.same_source.is_some() => {
-                    self.resized.apply(&mut self.capture_config);
-                    Ok(None)
+            let quiet = self.quiet();
+            let event = tokio::select! {
+                biased;
+                event = self.event() => event,
+                () = quiet => Event::Quiet,
+            };
+            let (frame, at) = match event {
+                Event::Opened(opened) => {
+                    self.reopening = None;
+                    self.capture = opened?;
+                    self.timeline.restart();
+                    continue;
+                }
+                Event::Quiet => {
+                    let Some(frame) = self.repeated() else {
+                        self.last = None;
+                        continue;
+                    };
+                    (frame, self.timeline.now(Instant::now()))
+                }
+                Event::Read(read) => {
+                    // Capture ends without an error when the source changed size,
+                    // but on X11 also when it closed or the monitors changed.
+                    if let (Ok(None), Some(same)) = (&read, self.same_source.clone()) {
+                        let opening = (self.opener)(self.capture_config.clone());
+                        self.reopening = Some(Box::pin(same.reopen(opening)));
+                        continue;
+                    }
+                    let frame = captured(read)?;
+                    let at = crate::micros(frame.timestamp)?;
+                    (frame, self.timeline.place(at, Instant::now()))
                 }
             };
-            // Capture ends without an error when the source changed size, but
-            // on X11 also when it closed or the monitors changed.
-            if let (Ok(None), Some(same)) = (&read, self.same_source.clone()) {
-                let source = self.source.clone();
-                let mut config = self.capture_config.clone();
-                self.reopening = Some(Box::pin(
-                    same.reopen(async move { source.open(&mut config).await }),
-                ));
-                continue;
-            }
-            let mut frame = captured(read)?;
-            let at = self
-                .timeline
-                .place(crate::micros(frame.timestamp)?, Instant::now());
-            frame.timestamp =
-                moq_net::Timestamp::from_micros(u64::try_from(at).unwrap_or(u64::MAX))
-                    .map_err(moq_video::Error::from)?;
+            let timestamp = moq_net::Timestamp::from_micros(u64::try_from(at).unwrap_or(u64::MAX))
+                .map_err(moq_video::Error::from)?;
+            let frame = Arc::new(crate::Frame::new(timestamp, frame.surface));
+            self.last = Some(Last {
+                frame: Arc::clone(&frame),
+                read: Instant::now(),
+            });
             let fps = self.encoders.renditions()[0].fps;
             if fps == 60 || accept_picture(&mut self.next_at, at) {
                 return Ok(frame);
             }
         }
+    }
+
+    /// What the capture does next. Safe to interrupt.
+    async fn event(&mut self) -> Event {
+        if let Some(opening) = &mut self.reopening {
+            return Event::Opened(opening.await);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let read = self.capture.read().await;
+        // End the capture here too, so that it opens again in the new shape.
+        #[cfg(target_os = "macos")]
+        let read = tokio::select! {
+            read = self.capture.read() => read,
+            () = self.resized.changed(), if self.same_source.is_some() => {
+                self.resized.apply(&mut self.capture_config);
+                Ok(None)
+            }
+        };
+        Event::Read(read)
+    }
+
+    /// Wait until the last picture has to be repeated.
+    fn quiet(&self) -> impl Future<Output = ()> + Send + use<> {
+        let due = self
+            .last
+            .as_ref()
+            .filter(|_| self.settles || self.reopening.is_some())
+            .map(|last| (last.read + QUIET).max(Instant::now() + TURN));
+        async move {
+            match due {
+                Some(due) => tokio::time::sleep_until(due.into()).await,
+                None => std::future::pending().await,
+            }
+        }
+    }
+
+    /// A copy of the last picture, unless its window is now minimized or gone.
+    fn repeated(&self) -> Option<crate::Frame> {
+        let last = &self.last.as_ref()?.frame;
+        if !self.showing.as_ref().is_some_and(|showing| (showing.0)()) {
+            return None;
+        }
+        last.resize(last.size(), &moq_video::resize::Config::default())
+            .inspect_err(|error| tracing::warn!(%error, "could not repeat the last picture"))
+            .ok()
     }
 
     /// A replacement probes only the full lane. Keep the existing lower
@@ -219,6 +326,19 @@ impl Publisher {
     }
 }
 
+/// The check that a picture may be repeated. Only a window's check notices when
+/// it is minimized or closed. A portal's always passes, so a picture of a window
+/// that is no longer visible could stay up for good.
+fn showing(kind: crate::SourceKind, same: Option<&SameSource>) -> Option<SameSource> {
+    same.filter(|_| kind == crate::SourceKind::Window).cloned()
+}
+
+/// The last picture from the capture, and when it was read.
+struct Last {
+    frame: Arc<crate::Frame>,
+    read: Instant,
+}
+
 /// The size to capture at on macOS. A capture there keeps the size it was opened
 /// with, and puts a window of another shape in its top left corner.
 #[cfg(target_os = "macos")]
@@ -237,7 +357,7 @@ impl Resized {
                 loop {
                     tokio::select! {
                         () = sender.closed() => return,
-                        () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
+                        () = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                     let Some(size) = source.size().await else {
                         continue;
@@ -293,12 +413,27 @@ impl Timeline {
 
     /// Share time, in microseconds, of a picture the capture stamped `at`.
     fn place(&mut self, at: u128, now: Instant) -> u128 {
-        let (first, began) = *self.first.get_or_insert((at, now));
+        self.first.get_or_insert((at, now));
         if std::mem::take(&mut self.restarted) {
-            let due = first + now.saturating_duration_since(began).as_micros();
-            self.offset = due.max(self.last + 1).saturating_sub(at);
+            self.offset = self.due(now).max(self.last + 1).saturating_sub(at);
         }
-        self.last = at + self.offset;
+        self.advance(at + self.offset)
+    }
+
+    /// Share time of a picture that is repeated `now`.
+    fn now(&mut self, now: Instant) -> u128 {
+        self.advance(self.due(now))
+    }
+
+    fn due(&self, now: Instant) -> u128 {
+        self.first.map_or(0, |(first, began)| {
+            first + now.saturating_duration_since(began).as_micros()
+        })
+    }
+
+    /// The next picture can be captured just before a repeat, but read after it.
+    fn advance(&mut self, at: u128) -> u128 {
+        self.last = at.max(self.last + 1);
         self.last
     }
 }
@@ -317,6 +452,9 @@ fn accept_picture(next: &mut Option<u128>, at: u128) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::h264;
+
     #[test]
     fn window_closure_from_native_capture_is_end_of_stream() {
         use crate::Error;
@@ -381,8 +519,200 @@ mod tests {
         assert!(!super::accept_picture(&mut next, 20_016_666));
     }
 
-    use crate::h264;
-    use std::time::{Duration, Instant};
+    #[test]
+    fn a_picture_after_a_repeated_one_never_steps_back() {
+        let mut timeline = super::Timeline::default();
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        assert_eq!(timeline.place(5_000, start), 5_000);
+        assert_eq!(timeline.now(after(300)), 305_000);
+        // Captured 1 ms before the repeat, but read after it.
+        assert_eq!(timeline.place(304_000, after(301)), 305_001);
+        assert_eq!(timeline.place(320_000, after(316)), 320_000);
+    }
+
+    /// A window whose edge is dragged for two seconds.
+    #[derive(Clone, Copy)]
+    struct Drag(Instant);
+
+    impl Drag {
+        const STARTS: Duration = Duration::from_millis(200);
+        const ENDS: Duration = Duration::from_millis(2_200);
+
+        /// The window's size now, and for how long it has had it.
+        fn size(self) -> (moq_video::Size, Duration) {
+            let at = self.0.elapsed();
+            let dragged = at.min(Self::ENDS).saturating_sub(Self::STARTS);
+            let steps = dragged.as_millis() / 40;
+            let width = 640 + 4 * u32::try_from(steps).unwrap();
+            let changed = Self::STARTS + Duration::from_millis(40) * u32::try_from(steps).unwrap();
+            (moq_video::Size::new(width, 360), at.saturating_sub(changed))
+        }
+    }
+
+    /// Captures a dragged window by the capture library's rules: no pictures
+    /// while the size differs, and the end once it has held still for 250 ms.
+    struct Settling {
+        window: Drag,
+        opened: moq_video::Size,
+        since: Instant,
+    }
+
+    impl Settling {
+        fn open(window: Drag) -> Box<dyn Capture> {
+            Box::new(Self {
+                window,
+                opened: window.size().0,
+                since: Instant::now(),
+            })
+        }
+    }
+
+    impl Capture for Settling {
+        fn read(&mut self) -> Reading<'_> {
+            Box::pin(async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(16)).await;
+                    let (size, held) = self.window.size();
+                    if size == self.opened {
+                        let at = u64::try_from(self.since.elapsed().as_micros()).unwrap();
+                        return Ok(Some(picture(size, at)));
+                    }
+                    if held >= Duration::from_millis(250) {
+                        return Ok(None);
+                    }
+                }
+            })
+        }
+    }
+
+    /// Delivers one picture. Then the source is quiet until it closes.
+    struct Closing(Option<crate::Frame>, Instant);
+
+    impl Capture for Closing {
+        fn read(&mut self) -> Reading<'_> {
+            Box::pin(async {
+                if let Some(frame) = self.0.take() {
+                    return Ok(Some(frame));
+                }
+                tokio::time::sleep_until(self.1.into()).await;
+                Err(moq_video::Error::SourceUnavailable("window closed".into()))
+            })
+        }
+    }
+
+    fn picture(size: moq_video::Size, at: u64) -> crate::Frame {
+        let pixels = vec![0x80; moq_video::I420::len(size).unwrap()];
+        crate::Frame::new(
+            moq_net::Timestamp::from_micros(at).unwrap(),
+            moq_video::Surface::I420(moq_video::I420::new(size, pixels).unwrap()),
+        )
+    }
+
+    async fn publisher(capture: Box<dyn Capture>, opener: Opener, same: SameSource) -> Publisher {
+        let mut config = EncoderConfig::new(crate::Preset::Hd30);
+        config.low = LowRendition::Off;
+        Publisher {
+            capture,
+            opener,
+            capture_config: moq_video::capture::Config::default(),
+            #[cfg(target_os = "macos")]
+            resized: Resized(tokio::sync::watch::channel(moq_video::Size::new(640, 360)).1),
+            reopening: None,
+            same_source: Some(same.clone()),
+            showing: Some(same),
+            settles: true,
+            last: None,
+            timeline: Timeline::default(),
+            encoders: Encoders::open(&config).await.unwrap(),
+            next_at: None,
+            hardware_only: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn viewers_get_pictures_during_a_long_resize() {
+        let capture = Settling::open(Drag(Instant::now()));
+        let opener: Opener = Box::new(|_| panic!("replaced below"));
+        let mut publisher = publisher(capture, opener, SameSource::new(|| true)).await;
+        // Opening the encoder took a while. The drag starts now.
+        let window = Drag(Instant::now());
+        publisher.capture = Settling::open(window);
+        publisher.opener = Box::new(move |_| {
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                Ok(Settling::open(window))
+            })
+        });
+        let (mut last, mut longest, mut repeats) = (Instant::now(), Duration::ZERO, 0);
+        let mut stamps = Vec::new();
+        let resized = moq_video::Size::new(840, 360);
+        let mut after = 0;
+        while after < 5 {
+            let frame = publisher.read().await.unwrap();
+            longest = longest.max(last.elapsed());
+            last = Instant::now();
+            stamps.push(frame.timestamp.as_micros().unwrap());
+            if frame.size() == resized {
+                after += 1;
+            } else if window.0.elapsed() > Drag::STARTS + QUIET {
+                repeats += 1;
+            }
+        }
+        // Viewers lose the picture after a second.
+        assert!(longest < Duration::from_secs(1), "{longest:?}");
+        assert!(repeats >= 6, "{repeats}");
+        assert!(stamps.is_sorted_by(|a, b| a < b), "{stamps:?}");
+    }
+
+    #[tokio::test]
+    async fn a_slow_encoder_does_not_keep_the_resized_window_waiting() {
+        let opener: Opener = Box::new(|_| panic!("the size didn't change"));
+        let first = picture(moq_video::Size::new(640, 360), 0);
+        let capture = Box::new(Closing(Some(first), Instant::now()));
+        let mut publisher = publisher(capture, opener, SameSource::new(|| true)).await;
+        publisher.read().await.unwrap();
+        // Its first picture takes a moment, and each wait for it starts over.
+        let window = Drag(Instant::now().checked_sub(Drag::ENDS).unwrap());
+        publisher.capture = Settling::open(window);
+        for _ in 0..3 {
+            std::thread::sleep(QUIET);
+            let frame = publisher.read().await.unwrap();
+            assert_eq!(frame.size(), window.size().0);
+        }
+    }
+
+    #[test]
+    fn only_a_window_can_be_repeated() {
+        use crate::SourceKind::{Display, Portal, Window};
+        let same = SameSource::new(|| true);
+        assert!(showing(Window, Some(&same)).is_some());
+        assert!(showing(Window, None).is_none());
+        for kind in [Display, Portal] {
+            assert!(showing(kind, Some(&same)).is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_window_that_shows_is_repeated_until_it_closes() {
+        for shows in [true, false] {
+            let closes = Instant::now() + Duration::from_millis(1_500);
+            let first = picture(moq_video::Size::new(640, 360), 0);
+            let capture = Box::new(Closing(Some(first), closes));
+            let opener: Opener = Box::new(|_| panic!("opened a closed window"));
+            let mut publisher = publisher(capture, opener, SameSource::new(move || shows)).await;
+            let mut pictures = 0;
+            let ended = loop {
+                match publisher.read().await {
+                    Ok(_) => pictures += 1,
+                    Err(error) => break error,
+                }
+            };
+            assert!(matches!(ended, Error::SourceEnded));
+            assert!(closes.elapsed() < Duration::from_millis(500));
+            assert_eq!(pictures > 1, shows, "{pictures}");
+        }
+    }
 
     async fn forced_keyframe(backend: moq_video::encode::Backend) -> Duration {
         let rate = moq_video::FrameRate::new(30, 1).unwrap();

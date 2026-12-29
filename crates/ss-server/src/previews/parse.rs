@@ -5,8 +5,13 @@
 use reqwest::Url;
 use ss_proto::v1::LinkDetails;
 
-const TITLE_CHARS: usize = 300;
-const TEXT_CHARS: usize = 500;
+use super::{
+    structured::{self, Structured},
+    text::{clip, decode, visible},
+};
+
+pub(super) const TITLE_CHARS: usize = 300;
+pub(super) const TEXT_CHARS: usize = 500;
 
 /// Fields collected from one page.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -28,14 +33,16 @@ pub(crate) struct Card {
     pub oembed: Option<String>,
 }
 
-/// Reads preview fields from an HTML document.
+/// Reads preview fields from an HTML document. `docs/plan/notes/link-metadata.md`
+/// has the order in which they are used.
 #[must_use]
 pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
     let mut slots = MetaSlots::default();
     let mut doc_title = None;
     let mut oembed = None;
     let mut details = LinkDetails::default();
-    let mut structured = Card::default();
+    let mut icon = None;
+    let mut structured = Structured::default();
     let mut rest = body;
     while let Some(start) = rest.find('<') {
         rest = rest.get(start..).unwrap_or("");
@@ -48,6 +55,7 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
             }
             if tag.name == "link" {
                 take_link(&tag, &mut oembed);
+                take_icon(&tag, &mut icon);
             }
             rest = tag.rest;
             if tag.name == "script" {
@@ -59,79 +67,150 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
                     break;
                 };
                 let (data, tail) = rest.split_at(end);
-                let after = tail.get(9..).unwrap_or_default();
                 if tag
                     .attr("type")
-                    .is_some_and(|v| v.eq_ignore_ascii_case("application/ld+json"))
-                    && data.len() <= 131_072
-                    && let Ok(value) = serde_json::from_str::<serde_json::Value>(data)
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/ld+json"))
                 {
-                    structured_data(&mut structured, &value, page);
+                    structured.read(data);
                 }
-                rest = after;
+                rest = tail.get(9..).unwrap_or_default();
             }
         } else {
             rest = rest.get(1..).unwrap_or("");
         }
     }
-    let MetaSlots {
-        og_title,
-        twitter_title,
-        og_description,
-        twitter_description,
-        meta_description,
-        og_image,
-        og_secure_image,
-        twitter_image,
-        site_name,
-    } = slots;
-    details.author = details.author.or(structured.details.author);
-    details.duration = details.duration.or(structured.details.duration);
-    details.published = details.published.or(structured.details.published);
-    details.kind = structured.details.kind.or(details.kind);
-    details.count = structured.details.count;
-    details.handle = details.handle.or(structured.details.handle);
-    details.avatar = structured.details.avatar;
-    details.quote = structured.details.quote;
-    details.quote_author = structured.details.quote_author;
-    let mut addresses = [og_image, og_secure_image, twitter_image]
-        .into_iter()
-        .filter_map(|raw| absolute(page, raw.as_deref()));
-    let image = addresses.next().or(structured.image.clone());
-    for candidate in structured
-        .image
-        .into_iter()
-        .chain(structured.details.images)
-    {
-        if details.images.len() < 2
-            && image.as_ref() != Some(&candidate)
-            && !details.images.contains(&candidate)
+    slots.doc_title = doc_title;
+    details.icon = icon.and_then(|(_, href)| absolute(page, Some(&href)));
+    let article = details.kind.as_deref() == Some("article");
+    let title = slots.title().cloned();
+    let found = structured
+        .choose(page, title.as_deref(), article)
+        .unwrap_or_default();
+    slots.finish(
+        page,
+        details,
+        found,
+        oembed.and_then(|href| absolute(page, Some(&href))),
+    )
+}
+
+impl MetaSlots {
+    /// What the page calls itself.
+    fn title(&self) -> Option<&String> {
+        self.og_title
+            .as_ref()
+            .or(self.twitter_title.as_ref())
+            .or(self.doc_title.as_ref())
+    }
+
+    /// Fills in what the page's own tags left out from `found`, the thing its
+    /// structured data says it is about.
+    fn finish(
+        self,
+        page: &Url,
+        mut details: LinkDetails,
+        found: Card,
+        oembed: Option<String>,
+    ) -> Card {
+        let site_name = clip(self.site_name, TITLE_CHARS);
+        let more = found.details;
+        details.author = details
+            .author
+            .or_else(|| structured::authors(&self.citation_authors))
+            .or(more.author)
+            // "Example" is no byline for a page on Example.
+            .filter(|author| site_name.as_ref() != Some(author));
+        details.duration = details.duration.or(more.duration);
+        details.published = details.published.or(more.published);
+        details.kind = more.kind.or(details.kind);
+        details.count = more.count;
+        details.handle = details.handle.or(more.handle);
+        details.avatar = more.avatar;
+        details.quote = more.quote;
+        details.quote_author = more.quote_author;
+        details.starts = more.starts;
+        details.facts = more.facts;
+        if details.facts.is_empty()
+            && let (Some(amount), Some(currency)) = (self.price, self.currency)
         {
-            details.images.push(candidate);
+            details
+                .facts
+                .extend(structured::tagged_price(&amount, &currency));
+        }
+        let mut addresses = [self.og_image, self.og_secure_image, self.twitter_image]
+            .into_iter()
+            .filter_map(|raw| absolute(page, raw.as_deref()));
+        let image = addresses.next().or(found.image.clone());
+        let photo = found.image.filter(|_| found.alternates.is_empty());
+        for candidate in photo.into_iter().chain(more.images) {
+            if details.images.len() < 2
+                && image.as_ref() != Some(&candidate)
+                && !details.images.contains(&candidate)
+            {
+                details.images.push(candidate);
+            }
+        }
+        let title = self
+            .og_title
+            .or(self.twitter_title)
+            .or(found.title)
+            .or(self.doc_title);
+        Card {
+            details,
+            title: clip(title.map(plain), TITLE_CHARS)
+                .map(|title| without_site(title, site_name.as_deref())),
+            description: clip(
+                self.og_description
+                    .or(self.twitter_description)
+                    .or(found.description)
+                    .or(self.meta_description)
+                    .map(words),
+                TEXT_CHARS,
+            ),
+            image,
+            // Repeats are dropped when the card is stored.
+            alternates: addresses.chain(found.alternates).collect(),
+            site_name,
+            oembed,
         }
     }
-    Card {
-        details,
-        title: clip(
-            og_title
-                .or(twitter_title)
-                .or(structured.title)
-                .or(doc_title),
-            TITLE_CHARS,
-        ),
-        description: clip(
-            og_description
-                .or(twitter_description)
-                .or(structured.description)
-                .or(meta_description),
-            TEXT_CHARS,
-        ),
-        image,
-        // Repeats are dropped when the card is stored.
-        alternates: addresses.collect(),
-        site_name: clip(site_name, TITLE_CHARS),
-        oembed: oembed.and_then(|href| absolute(page, Some(&href))),
+}
+
+/// Many sites encode their text twice, which would show as `&quot;`.
+#[expect(clippy::needless_pass_by_value, reason = "maps an owned text")]
+fn plain(text: String) -> String {
+    decode(&text)
+}
+
+/// The same for a longer text, which can also hold a site's own markup.
+fn words(text: String) -> String {
+    let text = plain(text);
+    if text.contains("</") {
+        visible(&text)
+    } else {
+        text
     }
+}
+
+/// "Parasite | Rotten Tomatoes" is "Parasite". The card has the site already.
+fn without_site(title: String, site: Option<&str>) -> String {
+    let short = site
+        .and_then(|site| title.strip_suffix(site))
+        .and_then(|rest| {
+            [" | ", " - ", " – ", " — ", " · ", " • "]
+                .iter()
+                .find_map(|mark| rest.strip_suffix(mark))
+        })
+        .map(str::trim_end)
+        .filter(|rest| !rest.is_empty())
+        .map(str::to_owned);
+    short.unwrap_or(title)
+}
+
+/// Whether a card says something about its link. A file can be called
+/// anything, even `login.pdf`.
+pub(super) fn shows(title: Option<&str>, details: Option<&LinkDetails>) -> bool {
+    details.is_some_and(|details| details.format.is_some()) || useful(title)
 }
 
 /// Drop login, consent and generic provider shells even if they offer a logo.
@@ -155,24 +234,37 @@ pub(super) fn useful(title: Option<&str>) -> bool {
             | "private video"
             | "video unavailable"
             | "access denied"
-            | "just a moment..."
             | "error"
+            | "tiktok - make your day"
+            | "robot or human?"
     ) && ![
         "log in",
         "login",
         "sign in",
         "sign up",
+        "logg inn",
+        "logga in",
+        "log ind",
+        "page not found",
         "before you continue",
         "this video is private",
         "this post is unavailable",
         "these posts are protected",
+        // Checks for automated visitors.
+        "just a moment",
+        "client challenge",
+        "human verification",
+        "security check",
+        "attention required!",
+        "are you a robot?",
+        "access to this page has been denied",
     ]
     .iter()
     .any(|prompt| {
         normalized == *prompt
             || normalized
                 .strip_prefix(prompt)
-                .is_some_and(|tail| tail.starts_with([' ', '|', '-', '/']))
+                .is_some_and(|tail| tail.starts_with([' ', '|', '-', '/', '.', '…']))
     })
 }
 
@@ -189,7 +281,8 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
             .filter(|text| !text.is_empty())
             .map(str::to_owned)
     };
-    if let Some(author) = clip(text("author_name"), 100) {
+    let words = |key: &str| text(key).map(|value| decode(&value));
+    if let Some(author) = clip(words("author_name"), 100) {
         card.details.author = Some(author);
     }
     if let Some(length) = value
@@ -214,33 +307,19 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
             && let Some((_, paragraph)) = html.split_once("<p")
             && let Some((_, body)) = paragraph.split_once('>')
             && let Some((content, _)) = body.split_once("</p>")
+            && let Some(description) = clip(Some(visible(content)), TEXT_CHARS)
         {
-            let mut visible = String::new();
-            let mut in_tag = false;
-            for c in content.chars() {
-                match c {
-                    '<' => {
-                        in_tag = true;
-                        visible.push(' ');
-                    }
-                    '>' => in_tag = false,
-                    _ if !in_tag => visible.push(c),
-                    _ => {}
-                }
-            }
-            if let Some(description) = clip(Some(decode(&visible)), TEXT_CHARS) {
-                card.description = Some(description);
-                if !useful(card.title.as_deref()) {
-                    card.title.clone_from(&card.details.author);
-                }
+            card.description = Some(description);
+            if !useful(card.title.as_deref()) {
+                card.title.clone_from(&card.details.author);
             }
         }
     }
-    if let Some(title) = text("title") {
+    if let Some(title) = words("title").filter(|title| useful(Some(title))) {
         card.title = clip(Some(title), TITLE_CHARS);
     }
     if card.description.is_none() {
-        card.description = clip(text("description"), TEXT_CHARS);
+        card.description = clip(text("description").map(|v| visible(&v)), TEXT_CHARS);
     }
     if let Some(thumbnail) = absolute(page, text("thumbnail_url").as_deref()) {
         if card.image.is_none() {
@@ -250,164 +329,8 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
         }
     }
     if card.site_name.is_none() {
-        card.site_name = clip(text("provider_name"), TITLE_CHARS);
+        card.site_name = clip(words("provider_name"), TITLE_CHARS);
     }
-}
-
-fn duration(value: &str) -> Option<u32> {
-    if let Ok(seconds) = value.parse::<u32>() {
-        return Some(seconds);
-    }
-    let mut rest = value.strip_prefix("PT")?;
-    let mut seconds = 0_u32;
-    for (unit, multiplier) in [('H', 3600), ('M', 60), ('S', 1)] {
-        if let Some((n, next)) = rest.split_once(unit) {
-            seconds = seconds.checked_add(n.parse::<u32>().ok()?.checked_mul(multiplier)?)?;
-            rest = next;
-        }
-    }
-    (rest.is_empty() && seconds > 0).then_some(seconds)
-}
-
-fn structured_data(card: &mut Card, value: &serde_json::Value, page: &Url) {
-    use serde_json::Value;
-    let rows = value.get("@graph").unwrap_or(value);
-    let list = rows
-        .as_array()
-        .map_or_else(|| std::slice::from_ref(rows), Vec::as_slice);
-    for row in list.iter().take(24) {
-        let field = |name: &str| row.get(name).and_then(Value::as_str);
-        let Some(kind) = field("@type") else { continue };
-        if !matches!(
-            kind,
-            "Article"
-                | "NewsArticle"
-                | "BlogPosting"
-                | "Recipe"
-                | "Product"
-                | "Event"
-                | "VideoObject"
-                | "MusicRecording"
-                | "ImageGallery"
-                | "PhotoAlbum"
-                | "SocialMediaPosting"
-                | "Place"
-        ) {
-            continue;
-        }
-        let Some(title) = field("headline").or_else(|| field("name")) else {
-            continue;
-        };
-        card.title = clip(Some(title.to_owned()), TITLE_CHARS);
-        card.details.kind = Some(kind.to_ascii_lowercase());
-        card.details.published = clip(field("datePublished").map(str::to_owned), 40);
-        card.details.duration = field("duration").and_then(duration);
-        card.details.count = row
-            .get("numberOfItems")
-            .and_then(Value::as_u64)
-            .and_then(|n| u32::try_from(n).ok());
-        if kind == "SocialMediaPosting"
-            && let Some(quote) = row
-                .get("sharedContent")
-                .filter(|q| q.get("@type").and_then(Value::as_str) == Some("SocialMediaPosting"))
-        {
-            card.details.quote = clip(
-                quote
-                    .get("articleBody")
-                    .or_else(|| quote.get("text"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                TEXT_CHARS,
-            );
-            card.details.quote_author = clip(
-                quote
-                    .pointer("/author/name")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                100,
-            );
-        }
-        if let Some(author) = row.get("author").or_else(|| row.get("byArtist")) {
-            let author = author.get(0).unwrap_or(author);
-            card.details.handle = clip(
-                author
-                    .get("alternateName")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                100,
-            );
-            card.details.avatar = absolute(
-                page,
-                author
-                    .pointer("/image/url")
-                    .or_else(|| author.get("image"))
-                    .and_then(Value::as_str),
-            );
-            card.details.author = clip(
-                author
-                    .get("name")
-                    .unwrap_or(author)
-                    .as_str()
-                    .map(str::to_owned),
-                100,
-            );
-        }
-        if let Some(image) = row.get("thumbnailUrl").or_else(|| row.get("image")) {
-            let items = image
-                .as_array()
-                .map_or_else(|| std::slice::from_ref(image), Vec::as_slice);
-            let mut urls = items
-                .iter()
-                .take(8)
-                .filter_map(|v| absolute(page, v.get("url").unwrap_or(v).as_str()));
-            card.image = urls.next();
-            card.details.images = urls.take(2).collect();
-        }
-        card.description = structured_description(row, kind);
-        break;
-    }
-}
-
-fn structured_description(row: &serde_json::Value, kind: &str) -> Option<String> {
-    use serde_json::Value;
-    let field = |name: &str| row.get(name).and_then(Value::as_str);
-    let facts = match kind {
-        "Recipe" => [
-            field("totalTime")
-                .and_then(duration)
-                .map(|t| format!("{} min", t / 60)),
-            field("recipeYield").map(str::to_owned),
-        ],
-        "Event" => [
-            field("startDate").map(str::to_owned),
-            row.pointer("/location/name")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        ],
-        "Product" => [
-            row.pointer("/offers/priceCurrency")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-            row.pointer("/offers/price")
-                .filter(|p| p.is_string() || p.is_number())
-                .map(|p| p.as_str().map_or_else(|| p.to_string(), str::to_owned)),
-        ],
-        _ => [None, None],
-    }
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
-    clip(
-        if facts.is_empty() {
-            field("description")
-                .or_else(|| field("articleBody"))
-                .or_else(|| field("text"))
-                .map(str::to_owned)
-        } else {
-            Some(facts.join(if kind == "Product" { " " } else { " · " }))
-        },
-        TEXT_CHARS,
-    )
 }
 
 struct Tag<'a> {
@@ -427,6 +350,11 @@ struct MetaSlots {
     og_secure_image: Option<String>,
     twitter_image: Option<String>,
     site_name: Option<String>,
+    doc_title: Option<String>,
+    price: Option<String>,
+    currency: Option<String>,
+    /// Papers list each author on its own.
+    citation_authors: Vec<serde_json::Value>,
 }
 
 fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, page: &Url) {
@@ -440,16 +368,31 @@ fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, pa
         return;
     };
     match key.as_str() {
-        "author" | "article:author" if !value.starts_with("http") => {
-            details.author = clip(Some(decode(value)), 100);
+        "author" | "article:author" | "book:author" => {
+            if let Some(name) = structured::byline(&decode(value)) {
+                details.author = Some(name);
+            }
+        }
+        "citation_author" if slots.citation_authors.len() < 200 => {
+            // "Vaswani, Ashish" in most archives.
+            let name = decode(value);
+            let name = match name.split_once(", ") {
+                Some((last, first)) if !first.contains(',') => format!("{first} {last}"),
+                _ => name,
+            };
+            slots.citation_authors.push(name.into());
         }
         "twitter:creator" => details.handle = clip(Some(decode(value)), 100),
-        "article:published_time" | "datepublished" => {
-            details.published = clip(Some(value.to_owned()), 40);
+        "article:published_time"
+        | "datepublished"
+        | "citation_date"
+        | "citation_publication_date" => {
+            // Archives write `2017/06/12`.
+            details.published = clip(Some(value.replace('/', "-")), 40);
         }
         "og:type" => details.kind = clip(Some(value.to_lowercase()), 40),
         "video:duration" | "og:video:duration" | "duration" => {
-            details.duration = duration(value);
+            details.duration = structured::duration(value);
         }
         "og:image" | "og:image:url" if slots.og_image.is_some() && details.images.len() < 2 => {
             if let Some(image) = absolute(page, Some(&decode(value)))
@@ -472,6 +415,8 @@ fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, pa
         "og:image:secure_url" if details.images.is_empty() => &mut slots.og_secure_image,
         "twitter:image" | "twitter:image:src" => &mut slots.twitter_image,
         "og:site_name" => &mut slots.site_name,
+        "product:price:amount" | "og:price:amount" => &mut slots.price,
+        "product:price:currency" | "og:price:currency" => &mut slots.currency,
         _ => return,
     };
     if slot.is_none() {
@@ -489,6 +434,50 @@ fn take_link(tag: &Tag<'_>, oembed: &mut Option<String>) {
         if rel.split_whitespace().any(|item| item == "alternate") && kind.contains("oembed") {
             *oembed = Some(decode(href));
         }
+    }
+}
+
+/// Keeps the icon that fits its small place best: at least 48 pixels, for
+/// dense screens, and otherwise as large as there is. The server can't draw
+/// SVG and ICO files, so a site with nothing else has no icon.
+fn take_icon(tag: &Tag<'_>, icon: &mut Option<(u32, String)>) {
+    let rel = tag.attr("rel").unwrap_or("").to_ascii_lowercase();
+    let touch = rel.contains("apple-touch-icon");
+    let Some(href) = tag.attr("href").map(decode) else {
+        return;
+    };
+    let path = href.split(['?', '#']).next().unwrap_or_default();
+    let ends = |ending: &str| path.to_ascii_lowercase().ends_with(ending);
+    let kind = tag.attr("type").unwrap_or("").to_ascii_lowercase();
+    if !(touch || rel.split_whitespace().any(|item| item == "icon"))
+        || ends(".svg")
+        || ends(".ico")
+        || kind.contains("svg")
+        || href.starts_with("data:")
+    {
+        return;
+    }
+    let side = tag
+        .attr("sizes")
+        .and_then(|sizes| {
+            let sides = sizes.split_whitespace().filter_map(|size| {
+                size.to_ascii_lowercase()
+                    .split_once('x')?
+                    .0
+                    .parse::<u32>()
+                    .ok()
+            });
+            sides.max()
+        })
+        // What these are when nothing is said.
+        .unwrap_or(if touch { 180 } else { 32 });
+    let rank = if side < 48 {
+        side
+    } else {
+        5000 - side.min(4900)
+    };
+    if icon.as_ref().is_none_or(|(best, _)| rank > *best) {
+        *icon = Some((rank, href));
     }
 }
 
@@ -614,12 +603,13 @@ fn read_value(input: &str, index: &mut usize) -> String {
     }
 }
 
-fn absolute(page: &Url, raw: Option<&str>) -> Option<String> {
-    let raw = raw?.trim();
+pub(super) fn absolute(page: &Url, raw: Option<&str>) -> Option<String> {
+    // Some sites encode an address twice, or inside JSON.
+    let raw = raw?.trim().replace("&amp;", "&");
     if raw.is_empty() {
         return None;
     }
-    let url = page.join(raw).ok()?;
+    let url = page.join(&raw).ok()?;
     if matches!(url.scheme(), "http" | "https")
         && url.username().is_empty()
         && url.password().is_none()
@@ -629,25 +619,6 @@ fn absolute(page: &Url, raw: Option<&str>) -> Option<String> {
     } else {
         None
     }
-}
-
-fn clip(value: Option<String>, max: usize) -> Option<String> {
-    let text = value?.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.chars().take(max).collect())
-    }
-}
-
-fn decode(value: &str) -> String {
-    value
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
 }
 
 impl Tag<'_> {
@@ -750,6 +721,23 @@ mod tests {
                 "https://example.org/one-thumb",
             ]
         );
+        // Pictures of the one thing a page is about can stand in too.
+        let card = parse_html(
+            r#"<meta property="og:title" content="Kettle">
+          <meta property="og:image" content="/gone">
+          <script type="application/ld+json">{"@type":"Product","name":"Kettle",
+            "image":["/kettle.jpg","/lid.jpg"]}</script>"#,
+            &page,
+        );
+        assert_eq!(card.image.as_deref(), Some("https://example.org/gone"));
+        assert_eq!(
+            card.alternates,
+            [
+                "https://example.org/kettle.jpg",
+                "https://example.org/lid.jpg"
+            ]
+        );
+        assert_eq!(card.details.images, Vec::<String>::new());
         // An address that can't be used doesn't hide the next one.
         let card = parse_html(
             r#"<meta property="og:image" content="data:image/png,x">

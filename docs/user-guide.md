@@ -912,6 +912,16 @@ before sending to skip the lookup. Opening a `nostr:` link requires a
 Nostr app registered on your computer. Shared web links still open their original website. Never
 paste a secret key (`nsec`) into chat.
 
+A card shows the website's icon, the author and the date when the website
+gives them, and short facts: how long a recipe takes, the price of a product,
+or when and where an event is. Prices are from when the link was shared. A
+smaller card, such as the second link in a message, has the facts in place of
+the description.
+
+A link to a PDF, a sound file, an archive or another file shows its name, type
+and size. Nothing is downloaded until you open the link in your browser. A
+short link shows where it leads, such as **visitbergen.com · via tinyurl.com**.
+
 Hover over a preview or focus it with Tab and choose **Hide link preview**
 to hide that card for this session. Choose **Show link preview** to bring
 it back. To see plain links on this computer, turn off **Settings → Privacy →

@@ -35,6 +35,8 @@ const MAX_ENCODES: usize = 6;
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Size {
+    /// The site's own icon, beside its name.
+    Icon,
     /// A portrait or the small picture beside a compact card's text.
     Small,
     /// The width of a card on an ordinary screen.
@@ -51,6 +53,7 @@ impl Size {
     /// which a card fills by width.
     const fn bounds(self) -> (u32, u32) {
         match self {
+            Self::Icon => (64, 64),
             Self::Small => (320, 480),
             Self::Medium => (640, 960),
             Self::Large => (1040, 1560),
@@ -62,12 +65,13 @@ impl Size {
     const fn max_bytes(self) -> usize {
         match self {
             Self::Viewer => 1024 * 1024,
+            Self::Icon => 32 * 1024,
             _ => 512 * 1024,
         }
     }
 
-    /// How many pictures are kept. Viewer pictures have their own room, so
-    /// opening them never pushes out what the cards show.
+    /// How many pictures are kept. Viewer pictures and icons have their own
+    /// room, so they never push out what the cards show.
     const fn max_entries(self) -> usize {
         match self {
             Self::Viewer => 16,
@@ -77,7 +81,12 @@ impl Size {
 
     /// Whether both sizes share the room for kept pictures.
     fn shares_room(self, other: Self) -> bool {
-        (self == Self::Viewer) == (other == Self::Viewer)
+        let room = |size| match size {
+            Self::Icon => 0,
+            Self::Viewer => 1,
+            _ => 2,
+        };
+        room(self) == room(other)
     }
 }
 
@@ -387,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_thumbnail_fits_its_size_and_is_never_enlarged() {
-        use Size::{Large, Medium, Small, Viewer};
+        use Size::{Icon, Large, Medium, Small, Viewer};
         for (w, h, size, shown) in [
             // A video still, a portrait photo, an album cover and a small logo.
             (1920, 1080, Small, (320, 180)),
@@ -404,6 +413,8 @@ mod tests {
             (1200, 1800, Viewer, (800, 1200)),
             (1280, 720, Viewer, (1280, 720)),
             (4000, 1, Small, (320, 1)),
+            (180, 180, Icon, (64, 64)),
+            (32, 32, Icon, (32, 32)),
         ] {
             let image = png(image::RgbImage::from_pixel(w, h, image::Rgb([90; 3])));
             let still = thumbnail(&image, ImageFormat::Png, size).unwrap();

@@ -603,4 +603,11 @@ pub struct BridgeLinkDetails {
     pub kind: Option<String>,
     pub quote: Option<String>,
     pub quote_author: Option<String>,
+    pub facts: Vec<String>,
+    pub starts: Option<String>,
+    pub icon: bool,
+    pub landed: Option<String>,
+    pub format: Option<String>,
+    #[ts(type = "number | null")]
+    pub size: Option<u64>,
 }

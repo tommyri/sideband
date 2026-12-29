@@ -229,6 +229,7 @@ async fn authorized_images(
             .into_iter()
             .collect(),
         3 => details.avatar.into_iter().collect(),
+        4 => details.icon.into_iter().collect(),
         _ => Vec::new(),
     };
     if images.is_empty() {
@@ -692,6 +693,7 @@ mod preview_tests {
         let image = "https://cdn.example.com/cover.jpg";
         let small = "https://cdn.example.com/small.jpg";
         let second = "https://example.org/second.jpg";
+        let icon = "https://example.com/icon.png";
         let mut conn = pool.write().await;
         let user = db::testing::user(&mut conn, 1).await.id;
         let channel = db::testing::text_channel(&mut conn, 2, user).await.id;
@@ -711,6 +713,7 @@ mod preview_tests {
                 site_name: None,
                 details: Some(v1::LinkDetails {
                     images: vec![second.into()],
+                    icon: Some(icon.into()),
                     ..Default::default()
                 }),
                 expires_at: Timestamp::now(),
@@ -743,7 +746,8 @@ mod preview_tests {
             (slot(1, true), Some(vec![second])),
             (slot(2, false), None),
             (slot(3, true), None),
-            (slot(4, true), None),
+            (slot(4, true), Some(vec![icon])),
+            (slot(5, true), None),
         ] {
             let found = authorized_images(&state, user, id, page, &query).await.ok();
             let expected = expected.map(|v| v.into_iter().map(ToOwned::to_owned).collect());

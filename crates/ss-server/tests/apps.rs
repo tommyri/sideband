@@ -1354,6 +1354,47 @@ async fn a_device_that_doesnt_read_gets_one_update_and_not_a_queue() {
 }
 
 #[tokio::test]
+async fn a_round_that_closes_reaches_a_device_that_reads_late() {
+    let world = World::new().await;
+    let app = world
+        .install(&daily(&json!({ "quotes": {
+            "list": { "words": { "text": "Words", "max": 2000 } }, "see": "everyone", "each": 1000,
+        } })))
+        .await;
+    let mut mina = world.joins("mina").await;
+    let mut owen = world.joins("owen").await;
+    let words = json!({ "words": "a".repeat(2000) });
+    for _ in 0..10 {
+        let changes = (0..50).map(|_| add("quotes", &random(), &words)).collect();
+        mina.change(app, Some(TODAY), changes).await.unwrap();
+    }
+    // The first ones are sent, and then he stops reading.
+    for watch_id in 1..=60 {
+        owen.send(Msg::WatchApp(v1::WatchApp {
+            app_id: id_to_bytes(app),
+            watch_id,
+            round: None,
+        }))
+        .await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    world.set_time(NOON + DAY);
+    // Wakes the server, which looks at every round.
+    mina.watch(app, 1, None).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for watch_id in 1..=60 {
+        while owen
+            .shown
+            .get(&watch_id)
+            .is_none_or(|shown| shown.day() != TOMORROW)
+        {
+            owen.receive().await;
+        }
+        assert_eq!(owen.shown[&watch_id].count("quotes"), 0);
+    }
+}
+
+#[tokio::test]
 async fn nobody_waits_for_someone_who_is_banned() {
     let world = World::new().await;
     let app = world.install(&krillion()).await;
