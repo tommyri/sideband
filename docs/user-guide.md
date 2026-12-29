@@ -954,6 +954,14 @@ they lead to:
   online event is shown in your own time. Sideband never answers an
   invitation, and a link to a calendar feed gets no card.
 
+Links to games show the name, who made it, the systems it runs on and its
+artwork. This works for Steam, GOG, itch.io, Xbox, PlayStation and Nintendo. A
+card has no price, because prices and sales change after the link was shared.
+Steam Workshop items, guides, screenshots, profiles and groups, and mods and
+packs on Modrinth, say what they are and which game they are for. Epic Games,
+CurseForge and Nexus Mods don't describe their pages to a server, so those stay
+plain links. A card never installs anything or starts a game.
+
 Everyone who can read a message can use a share link in it. Don't post one that
 only you should have.
 

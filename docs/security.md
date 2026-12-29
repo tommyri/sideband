@@ -788,7 +788,7 @@ pages can use up to 2 MiB. They share a five-second
 deadline and each may follow up to three redirects. When a page omits
 oEmbed discovery or refuses the request, the server can query a known
 endpoint for YouTube, YouTube Music, X, Bluesky, TikTok, Flickr, Vimeo,
-SoundCloud, Spotify, Deezer, Mixcloud, Figma or Dailymotion using the
+SoundCloud, Spotify, Deezer, Mixcloud, Figma, Dailymotion or Modrinth using the
 public resource identifier. Host restrictions apply to
 these requests too. The server reads selected fields from Open Graph,
 Twitter cards and JSON-LD, in the order given in
