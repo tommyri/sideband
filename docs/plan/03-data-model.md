@@ -46,6 +46,15 @@ topic_followers  (user_id FK, topic_id FK, PRIMARY KEY(user_id, topic_id))  -- 0
 message_followers(message_id FK, user_id FK, PRIMARY KEY(message_id, user_id))
                   -- 0028: who followed the topic when it was posted; counts as a mention
 message_mentions (message_id FK, user_id FK, PRIMARY KEY(message_id,user_id))
+apps             (id PK, rules TEXT /*json, checked*/, everyone INTEGER /*0: only app_roles*/,
+                  installed_by FK users, installed_at, version INTEGER /*never sent*/)  -- 0034
+app_roles        (app_id FK, role_id FK, PRIMARY KEY(app_id, role_id))  -- 0034: who may use it
+app_entries      (app_id FK, id, list TEXT, round TEXT /*its first date, or empty*/, user_id FK,
+                  at, changed NULL, version INTEGER /*never sent*/, size INTEGER, item TEXT /*json*/,
+                  PRIMARY KEY(app_id, id))
+                  -- 0034: read only through crate::apps, which decides who sees what
+app_pointers     (app_id FK, target /*an entry's id*/, entry_id FK, PRIMARY KEY(app_id, target, entry_id))
+                  -- 0034: to empty what points at an entry that is removed
 message_nonces   (user_id FK, nonce TEXT, message_id FK, created_at,
                   PRIMARY KEY(user_id, nonce))  -- 0005: SendMessage replay dedupe
 message_search   FTS5(content) over view searchable_messages (rowid, content of
@@ -224,6 +233,7 @@ Authorization, deadline changes and the audit record share a transaction.
 | 21 | `MANAGE_EMOJI` | Remove any custom emoji and change the emoji limits; does not allow adding |
 | 22 | `ADD_REACTIONS` | React to messages you can see. Taking your own reaction back needs no bit; nobody removes another member's |
 | 23 | `TIMEOUT_MEMBERS` | Apply and lift text timeouts on lower-ranked members. Independent of server voice mute and off by default. |
+| 24 | `MANAGE_APPS` | Install, configure and remove [apps](07-sideband-apps.md#managing-apps). Opens nothing that is sealed. Off by default |
 
 `channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 

@@ -28,6 +28,7 @@ hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 icu_casemap.workspace = true
+jiff.workspace = true
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 image.workspace = true

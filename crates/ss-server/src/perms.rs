@@ -46,6 +46,8 @@ pub struct PermissionService {
     pool: Arc<db::Pool>,
     cache: ArcSwap<Snapshot>,
     patches: parking_lot::Mutex<Patches>,
+    /// Woken when a reload has stored what it read.
+    changes: tokio::sync::watch::Sender<()>,
 }
 
 /// Orders the stores of reloads in flight and holds the DM patches they must
@@ -165,6 +167,7 @@ impl PermissionService {
             pool,
             cache: ArcSwap::from_pointee(snapshot),
             patches: parking_lot::Mutex::new(Patches::default()),
+            changes: tokio::sync::watch::Sender::new(()),
         })
     }
 
@@ -220,6 +223,7 @@ impl PermissionService {
             }
             self.cache.store(Arc::new(snapshot));
             patches.stored = started.ticket;
+            self.changes.send_replace(());
         });
         patches.release(started.generation);
         result
@@ -413,6 +417,17 @@ impl PermissionService {
     #[must_use]
     pub fn is_administrator(&self, user: Id) -> bool {
         self.cache.load().is_administrator(user)
+    }
+
+    /// Changes each time roles, or who holds them, may have.
+    pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
+    /// Whether `user` holds one of `roles`.
+    pub(crate) fn has_role(&self, user: Id, roles: &[Id]) -> bool {
+        let held = self.cache.load().role_ids(user);
+        roles.iter().any(|role| held.contains(role))
     }
 
     /// Whether `user` is a bot account.

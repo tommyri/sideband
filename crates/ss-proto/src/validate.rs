@@ -59,6 +59,8 @@ pub const PERMISSION_MANAGE_EMOJI: u64 = Permissions::MANAGE_EMOJI.bits();
 pub const PERMISSION_ADD_REACTIONS: u64 = Permissions::ADD_REACTIONS.bits();
 /// `TIMEOUT_MEMBERS`. Apply and lift text timeouts.
 pub const PERMISSION_TIMEOUT_MEMBERS: u64 = Permissions::TIMEOUT_MEMBERS.bits();
+/// `MANAGE_APPS`. Install, configure, and remove apps.
+pub const PERMISSION_MANAGE_APPS: u64 = Permissions::MANAGE_APPS.bits();
 
 /// Every permission bit defined in `docs/plan/03-data-model.md`.
 pub const KNOWN_PERMISSION_BITS: u64 = Permissions::all().bits();
@@ -266,13 +268,13 @@ mod tests {
     #[test]
     fn permission_bits_match_the_data_model() {
         assert_eq!(ADMIN_PERMISSIONS, 1);
-        assert_eq!(KNOWN_PERMISSION_BITS, (1_u64 << 24) - 1);
+        assert_eq!(KNOWN_PERMISSION_BITS, (1_u64 << 25) - 1);
         assert!(validate_permissions(0).is_ok());
         assert!(validate_permissions(EVERYONE_PERMISSIONS).is_ok());
         assert!(validate_permissions(KNOWN_PERMISSION_BITS).is_ok());
         assert_eq!(
-            validate_permissions(1 << 24),
-            Err(PermissionError::UnknownBits { bits: 1 << 24 })
+            validate_permissions(1 << 25),
+            Err(PermissionError::UnknownBits { bits: 1 << 25 })
         );
         assert!(validate_permissions(EVERYONE_PERMISSIONS | (1 << 30)).is_err());
     }
@@ -294,7 +296,7 @@ mod tests {
             channel_id: Bytes::new(),
             role_id: Bytes::new(),
             allow: ADMIN_PERMISSIONS,
-            deny: 1 << 24,
+            deny: 1 << 25,
         };
         assert!(override_msg.validate_permission_bits().is_err());
     }

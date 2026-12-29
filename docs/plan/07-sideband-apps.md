@@ -1,6 +1,6 @@
 # Sideband Apps plan
 
-22 December 2026, updated 23 December · Phase 6
+22 December 2026, updated 29 December · Phase 6
 
 **The goal.** Anyone can build an app for their Sideband server or their own
 client, and enjoy doing it. That includes things we haven't thought of, so we
@@ -12,28 +12,32 @@ status of each piece of work. The reasoning is in
 [the direction](notes/app-platform-direction.md).
 [Twelve small apps](notes/app-platform-sketches.md) show the tools in use, and
 [sixty ideas from elsewhere](notes/app-platform-ideas.md) test them.
-[Two tests](notes/app-platform-tests.md) on 23 December led to the latest changes.
+[Two tests](notes/app-platform-tests.md) on 23 December led to changes. So did a review on
+29 December, which kept the isolation and the server's data rules, and brought web pages,
+internet access and a store into the plan.
 
 ## Decided
 
-| Decision                                                                                                                                           | Why                                                                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Announcements first, then commands, then shared activities                                                                                         | Each step is useful alone, and the next one builds on it                                                                 |
-| The tools are general. Special things, such as playing cards, are packages anyone can write                                                        | People should be able to build what we didn't think of                                                                   |
-| Apps are made from elements that Sideband draws                                                                                                    | Every app should feel at home in Sideband                                                                                |
-| Web pages may come later, as one more way to draw an app's room. Not in the first version                                                          | They open 3D, video players and ready-made games. They are only safe under [conditions we haven't met](#web-pages-later) |
-| The elements include a drawing surface                                                                                                             | Reddit tried this without one, then replaced it with web apps                                                            |
-| Whatever the SDK offers works the same on Windows, macOS and Linux, or it isn't offered                                                            | An app must work for everyone in the group. We ship one implementation rather than use what one system happens to have   |
-| People build with coding agents, so docs and commands are part of the product                                                                      | Four agents built working apps from the docs alone                                                                       |
-| Most apps need no server. Their code runs isolated on each member's device                                                                         | An author shouldn't have to host anything                                                                                |
-| The server keeps shared data and enforces who sees it                                                                                              | A mistake in an app can't reveal a secret                                                                                |
-| Anything people could gain from faking is decided by the server, through rules the author declares                                                 | All four test apps could be cheated by a changed Sideband, and the rules gave their authors no way to stop it            |
-| Sealed data opens for everyone when its round closes. If the round is [cancelled](#rounds-that-end-and-rounds-that-are-cancelled), it stays sealed | Late or missing players can still see the day                                                                            |
-| Moderators, administrators and the owner can't open sealed data early                                                                              | Friends must be able to trust the seal                                                                                   |
-| Anything a member adds in an app can be reported and removed, whatever the app says                                                                | Moderation can't depend on each author remembering it                                                                    |
-| Apps spread through chat, as one file or a link. No store                                                                                          | Friends are already there, and an author needs no hosting                                                                |
-| Installing never starts a program on the server                                                                                                    | A bot isn't isolated, so one bad click could expose the whole machine                                                    |
-| Our own apps use the public SDK only                                                                                                               | It shows us what is missing                                                                                              |
+| Decision                                                                                                                                           | Why                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Announcements first, then commands, then shared activities                                                                                         | Each step is useful alone, and the next one builds on it                                                                                             |
+| The tools are general. Special things, such as playing cards, are packages anyone can write                                                        | People should be able to build what we didn't think of                                                                                               |
+| Sideband always draws an app's line, card and forms                                                                                                | Everything that meets the rest of Sideband should feel at home in it                                                                                 |
+| **The author chooses how the app's own room is drawn:** with Sideband's parts, or as [a web page](#web-pages)                                      | Parts look right without any work. A page can be anything, and coding agents already know how to make one                                            |
+| An app can use the internet if it [says so and whoever installs it approves](#internet-access)                                                     | Many good apps need it. Sideband can't control what leaves, so people must know before they say yes                                                  |
+| The parts include a drawing surface, but it won't grow into a game engine                                                                          | It is enough for Krillion. Frames, dragging and 3D belong in web pages. Reddit had parts without a drawing surface, then replaced them with web apps |
+| Whatever the SDK offers works the same on Windows, macOS and Linux, or it isn't offered                                                            | An app must work for everyone in the group. We ship one implementation rather than use what one system happens to have                               |
+| People build with coding agents, so docs and commands are part of the product                                                                      | Four agents built working apps from the docs alone                                                                                                   |
+| Most apps need no server. Their code runs isolated on each member's device                                                                         | An author shouldn't have to host anything                                                                                                            |
+| The server keeps shared data and enforces who sees it                                                                                              | A mistake in an app can't reveal a secret                                                                                                            |
+| Anything people could gain from faking is decided by the server, through rules the author declares                                                 | All four test apps could be cheated by a changed Sideband, and the rules gave their authors no way to stop it                                        |
+| Sealed data opens for everyone when its round closes. If the round is [cancelled](#rounds-that-end-and-rounds-that-are-cancelled), it stays sealed | Late or missing players can still see the day                                                                                                        |
+| Moderators, administrators and the owner can't open sealed data early                                                                              | Friends must be able to trust the seal                                                                                                               |
+| Anything a member adds in an app can be reported and removed, whatever the app says                                                                | Moderation can't depend on each author remembering it                                                                                                |
+| Apps spread as one file: installed from a file first, then from chat, and at last from [a store](#the-store)                                       | Installing is useful with one app. A store needs several                                                                                             |
+| **Manage apps** is a permission of its own                                                                                                         | Someone can look after the apps without getting the rest of **Manage server**                                                                        |
+| Installing never starts a program on the server                                                                                                    | A bot isn't isolated, so one bad click could expose the whole machine                                                                                |
+| Our own apps use the public SDK only                                                                                                               | It shows us what is missing                                                                                                                          |
 
 Whoever runs the server machine can still read its database. Say so wherever
 seals are explained.
@@ -43,13 +47,34 @@ seals are explained.
 | You want to                                    | Use                                       | You need                     |
 | ---------------------------------------------- | ----------------------------------------- | ---------------------------- |
 | Announce something from a script or a service  | A **post** to a channel's webhook         | One address and one template |
-| Build a game, a tool or a ritual for the group | An **app**                                | One TypeScript file          |
+| Build a game, a tool or a ritual for the group | An **app**                                | One file of JavaScript       |
 | Connect something that Sideband can't reach    | A **bot** that connects out to the server | A program you run            |
 
 A bot and an app can [work together](#a-bot-and-an-app-together). Minecraft would use a
 bot to fetch the server's status and an app to show it.
 
 ## Order
+
+**Now,** decided on 29 December 2026:
+
+1. **The data rules Krillion needs,** on the server ([#243](https://github.com/tommyri/sideband/issues/243)).
+   Built on 29 December. Nothing installs an app yet.
+2. **A simple Apps page:** install from a file, configure and remove
+   ([#87](https://github.com/tommyri/sideband/issues/87)), with **Manage apps**.
+3. **A small Krillion** that the group uses for a week
+   ([#246](https://github.com/tommyri/sideband/issues/246)): type in the dive, keep it sealed, and see
+   **Depth** and **Catch**, also for earlier days.
+4. **Web pages and internet access** ([#279](https://github.com/tommyri/sideband/issues/279)). Draw
+   Krillion's room once more as a page on the same data, and let the group compare. If the page
+   clearly wins, it becomes the usual way to draw a room.
+5. **Sharing in chat** ([#241](https://github.com/tommyri/sideband/issues/241)), then the
+   [store](#the-store).
+
+Krillion's sealed chat, post in the channel, reading of screenshots, week, trophies and
+look-alikes come after its first week. Their designs stay approved. Voice rooms wait too.
+
+The three stages below say what belongs together and when each is done. Where they differ, the
+list above decides what comes first.
 
 ### 1. Announcements
 
@@ -121,7 +146,8 @@ to screenshots.
 | Tell one person that something is waiting for them                                       | [#283](https://github.com/tommyri/sideband/issues/283) |
 | Let a bot fill an app and answer it                                                      | [#284](https://github.com/tommyri/sideband/issues/284) |
 | Scenes: draw anything, with people in it, in a room or a card                            | [#244](https://github.com/tommyri/sideband/issues/244) |
-| Live play: frames, keys, dragging, free drawing, sound, and seeing each other move       | [#245](https://github.com/tommyri/sideband/issues/245) |
+| Web pages as a way to draw a room, and internet access                                   | [#279](https://github.com/tommyri/sideband/issues/279) |
+| Seeing each other move: quick data that isn't saved, for parts and pages alike           | [#245](https://github.com/tommyri/sideband/issues/245) |
 | Krillion                                                                                 | [#246](https://github.com/tommyri/sideband/issues/246) |
 | Read news from outside without a program                                                 | [#247](https://github.com/tommyri/sideband/issues/247) |
 | Remix an app, and take it to another server                                              | [#248](https://github.com/tommyri/sideband/issues/248) |
@@ -135,10 +161,10 @@ Sideband.
 ### One format for everything drawn
 
 A card sent by a webhook, a view returned by an app and a scene in a room are all
-the same kind of data. That format is the promise to authors, not React and not
+the same kind of data. Only a [web page](#web-pages) is something else. That format is the promise to authors, not React and not
 our components.
 
-- An unknown element shows the author's fallback, never an error.
+- An unknown element shows the author's fallback. Without one, the app stops and says why.
 - Members' typing stays in Sideband until they submit it.
 - Controls look like Sideband. Inside a scene the author is free, including
   colours. Sideband keeps text readable, handles focus and reduces motion.
@@ -214,7 +240,7 @@ on 25 December, with the changes in 5, 7 and 8. These parts are required, not op
    with 24 logical processors, 14 stuck apps did no harm and 24 did.
    [**Built.**](#limits-for-apps)
 
-**Web pages need more than this.** See [below](#web-pages-later).
+**Web pages need more than this.** See [below](#web-pages).
 
 It also held on an ordinary Windows 11 computer, and
 [with an open microphone](../../experiments/app-isolation/README.md#with-the-microphone-open--27-december-2026)
@@ -321,6 +347,9 @@ suits friends. It doesn't suit prizes or strangers, and the guide must say so.
 Everyone in a round uses the same version of an app. An update waits for the
 next round.
 
+How an author describes the data, the rules, rounds, seals and forms is in
+[What an app remembers](notes/app-data.md). It was approved on 29 December 2026.
+
 ### What the server decides
 
 An app's code runs on members' devices, so whatever it sends could be made up. An
@@ -376,6 +405,56 @@ that carry a time. An app must ask openly to show who has submitted.
 Reveals never reverse, and an update can't loosen a seal that is already in
 place.
 
+Approved on 29 December 2026 and drawn in the [workspace](../design/README.md), under
+**Sealed data in apps · #243**. Not built yet.
+
+- **Sideband draws the form and says who can see what is typed,** now and later. It writes
+  that from the rules, so an app can't promise something else.
+- **What someone has shared can be fixed until the round closes, if the app allows it.** Once
+  others can see it, the server marks the change with a time. An app can't leave that out.
+- **"Everyone's in" means those who took part in any of the last seven rounds,** so members
+  who don't use the app never hold it up.
+- **Earlier rounds stay until the app is removed.**
+- **The seal holds in Sideband, not on the server's disk.** Whoever runs the computer can read
+  its files. The docs must say so.
+
+### Looking back
+
+An app can use earlier rounds: a total for the week, records, or everything that ever got full
+points. The author says what the app looks for, such as "this week" or "answers worth 100
+points". The server finds it and sends only that, so years of data never go to a device.
+
+- **Only what each member may see.** A round that is still sealed for someone isn't there for
+  them, and nothing tells the app that something is missing.
+- **It is worked out from the rounds, never saved again.** A corrected or removed entry
+  changes the totals too.
+- **There is a limit** to how much an app can ask for at once. It is set when this is built.
+
+Krillion uses it for its week, trophies and look-alikes. They come after the daily dive.
+
+### What five Discord apps would need
+
+On 29 December 2026 we checked the plan against Whiteboard, FlaviBot, Watch Together, Krillion's
+official app and GuildYapper. We read their pages in Discord's directory and tried the data for a
+whiteboard, a shared video and signups in a simulator. No real app was built. The foundation holds,
+but none of them can be made in full yet. These are the gaps, and none is needed for the small Krillion:
+
+| Gap                                                                                                                                                                              | Who needs it                   | When                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| **Proof of who someone is,** signed by the server for one app, so that the app's own server or website can trust it. It says as little as possible, and an app has to ask for it | Krillion's makers, GuildYapper | With [internet access](#internet-access)                                                          |
+| **Data for each channel or voice room,** seen by those who can see the channel. Today an app has one set for the whole server                                                    | Whiteboard, Watch Together     | With web pages                                                                                    |
+| **Much more data, and pictures.** A view gets the newest 500 entries, and of 1,200 pen strokes the rest were gone                                                                | Whiteboard                     | After web pages, with quick data ([#245](https://github.com/tommyri/sideband/issues/245))         |
+| **Things that close at their own time,** with reminders before. A list could only close with a round, so people could sign up three days after an event                          | GuildYapper                    | After the small Krillion, with the rest of [#243](https://github.com/tommyri/sideband/issues/243) |
+| **A limit for everyone together,** such as seats. Three got into an event with two                                                                                               | GuildYapper                    | The same                                                                                          |
+| **The server's time in a view, and a field for a time of day**                                                                                                                   | Watch Together, GuildYapper    | The same                                                                                          |
+
+- **A music bot has to speak in voice.** That is [#82](https://github.com/tommyri/sideband/issues/82) and
+  [#91](https://github.com/tommyri/sideband/issues/91), and stays for later. Someone has to run it.
+- **YouTube often refuses to play in apps built like ours,** because the page has no ordinary web
+  address. Others have solved it. Try it in the first test of web pages, on every system.
+- **Krillion has an official app in Discord.** It compares scores, and ours compares answers. Before ours
+  goes in a public [store](#the-store), ask the makers or give it another name and picture.
+
 ### Moderation in apps
 
 It belongs to Sideband, so it works the same in every app and an author builds nothing.
@@ -406,6 +485,22 @@ Every setting has a value from the start, so installing stays one press. A chang
 effect in the next round, so it can't open a seal or move a deadline. Every member can see
 the settings.
 
+#### When a round starts
+
+Decided on 29 December 2026: **the author sets the time and the time zone**, and Krillion uses
+the game's own. Nobody can change it there, because a dive that closes at another time leaves
+hours when nobody can add theirs. An author who wants each server to choose can make it a
+setting like any other.
+
+- The server keeps the time zone, not a fixed number of hours, so midnight stays midnight
+  when the clocks change.
+- Everyone sees the closing time in their own time zone.
+
+Krillion changes dive at midnight in New York, at once for everyone: its own code counts the
+days in that time zone (read on [krillion.io](https://krillion.io) on 29 December 2026). In
+Norway it is 06:00, or 05:00 in the weeks when only one of the two countries has changed its
+clocks.
+
 ### Access
 
 - An app starts with nothing. The person installing it sees what it asks for in
@@ -413,9 +508,58 @@ the settings.
 - Reading live messages, reading history, getting files and answering a command
   are separate rights.
 - An app gets no access to chats, voice, files or the network by default.
+- **Manage apps** lets someone install, configure, update, pause and remove apps. It is a new
+  permission, separate from **Manage server**. Nobody can give an app access they don't have.
+- **Whoever installs an app chooses who can use it:** everyone, or certain roles. For the others
+  it isn't there. In an app's rules, `anyone` means those who can use it.
 - Updates must come from the same author. Asking for more asks the installer
   again, and the old version keeps working until they answer.
 - Existing bots and webhooks keep the access they have today.
+
+### Internet access
+
+An app says what it needs: nothing, certain addresses such as `youtube.com`, or the whole
+internet. Whoever installs it approves that, and everyone who can use the app can see it.
+
+An app with access can send out whatever a member can see in it. It can also break a seal: when
+Mina has added her dive, her copy can send the others' answers to a site where someone who hasn't
+dived can read them. Every site it contacts sees the members' IP addresses. Sideband can't prevent
+this, so it must say so:
+
+- **The approval says it in plain words,** before anything is installed.
+- **The line about who can see something also says that the app can send it out.** Sideband
+  writes it, and the author can't change it.
+- **An update that asks for more waits** for a new approval.
+- **The home network stays closed** unless the app names an address there. Otherwise a game
+  could try to reach someone's router. How to hold this for an app with the whole internet, also
+  when a name points home, must be tested on every system first.
+- **An app that asks for nothing gets nothing.** Until that is proven for web pages on every
+  system, Sideband says of every web page that it may use the internet.
+
+A room drawn with Sideband's parts can't use the network from its own code. It reads an address
+through the server ([#247](https://github.com/tommyri/sideband/issues/247)).
+
+### Managing apps
+
+An **Apps** page in the server settings, for those with **Manage apps**. Not designed yet.
+
+- **Install** from a file, after a screen that says what the app asks for.
+- **Configure:** its settings, who can use it and where it may post.
+- **Pause, update, go back or remove.**
+- Room for a **Browse** tab, so the store fits later without a redesign.
+
+### The store
+
+The last step, when there are a few good apps to put in it. It is the **Browse** tab: look, read
+and install with one press. No accounts, payments, ratings or reviews.
+
+- **The list is public, on GitHub.** An author adds an app with a pull request.
+- Each app shows pictures, its author and what it asks for, internet access included.
+- Sideband installs only the exact file on the list, and goes through the same approval.
+- **A server can add a list of its own,** for apps that only its members should have.
+
+Being on the list doesn't mean that an app is safe, and Sideband says so. Someone has to look at
+every new app and update, so decide who before it opens.
 
 ### Sharing and installing apps
 
@@ -426,7 +570,7 @@ signature. The same file works in chat, from a link and from disk.
    **Install**, and later **Remix**.
 2. **Try.** The app opens with pretend friends and pretend data. Nothing from a
    posted app runs until someone presses this.
-3. **Install.** **For this server** needs **Manage server**. **Only for me** needs no
+3. **Install.** **For this server** needs **Manage apps**. **Only for me** needs no
    rights, and nobody else sees it.
 4. **Keep.** The server stores its own copy, so the app outlives the message, the
    link and its author.
@@ -485,35 +629,35 @@ role and scope can already change roles over QUIC. What's missing:
 
 An app that lets members choose roles by themselves can come later, with the same limit.
 
-### Web pages, later
+### Web pages
 
-Sideband's own elements come first. They look right, work by keyboard and can be read
-aloud without the author doing anything. A web page would be one more way to draw an
-app's **room**, for what the elements can't do. The line in the channel list, the card, the
-data and the rules stay the same.
+An app's **room** can be a web page, made with any tools. It is one more way to draw, not another
+kind of app: the line in the channel list, the card, the forms, the data and the rules stay
+Sideband's. An author can start with parts and change to a page later, and the data stays.
 
-It's safe on the one Mac we [tested](notes/app-platform-tests.md#can-sideband-show-a-web-page-that-anyone-wrote),
-under these conditions. Start only when all of them can be met on every system:
+- **A page gets what the member may see, and nothing else,** through the same data and actions as
+  other apps. A seal holds as long as the app has no [internet access](#internet-access).
+- **It comes from the app's file,** never from an address.
+- **It opens in a window of its own at first.** That avoids showing several views in one window,
+  which Tauri still marks as unfinished, and Sideband's menus being covered.
+- **Members see that its author drew it.** Keyboard and screen reader are up to the author, and the
+  guide must help with both.
 
-1. The page gets a view of its own, with a sandboxed frame inside. Never a frame in
-   Sideband's own page, because one stuck page freezes all of Sideband.
-2. Nothing gets out, name lookups and WebRTC included. The same hostile page is tried on
-   Windows, macOS and Linux.
-3. Sideband notices a stuck or greedy page and kills its process.
-4. Keyboard focus, resizing, screen readers and Sideband's own menus on top all work.
-5. Showing several views in one window is no longer marked as unfinished in Tauri, or we
-   accept that risk openly.
-6. The page comes from the app's file, never from an address.
+It was safe on the one Mac we [tested](notes/app-platform-tests.md#can-sideband-show-a-web-page-that-anyone-wrote).
+Before anyone uses it:
 
-Members see that such a room is drawn by its author. We begin when people have tried
-to build something that the elements can't do, not before.
+1. The page never shares a process with Sideband, because one stuck page freezes all of it.
+2. Sideband notices a stuck or greedy page and ends its process. This exists for
+   [other app code](#running-app-code) and has to be tried on a page.
+3. It can't use Sideband's own commands, files, camera or microphone.
+4. It reaches only what was approved. The same hostile page is tried on Windows, macOS and Linux,
+   with name lookups, WebRTC and the home network. Total silence isn't required to start, because
+   Sideband can say that a page [may use the internet](#internet-access).
 
 ## Still open
 
 | Question                                                                          | Suggested answer                                                                                                               |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| When exactly does Krillion reset?                                                 | Confirm the time before building                                                                                               |
-| Can a shared dive be corrected?                                                   | Words yes, points no, marked as edited                                                                                         |
 | Should small trusted code run on the server?                                      | Not at first. [Declared rules](#what-the-server-decides) cover what the test apps needed. Test it if three real apps need more |
 | Who can cancel a round?                                                           | Whoever may start one                                                                                                          |
 | Should a list have a limit for each member, so nobody can fill it for the others? | Yes, by default                                                                                                                |
@@ -523,31 +667,32 @@ to build something that the elements can't do, not before.
 | What if an author loses their key?                                                | Keep it in the profile backup. Without it, they publish a new app and each server chooses to switch                            |
 | What if something sealed is harmful?                                              | A moderator removes it unseen, or waits. Nobody gets to read it early                                                          |
 | How many nudges may an app send someone?                                          | Five a day                                                                                                                     |
-| When do we need a public list of apps?                                            | At around 20 good ones                                                                                                         |
+| When does the store open, and who looks at new apps?                              | When there are a few good apps by others. The maintainer at first                                                              |
 
 The [Krillion screens](../design/README.md#desktop-prototypes) are approved in FigCraft. They
-show Krillion under **Apps**, below the channels. A day closes when Krillion itself resets, and a
-dive can't be added after that. Whoever installs Krillion chooses where the recap goes.
+show Krillion under **Apps**, below the channels. A day closes [when Krillion changes dive](#when-a-round-starts),
+and a dive can't be added after that. Whoever installs Krillion chooses where the recap goes.
 
 ## GitHub issue map
 
-| Issue                                                                                                                                                                                                                                                                        | Place in the plan                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [#89](https://github.com/tommyri/sideband/issues/89)                                                                                                                                                                                                                         | Announcements. Cards only. Buttons that do something move to #88, forms to shared data |
-| [#86](https://github.com/tommyri/sideband/issues/86)                                                                                                                                                                                                                         | Commands. Comes before #81, which it used to wait for                                  |
-| [#87](https://github.com/tommyri/sideband/issues/87)                                                                                                                                                                                                                         | Commands. Covers apps as well as bots                                                  |
-| [#88](https://github.com/tommyri/sideband/issues/88)                                                                                                                                                                                                                         | Commands. One action behind commands and buttons                                       |
-| [#80](https://github.com/tommyri/sideband/issues/80)                                                                                                                                                                                                                         | Useful for bots. Apps don't need it, so it no longer blocks #88                        |
-| [#81](https://github.com/tommyri/sideband/issues/81)                                                                                                                                                                                                                         | Later. History and files for bots, once #86 can limit them                             |
-| [#82](https://github.com/tommyri/sideband/issues/82), [#91](https://github.com/tommyri/sideband/issues/91)                                                                                                                                                                   | Later. Bots that speak, and an audio pipe                                              |
-| [#90](https://github.com/tommyri/sideband/issues/90), [#92](https://github.com/tommyri/sideband/issues/92), [#95](https://github.com/tommyri/sideband/issues/95)                                                                                                             | Deferred. Each needs its own decision                                                  |
-| [#278](https://github.com/tommyri/sideband/issues/278)                                                                                                                                                                                                                       | Commands. Can start now, as bots exist today. #86 limits it further                    |
-| [#277](https://github.com/tommyri/sideband/issues/277)                                                                                                                                                                                                                       | Shared activities. After #243, and before others build with it in #249                 |
-| [#279](https://github.com/tommyri/sideband/issues/279)                                                                                                                                                                                                                       | Later. Web pages as a way to draw a room, under the conditions above                   |
-| [#282](https://github.com/tommyri/sideband/issues/282)                                                                                                                                                                                                                       | Shared activities. After #243 and #84, and before others build with it in #249         |
-| [#283](https://github.com/tommyri/sideband/issues/283)                                                                                                                                                                                                                       | Shared activities. After #243, together with following a topic in #238                 |
-| [#284](https://github.com/tommyri/sideband/issues/284)                                                                                                                                                                                                                       | Shared activities. After #243 and #242                                                 |
-| [#83](https://github.com/tommyri/sideband/issues/83), [#84](https://github.com/tommyri/sideband/issues/84), [#85](https://github.com/tommyri/sideband/issues/85), [#93](https://github.com/tommyri/sideband/issues/93), [#94](https://github.com/tommyri/sideband/issues/94) | Moderation, on its own track                                                           |
+| Issue                                                                                                                                                                                                                                                                        | Place in the plan                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| [#89](https://github.com/tommyri/sideband/issues/89)                                                                                                                                                                                                                         | Announcements. Cards only. Buttons that do something move to #88, forms to shared data       |
+| [#86](https://github.com/tommyri/sideband/issues/86)                                                                                                                                                                                                                         | Commands. Comes before #81, which it used to wait for                                        |
+| [#87](https://github.com/tommyri/sideband/issues/87)                                                                                                                                                                                                                         | A simple Apps page comes first, before the rest of Commands. Covers apps as well as bots     |
+| [#88](https://github.com/tommyri/sideband/issues/88)                                                                                                                                                                                                                         | Commands. One action behind commands and buttons                                             |
+| [#80](https://github.com/tommyri/sideband/issues/80)                                                                                                                                                                                                                         | Useful for bots. Apps don't need it, so it no longer blocks #88                              |
+| [#81](https://github.com/tommyri/sideband/issues/81)                                                                                                                                                                                                                         | Later. History and files for bots, once #86 can limit them                                   |
+| [#82](https://github.com/tommyri/sideband/issues/82), [#91](https://github.com/tommyri/sideband/issues/91)                                                                                                                                                                   | Later. Bots that speak, and an audio pipe                                                    |
+| [#90](https://github.com/tommyri/sideband/issues/90), [#92](https://github.com/tommyri/sideband/issues/92), [#95](https://github.com/tommyri/sideband/issues/95)                                                                                                             | Deferred. Each needs its own decision                                                        |
+| [#278](https://github.com/tommyri/sideband/issues/278)                                                                                                                                                                                                                       | Commands. Can start now, as bots exist today. #86 limits it further                          |
+| [#277](https://github.com/tommyri/sideband/issues/277)                                                                                                                                                                                                                       | Shared activities. After #243, and before others build with it in #249                       |
+| [#279](https://github.com/tommyri/sideband/issues/279)                                                                                                                                                                                                                       | Right after the small Krillion. Web pages as a way to draw a room, and internet access       |
+| [#245](https://github.com/tommyri/sideband/issues/245)                                                                                                                                                                                                                       | After #279. Only quick data that isn't saved. Frames, dragging and sound belong in web pages |
+| [#282](https://github.com/tommyri/sideband/issues/282)                                                                                                                                                                                                                       | Shared activities. After #243 and #84, and before others build with it in #249               |
+| [#283](https://github.com/tommyri/sideband/issues/283)                                                                                                                                                                                                                       | Shared activities. After #243, together with following a topic in #238                       |
+| [#284](https://github.com/tommyri/sideband/issues/284)                                                                                                                                                                                                                       | Shared activities. After #243 and #242                                                       |
+| [#83](https://github.com/tommyri/sideband/issues/83), [#84](https://github.com/tommyri/sideband/issues/84), [#85](https://github.com/tommyri/sideband/issues/85), [#93](https://github.com/tommyri/sideband/issues/93), [#94](https://github.com/tommyri/sideband/issues/94) | Moderation, on its own track                                                                 |
 
 Minecraft, controls for your own device and other later ideas are in the
 [backlog](tasks/BACKLOG.md#sideband-apps).

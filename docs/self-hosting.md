@@ -300,9 +300,35 @@ Settings people usually change:
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before
   loosening them.
+- `previews.image_cache_bytes`: the most disk space for preview images,
+  128 MiB (`134217728`) by default. See
+  [Preview images on disk](#preview-images-on-disk).
 - `logging.json`: JSON log lines for a log collector. `RUST_LOG` sets the
   level (default `info`). Logs go to standard error and to daily files in
   `<data dir>/logs/`.
+
+### Preview images on disk
+
+The server keeps the small copies of preview images it has made, so opening
+recent messages after a restart doesn't download them again. They are in
+`<data dir>/thumbnails/` for at most 24 hours. The oldest are removed first
+when they reach `previews.image_cache_bytes`. A card image is usually well
+under 100 KB, so the default of 128 MiB holds more than a thousand. A larger
+limit helps only if members open more than that in a day.
+
+Set `image_cache_bytes = 0`, or `SS_LINK_PREVIEW_IMAGE_CACHE_BYTES=0` in the
+environment, to keep images in memory only. The next start then removes the
+stored ones. So does turning previews off, or changing `allow` or `deny`.
+
+To clear the images yourself, stop the server, delete the `thumbnails` folder
+in the data directory and start the server again. Deleting it while the server
+runs is safe, but the images in memory are still shown until the restart. The
+folder is created again when needed. It isn't part of `ss-server backup`, and
+there is no reason to copy it to another machine.
+
+If the folder can't be written, the log says `preview images can't be kept on
+disk` once. Previews keep working. Check the free space and that the server's
+account owns the folder.
 
 ### Nostr previews
 

@@ -117,11 +117,13 @@ pub(crate) fn status(state: &ConnectionState) -> ConnectionStatus {
 
 fn event(event: ClientEvent) -> ClientEventPayload {
     match event {
-        // Per-second publisher reports and emoji changes are filtered out
-        // before forwarding.
+        // Per-second publisher reports, emoji changes and app updates are
+        // filtered out before forwarding.
         ClientEvent::MessageReceived { .. }
         | ClientEvent::SubscriberStats { .. }
         | ClientEvent::EmojiChanged(_)
+        | ClientEvent::AppUpdate(_)
+        | ClientEvent::AppWatchEnded(_)
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
         ClientEvent::MessagesChanged { channel } => ClientEventPayload::MessagesChanged {
@@ -780,6 +782,8 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
                 ClientEvent::MessageReceived { .. }
                     | ClientEvent::SubscriberStats { .. }
                     | ClientEvent::EmojiChanged(_)
+                    | ClientEvent::AppUpdate(_)
+                    | ClientEvent::AppWatchEnded(_)
             ) {
                 continue;
             }

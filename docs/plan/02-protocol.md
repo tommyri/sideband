@@ -201,6 +201,9 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `MarkRead` | `channel_id`, `message_id` | Only advances the read cursor. A cursor already past `message_id` stays, and `ReadStateUpdated` reports it |
 | `SetTopicFollowed` | `topic_id`, `followed` | Follow or stop following a [topic](#groups-and-topics) (tag 66). Repeating it is fine. At most 500 topics. Bots get `FORBIDDEN` |
 | `ListFollowedTopics` | | The topics this member follows in channels they can see (tag 67). Acked with `FollowedTopics` |
+| `WatchApp` | `app_id`, `watch_id`, `round?` | Follow what an app keeps, in one round (tag 68). `AppUpdate` brings it. See [App data](#app-data) |
+| `UnwatchApp` | `watch_id` | Stop following (tag 69) |
+| `ChangeApp` | `app_id`, `round?`, `changes[]` | 1 to 50 changes, all or none (tag 70). `CONFLICT` when the round has closed |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
 | `LeaveDm` | `channel_id` | Leave a group DM. The last member to leave deletes it with its messages and files, and their sessions get `ChannelDeleted`. Deleted accounts do not count as members here |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
@@ -274,6 +277,8 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `TypingStarted` | `channel_id`, `user_id` | |
 | `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user with the stored cursor and its counts. Ignore one older than the cursor held: two marks at once can arrive in either order. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `TopicFollowChanged` | `topic_id`, `followed` | To the member's own other connections only, so their devices agree (tag 44) |
+| `AppUpdate` | `watch_id`, `reset`, `more`, `round?`, `manager?`, `lists[]` | To the connection that watches only: what its member may see of an app, or what changed in that (tag 45) |
+| `AppWatchEnded` | `watch_id` | The app is gone, or this member can't use it any more (tag 46) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
 | `InviteCreated` / `InviteRevoked` | `Invite` | admins only |
@@ -835,6 +840,30 @@ as one that may have been sent.
   This is the webhook's counterpart to `SendMessage.nonce`.
 - A test goes out at once, alerts nobody and doesn't use up its `id`.
 - A server with these commands has the feature `topics`.
+
+### App data
+
+[What an app remembers](notes/app-data.md) has the rules an author writes. The server keeps the
+data and enforces them, and never runs the app.
+
+- A device sends `WatchApp` with a `watch_id` it chose and gets `AppUpdate` with `reset`: everything
+  its member may see in that round. After that come only the differences. `more` says that another
+  part follows, so show nothing until the last. A large list takes several parts of about 512 KB.
+- A device that reads slowly gets one update later, with everything that changed, instead of a queue of them.
+- Without `round`, the watch follows the open round and starts over with `reset` when the next one
+  starts. With it, the watch stays in that round, also when it closes.
+- **Nothing tells that something is hidden.** A change this member may not know about sends no
+  `AppUpdate`, and `AppListFacts` leaves out what they may not know.
+- An entry's id is made by the device from 16 random bytes. `Id::generate` and other ids with the
+  time in them are refused, because others see the id. Sending a `ChangeApp` again saves nothing
+  twice if it adds something.
+- `ChangeApp.round` is the round the member was looking at. Lists that belong to rounds need it.
+- There is no message for what an entry was before, and nothing that says who has looked.
+- An app the member can't use answers `NOT_FOUND`, like one that doesn't exist. Bots always get that.
+  Someone in a timeout can watch and gets `FORBIDDEN` when they change something.
+- Nothing installs an app over the protocol yet
+  ([#87](https://github.com/tommyri/sideband/issues/87)). A server with these commands has the
+  feature `apps`.
 
 Webhook metadata pages are newest-first by ULID with an exclusive `before` cursor
 and default limit 50 (allowed 1–100). Rows contain `id`, `channelId`, `name`,

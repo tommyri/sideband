@@ -73,6 +73,9 @@ flate2 = "1.1.11"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = "0.29.0"
 getrandom = "0.4.3"
+# Time zones for app rounds. The zone data is built in, so a server knows the
+# same zones on every operating system.
+jiff = { version = "0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Custom emoji tests: build GIF fixtures. The same version `image` already
 # uses.
 gif = "0.14.2"
@@ -224,7 +227,7 @@ unicode-security = "0.1"
 unicode-segmentation = "1.13"
 libc = "0.2"
 windows-core = "0.62"
-windows-version = "0.1.7"
+windows-version = "0.101.0"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Security",

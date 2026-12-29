@@ -36,13 +36,13 @@ const OG: &[u8] = br#"<html><head>
 <meta property="og:site_name" content="Example">
 </head></html>"#;
 
-struct Mock {
-    hits: Arc<AtomicUsize>,
+pub(super) struct Mock {
+    pub(super) hits: Arc<AtomicUsize>,
     agent: Arc<Mutex<String>>,
-    port: u16,
+    pub(super) port: u16,
 }
 
-async fn mock() -> Mock {
+pub(super) async fn mock() -> Mock {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let hits = Arc::new(AtomicUsize::new(0));

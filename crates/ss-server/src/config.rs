@@ -21,7 +21,7 @@ pub const TEMPLATE: &str = r#"# Sideband. SS_SERVER_NAME, SS_BIND_QUIC, SS_BIND_
 # SS_TLS_MODE, SS_TLS_CERT, SS_TLS_KEY, SS_ACME_EMAIL, SS_ACME_DIRECTORY,
 # SS_TLS_CHALLENGE, SS_HTTP_REDIRECT, SS_UPLOAD_MAX_BYTES, SS_LINK_PREVIEWS,
 # SS_LINK_PREVIEW_ALLOW, SS_LINK_PREVIEW_DENY, SS_LINK_PREVIEW_NOSTR_RELAYS,
-# SS_LINK_PREVIEW_NOSTR_DISCOVERY,
+# SS_LINK_PREVIEW_NOSTR_DISCOVERY, SS_LINK_PREVIEW_IMAGE_CACHE_BYTES,
 # SS_INTERNAL_BIND, and SS_LOG_JSON
 # override this file.
 
@@ -70,6 +70,9 @@ nostr_relays = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net
 # On a miss, also try public write relays from the author's signed NIP-65 list.
 # Set false to restrict lookups to nostr_relays.
 nostr_discovery = true
+# The most disk space for preview images, in <data dir>/thumbnails. They are
+# kept for 24 hours. Set 0 to keep them in memory only.
+image_cache_bytes = 134217728
 
 [internal]
 bind = "127.0.0.1:9101"
@@ -108,6 +111,7 @@ const PREVIEW_KEYS: &[&str] = &[
     "nostr_relay",
     "nostr_relays",
     "nostr_discovery",
+    "image_cache_bytes",
 ];
 const INTERNAL_KEYS: &[&str] = &["bind"];
 const LOGGING_KEYS: &[&str] = &["json"];
@@ -273,6 +277,8 @@ pub struct PreviewsConfig {
     pub nostr_relays: Vec<String>,
     /// Allow a single hop to an author's signed public write relays.
     pub nostr_discovery: bool,
+    /// The most bytes of preview images on disk. 0 keeps them in memory only.
+    pub image_cache_bytes: u64,
     /// Accept the original single-relay entry in existing config files.
     #[serde(skip_serializing)]
     nostr_relay: Option<String>,
@@ -347,6 +353,7 @@ impl Default for PreviewsConfig {
                 "wss://relay.primal.net/".into(),
             ],
             nostr_discovery: true,
+            image_cache_bytes: 128 * 1024 * 1024,
         }
     }
 }
@@ -548,6 +555,11 @@ fn apply_env(config: &mut Config) -> Result<(), Error> {
     if let Some(value) = env("SS_LINK_PREVIEW_NOSTR_DISCOVERY") {
         config.previews.nostr_discovery = matches!(value.as_str(), "1" | "on" | "true");
     }
+    if let Some(value) = env("SS_LINK_PREVIEW_IMAGE_CACHE_BYTES") {
+        config.previews.image_cache_bytes = value
+            .parse()
+            .map_err(|_| Error::Invalid("SS_LINK_PREVIEW_IMAGE_CACHE_BYTES must be a number"))?;
+    }
     if let Some(value) = env("SS_INTERNAL_BIND") {
         config.internal.bind = parse_addr(&value, "SS_INTERNAL_BIND")?;
     }
@@ -614,6 +626,14 @@ mod tests {
         assert_eq!(restricted.previews.nostr_relays, defaults.nostr_relays);
         assert!(!restricted.previews.nostr_discovery);
         assert!(parse("[previews]\nnostr_relay = 'wss://one.example'\nnostr_relays = []").is_err());
+    }
+
+    #[test]
+    fn the_image_cache_has_a_limit_and_can_be_turned_off() {
+        let bytes = |text: &str| parse(text).map(|config| config.previews.image_cache_bytes);
+        assert_eq!(bytes("").unwrap(), 128 * 1024 * 1024);
+        assert_eq!(bytes("[previews]\nimage_cache_bytes = 0").unwrap(), 0);
+        assert!(bytes("[previews]\nimage_cache_bytes = -1").is_err());
     }
 
     #[test]
