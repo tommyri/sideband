@@ -8,13 +8,18 @@ import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { AppCard } from './AppCard'
+import { AppIcon } from '../apps/AppIcon'
+import { AppPost } from '../apps/AppPost'
+import { usePosted } from '../apps/installed'
 import { TopicStrip } from '../topics/TopicStrip'
 import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
+import { ViewerOpen } from './viewer-frame'
 import { RichMessage } from './RichMessage'
 import { canonicalId, messageLink } from './rich-model'
 import {
   draftKey,
+  focusComposer as focusComposerIn,
   markReplyUnavailable,
   replyPreview,
   updateDraft,
@@ -110,6 +115,7 @@ export function Chat({
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
+  const [viewing, setViewing] = useState(false)
   const editing = useOpenEdit(draftId)
   const reply = useChatDraft(draftId, (draft) => draft.reply)
   const sending = useChatDraft(draftId, (draft) => draft.sending)
@@ -145,7 +151,8 @@ export function Chat({
     overscan: 6,
     anchorTo: 'end',
     // Loading newer pages below a jumped-to message must not scroll past them.
-    followOnAppend: latest,
+    // Nor may a new message, while the reader looks at a picture from this one.
+    followOnAppend: latest && !viewing,
     scrollEndThreshold: 8,
     // The list's own moves are not the reader scrolling up. Whatever takes the
     // reader away from the newest message says so itself (`scrollToRow`). Rows
@@ -158,6 +165,7 @@ export function Chat({
       if (element && !left) reading.current.top = element.scrollTop
     },
   })
+  const posted = usePosted(server)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   const parent = reply ? byId.get(reply.id) : undefined
   const target = editing
@@ -226,6 +234,7 @@ export function Chat({
       // card drawn just before it can have pushed down.
       if (
         !move &&
+        !viewing &&
         following &&
         scroll.current &&
         before.messages.at(-1)?.id !== messages.at(-1)?.id &&
@@ -239,17 +248,19 @@ export function Chat({
       } else if (move === 'start') {
         virtual.scrollToIndex(0, { align: 'start' })
         setBottom(false)
-      } else if (!before.latest && scroll.current) setBottom(atBottom(scroll.current))
+      } else if ((!before.latest || viewing) && scroll.current) setBottom(atBottom(scroll.current))
     }
     const element = scroll.current
     noteReading(
       move === 'end' ||
         (latest
-          ? !element || atBottom(element) || (following && !scrolledUp(element, before.top))
+          ? !element ||
+            atBottom(element) ||
+            (following && !viewing && !scrolledUp(element, before.top))
           : following),
       element?.scrollTop ?? 0,
     )
-  }, [messages, latest, pendingJump, position, virtual, noteReading])
+  }, [messages, latest, pendingJump, position, virtual, noteReading, viewing])
   useLayoutEffect(() => {
     if (view && initialRead.current === undefined) {
       initialRead.current = view.lastRead
@@ -323,11 +334,7 @@ export function Chat({
       document.removeEventListener('visibilitychange', markRead)
     }
   }, [markRead])
-  const focusComposer = () =>
-    scroll.current
-      ?.closest('.chat')
-      ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
-      ?.focus()
+  const focusComposer = () => focusComposerIn(scroll.current?.closest('.chat'))
   const focusMessage = useCallback(
     (id: string) => {
       const index = messages.findIndex((m) => m.id === id)
@@ -578,6 +585,7 @@ export function Chat({
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
             const author = message.authorName || message.username || 'Unknown author'
+            const app = message.app && !message.deleted ? posted(message.id) : undefined
             const original = message.replyTo ? byId.get(message.replyTo) : undefined
             const quote = original && !original.deleted ? replyPreview(original) : null
             const quotedAuthor = quote && (quote.authorName || original?.username)
@@ -624,13 +632,17 @@ export function Chat({
                         data-app={message.app || undefined}
                         data-tone={iconTone(author)}
                       >
-                        <MemberPhoto
-                          server={server}
-                          user={sender?.id ?? ''}
-                          avatar={sender?.avatarId ?? null}
-                        >
-                          {Array.from(author.trim())[0]?.toLocaleUpperCase()}
-                        </MemberPhoto>
+                        {app ? (
+                          <AppIcon app={app} />
+                        ) : (
+                          <MemberPhoto
+                            server={server}
+                            user={sender?.id ?? ''}
+                            avatar={sender?.avatarId ?? null}
+                          >
+                            {Array.from(author.trim())[0]?.toLocaleUpperCase()}
+                          </MemberPhoto>
+                        )}
                       </span>
                       <header>
                         <strong>{author}</strong>
@@ -659,6 +671,11 @@ export function Chat({
                   )}
                   {message.deleted ? (
                     <p className="chat-deleted">Message deleted</p>
+                  ) : app ? (
+                    <>
+                      <p className="chat-card-text sr-only">{message.content}</p>
+                      <AppPost server={server} message={message.id} app={app} />
+                    </>
                   ) : message.card ? (
                     <>
                       <p className="chat-card-text sr-only">{message.content}</p>
@@ -696,15 +713,16 @@ export function Chat({
                     />
                   )}
                   {!message.deleted && (
-                    <MessageFiles
-                      key={draftId}
-                      conversation={draftId}
-                      server={server}
-                      message={message.id}
-                      attachments={message.attachments}
-                      previews={message.previews}
-                      content={message.card ? '' : message.content}
-                    />
+                    <ViewerOpen key={draftId} value={setViewing}>
+                      <MessageFiles
+                        conversation={draftId}
+                        server={server}
+                        message={message.id}
+                        attachments={message.attachments}
+                        previews={message.previews}
+                        content={message.card ? '' : message.content}
+                      />
+                    </ViewerOpen>
                   )}
                   {!message.card && !shared && strip}
                   {reactions.row(message)}

@@ -160,6 +160,98 @@ export function messageCards(text: string | undefined, previews: BridgePreview[]
   })
 }
 
+const music = new Set(['Spotify', 'SoundCloud', 'Apple Music'])
+const social = new Set(['X', 'Bluesky', 'Nostr', 'Mastodon'])
+const compact = new Set([
+  ...music,
+  'Twitch',
+  'Steam',
+  'IMDb',
+  'GitHub',
+  'Wikipedia',
+  'Reddit',
+  'Vimeo',
+])
+const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch'])
+const videoKinds = new Set(['direct-video', 'shared-video', 'video', 'videoobject', 'video.other'])
+export const isMusic = (site: string) => music.has(site)
+
+/** What a link's card looks like, or null when it has no safe destination. */
+export function cardFace(
+  preview: BridgePreview,
+  href: string,
+  invite: boolean,
+  secondary: boolean,
+) {
+  const url = invite ? href : safeLink(href)
+  if (!url || (!invite && !/^(?:https?|nostr):/.test(url))) return null
+  const { details: d, imageUrl } = preview
+  const parsed = new URL(url)
+  const site = invite ? 'Sideband' : provider(parsed)
+  const post = social.has(site) || d?.kind === 'socialmediaposting'
+  const map = site === 'Google Maps'
+  const album = site === 'Google Photos'
+  const direct = d?.kind === 'direct-image' || d?.kind === 'direct-video'
+  const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')
+  const layout = invite
+    ? 'invite'
+    : secondary ||
+        compact.has(site) ||
+        short ||
+        ((map || album) && !imageUrl) ||
+        d?.kind === 'directions'
+      ? 'compact'
+      : site === 'YouTube'
+        ? 'video'
+        : map
+          ? 'map'
+          : album
+            ? 'album'
+            : post && !(site === 'Nostr' && d?.kind === 'article')
+              ? 'post'
+              : direct
+                ? 'direct'
+                : 'article'
+  const count = !imageUrl
+    ? 0
+    : layout === 'album'
+      ? 1 + Math.min(2, d?.images ?? 0)
+      : layout === 'post'
+        ? 1 + Math.min(1, d?.images ?? 0)
+        : 1
+  return {
+    url,
+    parsed,
+    site,
+    post,
+    map,
+    album,
+    short,
+    layout,
+    name: preview.title || site,
+    /** How many images it shows, apart from a portrait. */
+    count,
+    /** Whether they open in the image viewer. A video plays and a map opens in Maps. */
+    enlarges: count > 0 && !map && !videoSites.has(site) && !videoKinds.has(d?.kind ?? ''),
+  }
+}
+
+/** A link as it is shown next to a title. The host stays readable. */
+export function address(link: string) {
+  const { protocol, host, pathname, search, hash } = new URL(link)
+  if (!/^https?:$/.test(protocol)) return link
+  return host.replace(/^www\./, '') + (pathname === '/' ? '' : pathname) + search + hash
+}
+
+/** The most pixels in each copy the server makes for a card. */
+export const thumbnailBounds = {
+  small: [320, 480],
+  medium: [640, 960],
+  large: [1040, 1560],
+} as const
+/** The most pixels in the copy for the image viewer. */
+export const viewerBounds = [1600, 1200] as const
+
 // A picture in a compact card or beside others takes less room. `slot` is its
 // place on the card, and `dense` a screen with more than one pixel per point.
 export function thumbnailSize(card: {

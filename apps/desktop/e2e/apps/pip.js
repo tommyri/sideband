@@ -178,11 +178,47 @@ const spot = (i, all) => {
   return [side * (162 + column * 41), (row ? 15 : -51) + (column % 2 ? 4 : 0)]
 }
 
+const clock = (at) => new Date(at).toTimeString().slice(0, 5)
+const DAY = 24 * 60 * 60 * 1000
+const dayOf = (at, now) => {
+  const days = Math.round(
+    (new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY,
+  )
+  return ['Today', 'Yesterday'][days] ?? new Date(at).toLocaleDateString('en', { weekday: 'long' })
+}
+/** Everything that happened, for the room. */
+const diary = (log, now) => ({
+  title: 'Latest',
+  says: 'What everyone did with Pip.',
+  columns: ['When', 'Who', 'What', 'Berries'],
+  table: log.map(({ at, who, what, berries }) => [
+    { text: `${dayOf(at, now)} ${clock(at)}`, as: 'note' },
+    { person: who },
+    what,
+    berries,
+  ]),
+})
+/** What happened today, for beside chat. */
+const today = (log, now) => {
+  const rows = log.filter(({ at }) => dayOf(at, now) === 'Today')
+  return (
+    rows.length > 0 && {
+      title: 'Today',
+      table: rows.map(({ at, who, what, berries }) => [
+        { person: who },
+        berries ? 'Fed Pip' : what,
+        clock(at),
+      ]),
+    }
+  )
+}
+
 app({
-  view: ({ where, now, fed, by, note, members }) => {
+  view: ({ where, now, fed, by, note, members, log }) => {
     const happy = now - fed < HUNGRY_AFTER
+    if (where === 'line') return { text: happy ? 'Full and happy' : 'Hungry', waits: !happy }
     const people = where === 'room' ? members : []
-    const time = new Date(fed).toTimeString().slice(0, 5)
+    const time = clock(fed)
     const status = happy ? note || `Fed at ${time} by ${by}.` : `Nobody has fed Pip since ${time}.`
     const shows = {
       room: [-350, -385, 700, 449],
@@ -206,19 +242,33 @@ app({
     }
     const title = { text: happy ? 'Pip is full and happy' : 'Pip is hungry', as: 'title' }
     const feed = { button: 'Feed Pip', does: 'feed', main: !happy }
+    const play = { button: 'Play', does: 'play' }
     const words = { text: status, as: 'note' }
-    if (where === 'room') return [{ row: [words, feed] }, scene]
+    if (where === 'room')
+      return [
+        {
+          tabs: [
+            { tab: 'Attic', parts: [scene] },
+            { tab: 'Diary', parts: [diary(log, now)] },
+          ],
+          end: [words, feed, play],
+        },
+      ]
     if (where === 'card') return [scene, { row: [{ column: [title, words] }, !happy && feed] }]
-    return [scene, title, words, { row: [feed] }]
+    return [scene, title, words, { row: [feed, play] }, today(log, now)]
   },
   actions: {
-    feed: ({ now, fed, me }) =>
+    feed: ({ now, fed, me, log }) =>
       now - fed < HUNGRY_AFTER
         ? [{ set: 'note', to: 'Pip was just fed, and is full.' }]
         : [
             { set: 'fed', to: now },
             { set: 'by', to: me },
             { set: 'note', to: 'You fed Pip just now.' },
+            { set: 'log', to: [{ at: now, who: me, what: 'Dinner', berries: 5 }, ...log] },
           ],
+    play: ({ now, me, log }) => [
+      { set: 'log', to: [{ at: now, who: me, what: 'Played with a ball' }, ...log] },
+    ],
   },
 })

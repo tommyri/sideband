@@ -443,3 +443,16 @@ permission. A timeout preserves voice, reading and existing DM conversations.
 Slow mode applies to new posts in text channels and voice-room chat. Manage
 messages exempts its holder from slow mode. Both waits leave drafts editable.
 Expiry enables the action again without sending anything.
+
+## 2026-12-28 · A click outside closes a dialog
+
+This goes for every dialog in Sideband. It does exactly what Escape does, so a dialog that is busy stays, and
+one that asks about unsaved changes still asks. Three things don't close it:
+
+- a press that began inside, such as selecting text;
+- a click that only closes an open menu;
+- text someone typed and hasn't sent or saved. Escape and Cancel still work. Text in a search field doesn't count.
+
+The rule is in one place, `apps/desktop/src/lib/outsideClick.ts`. A new dialog needs `onCancel` and nothing else.
+
+A disabled button has the ordinary pointer, never the one for loading.

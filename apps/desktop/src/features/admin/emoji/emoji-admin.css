@@ -259,5 +259,5 @@
 .emoji-admin .button[aria-disabled='true'],
 .emoji-admin-remove-dialog .button[aria-disabled='true'] {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }

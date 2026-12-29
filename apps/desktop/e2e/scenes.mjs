@@ -20,7 +20,11 @@ const SIZES = { room: [1118, 840], compact: [760, 540], card: [570, 400], beside
 async function open(t, query, size = 'room', options = {}) {
   const [width, height] = SIZES[size]
   const { lateFonts, ...context } = options
-  const page = await browser.newPage({ viewport: { width, height }, ...context })
+  const page = await browser.newPage({
+    timezoneId: 'Europe/Oslo',
+    viewport: { width, height },
+    ...context,
+  })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   const errors = []
@@ -63,6 +67,20 @@ const code = (scene, more = '') =>
   )
 const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label'))
 const plate = (page) => page.locator('.scene-plate').innerText()
+/** The line around what is marked: its colours, and if it has the size of the shape. */
+const outline = (page, thing) =>
+  page.evaluate((thing) => {
+    const line = document.querySelector('.scene-outline')
+    if (!line) return null
+    const edges = [...line.querySelectorAll(':scope > g :is(rect, circle, path)')]
+    const [around, shape] = [line.querySelector('mask > g'), document.querySelector(thing)].map(
+      (element) => element.getBBox(),
+    )
+    return {
+      colors: new Set(edges.map((edge) => getComputedStyle(edge).stroke)).size,
+      fits: ['width', 'height'].every((side) => Math.abs(around[side] - shape[side]) < 1),
+    }
+  }, thing)
 /** Text without the empty lines between paragraphs. */
 const words = async (at) => (await at.innerText()).replace(/\n+/g, '\n')
 const change = (page, key, to) => page.evaluate(([key, to]) => world.change(key, to), [key, to])
@@ -84,17 +102,18 @@ test('a screen reader hears the summary, who is here and every name in order', a
 test('the keyboard reaches everything, and one Tab leaves', async (t) => {
   const page = await open(t, 'app=pip', 'compact')
   const feed = page.getByRole('button', { name: 'Feed Pip', exact: true })
+  const play = page.getByRole('button', { name: 'Play', exact: true })
   await feed.focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await play.evaluate((element) => element === document.activeElement))
   await page.keyboard.press('Tab')
   assert.equal(await focused(page), 'Mina')
   await page.keyboard.press('ArrowRight')
   await page.keyboard.press('ArrowRight')
   assert.equal(await focused(page), 'Berry bowl, Feed Pip')
   assert.equal(await plate(page), 'Berry bowl\nFeed Pip')
-  const shadow = await page
-    .locator('[data-stop="id bowl"]')
-    .evaluate((element) => getComputedStyle(element).boxShadow)
-  assert.equal(shadow.match(/rgb/g).length, 2)
+  // The outline has two colours, and the shape of the bowl.
+  assert.deepEqual(await outline(page, '.scene [data-thing="id bowl"]'), { colors: 2, fits: true })
   // The name stands above the bowl and inside the frame.
   const [name, bowl, frame] = await Promise.all(
     ['.scene-plate', '[data-stop="id bowl"]', '.scene'].map((s) => page.locator(s).boundingBox()),
@@ -105,7 +124,7 @@ test('the keyboard reaches everything, and one Tab leaves', async (t) => {
   await page.keyboard.press('ArrowRight')
   assert.equal(await focused(page), 'Mina')
   await page.keyboard.press('Shift+Tab')
-  assert.ok(await feed.evaluate((element) => element === document.activeElement))
+  assert.ok(await play.evaluate((element) => element === document.activeElement))
   await page.keyboard.press('Tab')
   await page.keyboard.press('Escape')
   assert.equal(await focused(page), 'Pip’s attic')

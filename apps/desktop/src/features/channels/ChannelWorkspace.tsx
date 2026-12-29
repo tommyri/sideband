@@ -11,6 +11,7 @@ import {
   PanelLeft,
   Plus,
   PanelLeftClose,
+  PanelRight,
   ArrowRight,
   SlidersHorizontal,
   Volume2,
@@ -45,11 +46,16 @@ import {
   unreadLabel,
   unreadBadge,
 } from '../dm/model'
-import { inboxPage } from './workspace'
+import { appPage, inboxPage, pageApp } from './workspace'
 import { useChannelDrag } from './useChannelDrag'
 import { Chat, type ReadingPosition } from '../chat/Chat'
 import { iconTone } from '../chat/model'
 import { MemberPhoto } from '../profile/MemberPhoto'
+import { AppIcon } from '../apps/AppIcon'
+import { AppList } from '../apps/AppList'
+import { InstalledPlace } from '../apps/InstalledPlace'
+import { putBeside, useBeside, useInstalled, type InstalledApp } from '../apps/installed'
+import { OpenProfile } from '../apps/profile'
 import { createRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../../store/app-store'
 import type { ChannelView } from '../../lib/generated/ChannelView'
@@ -83,6 +89,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const inbox = selected === inboxPage || !!currentDm
   const chatChannel = currentDm ?? current
   const user = view?.ownUserId
+  const apps = useInstalled(server)
+  const currentApp = apps.find(
+    ({ id, places }) => id === pageApp(selected) && places.includes('room'),
+  )
+  const beside = useBeside(server, user)
+  // It follows you between channels, but its own room already shows it.
+  const besideApp = (current || currentApp) && beside?.id !== currentApp?.id ? beside : undefined
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   const status = summary?.status
   const label = summary && displayName(summary)
@@ -239,7 +252,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const channelsButton = useRef<HTMLButtonElement>(null)
   const channelTree = useRef<HTMLElement>(null)
   const destinationHeading = useRef<HTMLHeadingElement>(null)
-  const destination = chatChannel?.id ?? (inbox ? inboxPage : undefined)
+  const destination =
+    chatChannel?.id ?? (inbox ? inboxPage : currentApp ? appPage(currentApp.id) : undefined)
   const connectOpen = useAppStore((s) => s.connectOpen)
   const arrived = useRef<string | undefined>(undefined)
   // Wait for the join dialog to restore focus before announcing the destination.
@@ -299,6 +313,24 @@ export function ChannelWorkspace({ server }: { server: string }) {
     setDmWarning('')
     select(server, id, message ? { message: true } : undefined)
     if (selected === id) destinationHeading.current?.focus({ preventScroll: true })
+  }
+  // Where an app goes when it moves from its room to beside chat.
+  const lastChannel = useRef<string>(undefined)
+  useEffect(() => {
+    if (current?.kind === 2) lastChannel.current = current.id
+  }, [current])
+  function openApp(app: InstalledApp) {
+    if (app.places.includes('room')) openDestination(appPage(app.id))
+    else showBeside(app)
+  }
+  function showBeside(app: InstalledApp) {
+    if (!view || !user) return
+    putBeside(server, user, app.id)
+    setPanel(null)
+    const texts = view.channels.filter((channel) => channel.kind === 2)
+    const channel = texts.find(({ id }) => id === lastChannel.current) ?? texts[0]
+    if (current) setShowChannels(false)
+    else if (channel) openDestination(channel.id)
   }
   useEffect(() => {
     void refreshVoice(server)
@@ -436,7 +468,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
     view.participants.some((seat) => seat.userId === drag.user && seat.channelId === drag.from)
       ? drag
       : null
-  const title = currentDm ? dmName(currentDm, members, view.ownUserId) : current?.name
+  const title = currentDm
+    ? dmName(currentDm, members, view.ownUserId)
+    : (current?.name ?? currentApp?.name)
+  const welcome = !inbox && !chatChannel && !currentApp
   const bot = currentDm && dmBot(currentDm, members, view.ownUserId)
   const chosenMember = view.members.find((m) => m.id === menu && !m.deleted)
   const voiceRoom = current?.kind === 3 ? current : undefined
@@ -484,537 +519,572 @@ export function ChannelWorkspace({ server }: { server: string }) {
   )
   return (
     <MemberAccess value={!connected ? 'offline' : timedOut ? 'existing' : 'all'}>
-      <section
-        ref={workspace}
-        data-compact={compact || undefined}
-        data-inbox={inbox || undefined}
-        data-dm-thread={!!currentDm || undefined}
-        onKeyDown={(event) => {
-          if (
-            compact &&
-            currentDm &&
-            !panel &&
-            !showChannels &&
-            event.key === 'Escape' &&
-            !event.nativeEvent.isComposing &&
-            !(event.target as Element).closest('.chat-composer') &&
-            !event.defaultPrevented &&
-            !document.querySelector('dialog[open], [role=menu]')
-          ) {
-            event.preventDefault()
-            openDestination(inboxPage)
-          }
-        }}
-        className="live-workspace has-chat"
-        data-channels-open={(compact && showChannels) || undefined}
-        data-collapsed={isCollapsed || undefined}
-        data-watching={watching || undefined}
-      >
-        {compact && showChannels && (
-          <div className="channels-curtain" aria-hidden="true" onClick={dismissChannels} />
-        )}
-        {roomSettings && roomSettings.user === view.ownUserId && (
-          <RoomSettings
-            key={roomSettings.room.id}
-            server={server}
-            channel={roomSettings.room.id}
-            name={managedRoom?.name ?? roomSettings.room.name}
-            label={label ?? 'This server'}
-            inviteOnly={managedRoom?.inviteOnly}
-            manager={view.canManageChannels}
-            members={view.members.filter((m) => !m.deleted)}
-            unavailable={
-              !connected
-                ? 'Reconnect to manage channels.'
-                : !managedRoom?.canManageRoom
-                  ? 'You no longer manage this room.'
-                  : ''
-            }
-            close={() => {
-              const { opener, room } = roomSettings
-              setRoomSettings(null)
-              requestAnimationFrame(() => {
-                // Native dialog close may already have restored focus. Don't
-                // take it back from a menu opened by Shift+F10 in this frame.
-                if (document.activeElement !== document.body) return
-                const row = document.getElementById(`room-row-${room.id}`)
-                for (const target of [
-                  opener,
-                  row,
-                  navigationButton.current,
-                  channelsButton.current,
-                ]) {
-                  if (!target?.isConnected || target.closest('[inert]')) continue
-                  target.focus()
-                  if (document.activeElement === target) break
-                }
-              })
-            }}
-          />
-        )}
-        {creation && creation.user === view.ownUserId && (
-          <CreateChannelDialog
-            supportsPrivateRooms={view.supportsPrivateRooms}
-            server={server}
-            parentId={parent?.id ?? null}
-            location={liveParent?.name ?? parent?.name ?? label ?? 'this server'}
-            unavailable={
-              !connected
-                ? 'Reconnect to this server to create a channel.'
-                : !canCreate
-                  ? 'You no longer have permission to create channels.'
-                  : parent && !liveParent
-                    ? 'This category is no longer available.'
-                    : ''
-            }
-            close={() => {
-              setCreation(null)
-              const { opener } = creation
-              const target =
-                opener.isConnected && !opener.disabled ? opener : navigationButton.current
-              target?.focus()
-            }}
-            complete={(id) => {
-              setCreation(null)
-              if (parent)
-                setCollapsed((old) => {
-                  const expanded = new Set(old)
-                  expanded.delete(parent.id)
-                  return expanded
-                })
-              setShowChannels(false)
-              select(server, id)
-              void refreshVoice(server)
-            }}
-          />
-        )}
-        {dmDialog && (dmDialog === 'create' || currentDm) && (
-          <DmDialog
-            key={`${dmDialog}:${currentDm?.id ?? ''}`}
-            server={server}
-            view={view}
-            conversation={currentDm}
-            mode={dmDialog}
-            connected={connected && !(timedOut && (dmDialog === 'create' || dmDialog === 'add'))}
-            close={() => setDmDialog(null)}
-            complete={(result) => {
-              const leaving = dmDialog === 'leave'
-              setDmDialog(null)
-              setDmWarning(result.warning ?? '')
-              select(server, leaving ? inboxPage : result.channelId)
-              void refreshVoice(server)
-            }}
-          />
-        )}
-        {summary && connected && view.canManageServer && !administering && (
-          <RetentionPrompt key={server + ':' + view.ownUserId} server={summary} view={view} />
-        )}
-        <aside
-          className="live-channels"
-          aria-label="Channel tree"
-          id="channel-tree"
-          ref={channelTree}
-          data-dragging={liveDrag ? '' : undefined}
+      <OpenProfile value={setMenu}>
+        <section
+          ref={workspace}
+          data-compact={compact || undefined}
+          data-inbox={inbox || undefined}
+          data-dm-thread={!!currentDm || undefined}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && showChannels && channelsButton.current?.offsetWidth) {
+            if (
+              compact &&
+              currentDm &&
+              !panel &&
+              !showChannels &&
+              event.key === 'Escape' &&
+              !event.nativeEvent.isComposing &&
+              !(event.target as Element).closest('.chat-composer') &&
+              !event.defaultPrevented &&
+              !document.querySelector('dialog[open], [role=menu]')
+            ) {
               event.preventDefault()
-              dismissChannels()
+              openDestination(inboxPage)
             }
           }}
+          className="live-workspace has-chat"
+          data-channels-open={(compact && showChannels) || undefined}
+          data-collapsed={isCollapsed || undefined}
+          data-watching={watching || undefined}
         >
-          {serverHeader}
-          <div className="live-channel-scroll" data-menu-boundary="" onDragOver={reorder.scroll}>
-            <button
-              className={`live-channel welcome-link ${!inbox && !chatChannel ? 'selected' : ''}`}
-              aria-current={!inbox && !chatChannel ? 'page' : undefined}
-              onClick={() => openDestination('')}
-            >
-              <House size={18} aria-hidden="true" /> Welcome
-            </button>
-            <button
-              className={`live-channel inbox-link ${inbox ? 'selected' : ''}`}
-              aria-current={inbox ? 'page' : undefined}
-              aria-label="Direct messages"
-              aria-description={
-                unread === null
-                  ? 'Unread messages'
-                  : unread
-                    ? (view.olderDmUnread === 100 ? 'At least ' : '') + unreadLabel(unread)
-                    : undefined
-              }
-              onClick={() => openDestination(inboxPage)}
-            >
-              <MessageCircle size={18} aria-hidden="true" /> Direct messages
-              {unread === null ? (
-                <span className="unread-marker" />
-              ) : (
-                !!unread && <span className="unread-count">{unreadBadge(unread)}</span>
-              )}
-            </button>
-            <h3 className="channels-label">Channels</h3>
-            {/* The native view supplies the visible tree in server order.
-                Categories are top-level and cannot contain other categories. */}
-            {view.channels.map((channel) => {
-              if (channel.parentId && collapsed.has(channel.parentId)) return null
-              const participants = participantsByRoom.get(channel.id) ?? []
-              const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
-              return (
-                <div
-                  key={channel.id}
-                  data-channel-drop={reorder.marker(channel)}
-                  data-channel-moving={
-                    reorder.movingId === channel.id ||
-                    reorder.movingId === channel.parentId ||
-                    undefined
-                  }
-                  className={
-                    verdict
-                      ? verdict.allowed
-                        ? `drop-room ${dropRoom === channel.id ? 'drop-over' : ''}`
-                        : 'drop-room drop-blocked'
-                      : undefined
-                  }
-                  data-drop-room={verdict ? channel.id : undefined}
-                  onDragOver={(event) => {
-                    if (!verdict) return
-                    // Allowing the drop is what lets it land; a refusal keeps
-                    // the room's not-allowed state.
-                    if (verdict.allowed) event.preventDefault()
-                    event.dataTransfer.dropEffect = verdict.allowed ? 'move' : 'none'
-                  }}
-                  onDrop={(event) => {
-                    if (!liveDrag || !verdict?.allowed) return
-                    event.preventDefault()
-                    setDrag(null)
-                    void dropMember(liveDrag, channel)
-                  }}
-                >
-                  {channel.kind === 1 ? (
-                    <div className="channel-category-row" {...reorder.target(channel)}>
-                      <button
-                        className="live-category"
-                        {...reorder.source(channel)}
-                        aria-expanded={!collapsed.has(channel.id)}
-                        onClick={() =>
-                          setCollapsed((old) => {
-                            const next = new Set(old)
-                            if (next.has(channel.id)) next.delete(channel.id)
-                            else next.add(channel.id)
-                            return next
-                          })
-                        }
-                      >
-                        <ChevronDown size={16} aria-hidden="true" /> {channel.name}
-                      </button>
-                      {canCreate && (
-                        <button
-                          className="channel-category-create"
-                          aria-label={`Create channel in ${channel.name}`}
-                          title={`Create channel in ${channel.name}`}
-                          aria-haspopup="dialog"
-                          disabled={!connected}
-                          onClick={(event) => startCreation(event.currentTarget, channel)}
-                        >
-                          <Plus size={16} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div
-                      className="room-channel-row"
-                      {...reorder.source(channel)}
-                      {...reorder.target(channel)}
-                    >
-                      <ChannelActions
-                        channel={channel}
-                        connected={connected}
-                        server={server}
-                        selected={current?.id === channel.id}
-                        joined={activeRoom === channel.id}
-                        busy={busy}
-                        compact={compact}
-                        occupants={participants.length}
-                        open={() => openDestination(channel.id)}
-                        manage={(opener) => manageRoom(channel, opener)}
-                      />
-                    </div>
-                  )}
-                  {verdict &&
-                    !verdict.allowed &&
-                    dropRoom === channel.id &&
-                    channel.id !== liveDrag?.from && (
-                      <p className="drop-reason">{verdict.reason}</p>
-                    )}
-                  {participants.map((participant) => {
-                    const member = members.get(participant.userId)
-                    return member ? (
-                      <MemberRow
-                        key={participant.connectionId}
-                        server={server}
-                        member={member}
-                        participant={participant}
-                        onMenu={setMenu}
-                        ownUserId={view.ownUserId}
-                        onDrag={setDrag}
-                        dragging={liveDrag?.user === member.id}
-                      />
-                    ) : null
-                  })}
-                </div>
-              )
-            })}
-          </div>
-          {!compact && (
-            <PanelDivider
-              edge="right"
-              label="Channels"
-              storageKey="channels"
-              width={channelWidth}
-              min={220}
-              max={420}
-              onWidth={setChannelWidth}
-            />
+          {compact && showChannels && (
+            <div className="channels-curtain" aria-hidden="true" onClick={dismissChannels} />
           )}
-        </aside>
-        {reorder.notice && (
-          <button className="channel-move-notice" onClick={reorder.dismiss}>
-            <span role="alert">
-              <strong>Couldn’t move {reorder.notice.name}</strong>
-              {reorder.notice.reason}
-            </span>
-          </button>
-        )}
-        {inbox && (
-          <DmList
-            // Apart from the member menu's key, which can be your own id too.
-            key={'inbox:' + view.ownUserId}
-            hidden={compact && !!currentDm}
-            inert={showChannels || (compact && !!panel)}
-            label={label}
-            heading={!currentDm ? destinationHeading : undefined}
-            header={channelToggle}
-            server={server}
-            view={view}
-            selected={currentDm?.id}
-            connected={connected}
-            select={openDestination}
-            opener={dmOpener}
-            canCreate={!timedOut}
-            create={() => setDmDialog('create')}
-          />
-        )}
-        <main
-          className="live-channel-main text-workspace"
-          inert={showChannels || (compact && !!panel && panel !== 'chat' && !watching)}
-        >
-          {(!inbox || currentDm) && (
-            <header
-              className="room-toolbar conversation-toolbar"
-              data-welcome={!chatChannel || undefined}
-              data-voice={!!voiceRoom || undefined}
-            >
-              {currentDm && compact ? (
-                <button className="button secondary" onClick={() => openDestination(inboxPage)}>
-                  Back
-                </button>
-              ) : (
-                !inbox && channelToggle
-              )}
-              <div className="conversation-title">
-                <h1 ref={destinationHeading} tabIndex={-1} title={title}>
-                  {!chatChannel ? (
-                    <House aria-hidden="true" size={20} />
-                  ) : bot ? (
-                    <span
-                      aria-hidden="true"
-                      className="conversation-app"
-                      data-tone={iconTone(title ?? '')}
-                    >
-                      <MemberPhoto server={server} user={bot.id} avatar={bot.avatarId ?? null}>
-                        {Array.from((title ?? '').trim())[0]?.toLocaleUpperCase()}
-                      </MemberPhoto>
-                    </span>
-                  ) : currentDm ? (
-                    <MessageCircle aria-hidden="true" size={20} />
-                  ) : voiceRoom ? (
-                    <Volume2 aria-hidden="true" size={20} />
-                  ) : (
-                    <Hash aria-hidden="true" size={20} />
-                  )}
-                  <span>
-                    {chatChannel && (
-                      <span aria-hidden="true" className="conversation-server">
-                        {label}
-                      </span>
-                    )}
-                    {title ?? 'Welcome'}
-                  </span>
-                  {currentDm && (
-                    <small aria-hidden="true">{dmDetail(currentDm, members, view.ownUserId)}</small>
-                  )}
-                </h1>
-              </div>
-              {chatChannel && !inRoom && (
-                <button
-                  className="button secondary jump-composer"
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') destinationHeading.current?.focus()
-                  }}
-                  onClick={(event) =>
-                    event.currentTarget
-                      .closest('main')
-                      ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
-                      ?.focus()
-                  }
-                >
-                  <ArrowRight size={18} /> Jump to message box
-                </button>
-              )}
-              {showJoin && <JoinButton server={server} channel={voiceRoom} connected={connected} />}
-              {inRoom && connected && panel !== 'chat' && (
-                <RoomPreview
-                  key={activeRoom}
-                  server={server}
-                  channel={activeRoom}
-                  user={view.ownUserId}
-                  open={() => setPanel('chat')}
-                />
-              )}
-              <PanelButtons
-                panel={panel}
-                setPanel={setPanel}
-                connected={connected}
-                roomChat={inRoom}
-                resumeDraft={inRoom && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
-                unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
-              >
-                {current?.canManageRoom && !currentDm && (
-                  <button
-                    className="workspace-panel-toggle"
-                    aria-label={`Room settings for ${current.name}`}
-                    title={`Room settings for ${current.name}`}
-                    aria-haspopup="dialog"
-                    disabled={!connected}
-                    onClick={(event) => manageRoom(current, event.currentTarget)}
-                  >
-                    <SlidersHorizontal size={18} aria-hidden="true" />
-                  </button>
-                )}
-              </PanelButtons>
-            </header>
-          )}
-          {showJoin && <JoinGuidance server={server} channel={voiceRoom} connected={connected} />}
-          {dmWarning && <p role="alert">{dmWarning}</p>}
-          <ConnectionBanner
-            reconnecting={status?.kind === 'reconnecting'}
-            chat={!!chatChannel}
-            serverName={label}
-            recoveringVoice={recoveringVoice}
-          />
-          <ServerNotices server={server} />
-          <div className={inRoom ? 'voice-stage' : 'floating-viewer-host'}>
-            <ViewerStage
-              key={server}
+          {roomSettings && roomSettings.user === view.ownUserId && (
+            <RoomSettings
+              key={roomSettings.room.id}
               server={server}
-              channel={readingLink ? undefined : chatChannel?.id}
-              members={members}
-              connected={connected}
-              onMember={setMenu}
+              channel={roomSettings.room.id}
+              name={managedRoom?.name ?? roomSettings.room.name}
+              label={label ?? 'This server'}
+              inviteOnly={managedRoom?.inviteOnly}
+              manager={view.canManageChannels}
+              members={view.members.filter((m) => !m.deleted)}
+              unavailable={
+                !connected
+                  ? 'Reconnect to manage channels.'
+                  : !managedRoom?.canManageRoom
+                    ? 'You no longer manage this room.'
+                    : ''
+              }
+              close={() => {
+                const { opener, room } = roomSettings
+                setRoomSettings(null)
+                requestAnimationFrame(() => {
+                  // Native dialog close may already have restored focus. Don't
+                  // take it back from a menu opened by Shift+F10 in this frame.
+                  if (document.activeElement !== document.body) return
+                  const row = document.getElementById(`room-row-${room.id}`)
+                  for (const target of [
+                    opener,
+                    row,
+                    navigationButton.current,
+                    channelsButton.current,
+                  ]) {
+                    if (!target?.isConnected || target.closest('[inert]')) continue
+                    target.focus()
+                    if (document.activeElement === target) break
+                  }
+                })
+              }}
             />
-            {inRoom && (
-              <>
-                {!watching && (
-                  <People
-                    server={server}
-                    participants={occupants}
-                    members={members}
-                    user={view.ownUserId}
-                    onMenu={setMenu}
-                    invite={invite}
-                  />
+          )}
+          {creation && creation.user === view.ownUserId && (
+            <CreateChannelDialog
+              supportsPrivateRooms={view.supportsPrivateRooms}
+              server={server}
+              parentId={parent?.id ?? null}
+              location={liveParent?.name ?? parent?.name ?? label ?? 'this server'}
+              unavailable={
+                !connected
+                  ? 'Reconnect to this server to create a channel.'
+                  : !canCreate
+                    ? 'You no longer have permission to create channels.'
+                    : parent && !liveParent
+                      ? 'This category is no longer available.'
+                      : ''
+              }
+              close={() => {
+                setCreation(null)
+                const { opener } = creation
+                const target =
+                  opener.isConnected && !opener.disabled ? opener : navigationButton.current
+                target?.focus()
+              }}
+              complete={(id) => {
+                setCreation(null)
+                if (parent)
+                  setCollapsed((old) => {
+                    const expanded = new Set(old)
+                    expanded.delete(parent.id)
+                    return expanded
+                  })
+                setShowChannels(false)
+                select(server, id)
+                void refreshVoice(server)
+              }}
+            />
+          )}
+          {dmDialog && (dmDialog === 'create' || currentDm) && (
+            <DmDialog
+              key={`${dmDialog}:${currentDm?.id ?? ''}`}
+              server={server}
+              view={view}
+              conversation={currentDm}
+              mode={dmDialog}
+              connected={connected && !(timedOut && (dmDialog === 'create' || dmDialog === 'add'))}
+              close={() => setDmDialog(null)}
+              complete={(result) => {
+                const leaving = dmDialog === 'leave'
+                setDmDialog(null)
+                setDmWarning(result.warning ?? '')
+                select(server, leaving ? inboxPage : result.channelId)
+                void refreshVoice(server)
+              }}
+            />
+          )}
+          {summary && connected && view.canManageServer && !administering && (
+            <RetentionPrompt key={server + ':' + view.ownUserId} server={summary} view={view} />
+          )}
+          <aside
+            className="live-channels"
+            aria-label="Channel tree"
+            id="channel-tree"
+            ref={channelTree}
+            data-dragging={liveDrag ? '' : undefined}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && showChannels && channelsButton.current?.offsetWidth) {
+                event.preventDefault()
+                dismissChannels()
+              }
+            }}
+          >
+            {serverHeader}
+            <div className="live-channel-scroll" data-menu-boundary="" onDragOver={reorder.scroll}>
+              <button
+                className={`live-channel welcome-link ${welcome ? 'selected' : ''}`}
+                aria-current={welcome ? 'page' : undefined}
+                onClick={() => openDestination('')}
+              >
+                <House size={18} aria-hidden="true" /> Welcome
+              </button>
+              <button
+                className={`live-channel inbox-link ${inbox ? 'selected' : ''}`}
+                aria-current={inbox ? 'page' : undefined}
+                aria-label="Direct messages"
+                aria-description={
+                  unread === null
+                    ? 'Unread messages'
+                    : unread
+                      ? (view.olderDmUnread === 100 ? 'At least ' : '') + unreadLabel(unread)
+                      : undefined
+                }
+                onClick={() => openDestination(inboxPage)}
+              >
+                <MessageCircle size={18} aria-hidden="true" /> Direct messages
+                {unread === null ? (
+                  <span className="unread-marker" />
+                ) : (
+                  !!unread && <span className="unread-count">{unreadBadge(unread)}</span>
                 )}
-              </>
-            )}
-          </div>
-          {chatChannel
-            ? !inRoom && chat
-            : inbox
-              ? !compact && (
-                  <div className="dm-placeholder">
-                    <MessageCircle size={56} aria-hidden="true" />
-                    <h2>
-                      {view.directMessages.length ? 'Choose a conversation' : 'Direct messages'}
-                    </h2>
-                    <p>Your private conversations stay on {label ?? 'this server'}.</p>
+              </button>
+              <h3 className="channels-label">Channels</h3>
+              {/* The native view supplies the visible tree in server order.
+                Categories are top-level and cannot contain other categories. */}
+              {view.channels.map((channel) => {
+                if (channel.parentId && collapsed.has(channel.parentId)) return null
+                const participants = participantsByRoom.get(channel.id) ?? []
+                const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
+                return (
+                  <div
+                    key={channel.id}
+                    data-channel-drop={reorder.marker(channel)}
+                    data-channel-moving={
+                      reorder.movingId === channel.id ||
+                      reorder.movingId === channel.parentId ||
+                      undefined
+                    }
+                    className={
+                      verdict
+                        ? verdict.allowed
+                          ? `drop-room ${dropRoom === channel.id ? 'drop-over' : ''}`
+                          : 'drop-room drop-blocked'
+                        : undefined
+                    }
+                    data-drop-room={verdict ? channel.id : undefined}
+                    onDragOver={(event) => {
+                      if (!verdict) return
+                      // Allowing the drop is what lets it land; a refusal keeps
+                      // the room's not-allowed state.
+                      if (verdict.allowed) event.preventDefault()
+                      event.dataTransfer.dropEffect = verdict.allowed ? 'move' : 'none'
+                    }}
+                    onDrop={(event) => {
+                      if (!liveDrag || !verdict?.allowed) return
+                      event.preventDefault()
+                      setDrag(null)
+                      void dropMember(liveDrag, channel)
+                    }}
+                  >
+                    {channel.kind === 1 ? (
+                      <div className="channel-category-row" {...reorder.target(channel)}>
+                        <button
+                          className="live-category"
+                          {...reorder.source(channel)}
+                          aria-expanded={!collapsed.has(channel.id)}
+                          onClick={() =>
+                            setCollapsed((old) => {
+                              const next = new Set(old)
+                              if (next.has(channel.id)) next.delete(channel.id)
+                              else next.add(channel.id)
+                              return next
+                            })
+                          }
+                        >
+                          <ChevronDown size={16} aria-hidden="true" /> {channel.name}
+                        </button>
+                        {canCreate && (
+                          <button
+                            className="channel-category-create"
+                            aria-label={`Create channel in ${channel.name}`}
+                            title={`Create channel in ${channel.name}`}
+                            aria-haspopup="dialog"
+                            disabled={!connected}
+                            onClick={(event) => startCreation(event.currentTarget, channel)}
+                          >
+                            <Plus size={16} aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        className="room-channel-row"
+                        {...reorder.source(channel)}
+                        {...reorder.target(channel)}
+                      >
+                        <ChannelActions
+                          channel={channel}
+                          connected={connected}
+                          server={server}
+                          selected={current?.id === channel.id}
+                          joined={activeRoom === channel.id}
+                          busy={busy}
+                          compact={compact}
+                          occupants={participants.length}
+                          open={() => openDestination(channel.id)}
+                          manage={(opener) => manageRoom(channel, opener)}
+                        />
+                      </div>
+                    )}
+                    {verdict &&
+                      !verdict.allowed &&
+                      dropRoom === channel.id &&
+                      channel.id !== liveDrag?.from && (
+                        <p className="drop-reason">{verdict.reason}</p>
+                      )}
+                    {participants.map((participant) => {
+                      const member = members.get(participant.userId)
+                      return member ? (
+                        <MemberRow
+                          key={participant.connectionId}
+                          server={server}
+                          member={member}
+                          participant={participant}
+                          onMenu={setMenu}
+                          ownUserId={view.ownUserId}
+                          onDrag={setDrag}
+                          dragging={liveDrag?.user === member.id}
+                        />
+                      ) : null
+                    })}
                   </div>
                 )
-              : summary && (
-                  <ServerWelcome
-                    key={server + ':' + view.ownUserId}
-                    view={view}
-                    openChat={(id) => {
-                      // Unlike a message link, a removed shortcut must never queue
-                      // a pending selection that opens when access is restored.
-                      const latest = useVoiceStore.getState().views[server]
-                      if (
-                        latest?.ownUserId === view.ownUserId &&
-                        latest.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat))
-                      )
-                        openDestination(id, true)
+              })}
+              <AppList server={server} apps={apps} selected={currentApp?.id} open={openApp} />
+            </div>
+            {!compact && (
+              <PanelDivider
+                edge="right"
+                label="Channels"
+                storageKey="channels"
+                width={channelWidth}
+                min={220}
+                max={420}
+                onWidth={setChannelWidth}
+              />
+            )}
+          </aside>
+          {reorder.notice && (
+            <button className="channel-move-notice" onClick={reorder.dismiss}>
+              <span role="alert">
+                <strong>Couldn’t move {reorder.notice.name}</strong>
+                {reorder.notice.reason}
+              </span>
+            </button>
+          )}
+          {inbox && (
+            <DmList
+              // Apart from the member menu's key, which can be your own id too.
+              key={'inbox:' + view.ownUserId}
+              hidden={compact && !!currentDm}
+              inert={showChannels || (compact && !!panel)}
+              label={label}
+              heading={!currentDm ? destinationHeading : undefined}
+              header={channelToggle}
+              server={server}
+              view={view}
+              selected={currentDm?.id}
+              connected={connected}
+              select={openDestination}
+              opener={dmOpener}
+              canCreate={!timedOut}
+              create={() => setDmDialog('create')}
+            />
+          )}
+          <main
+            className="live-channel-main text-workspace"
+            inert={showChannels || (compact && !!panel && panel !== 'chat' && !watching)}
+          >
+            {(!inbox || currentDm) && (
+              <header
+                className="room-toolbar conversation-toolbar"
+                data-welcome={welcome || undefined}
+                data-voice={!!voiceRoom || undefined}
+              >
+                {currentDm && compact ? (
+                  <button className="button secondary" onClick={() => openDestination(inboxPage)}>
+                    Back
+                  </button>
+                ) : (
+                  !inbox && channelToggle
+                )}
+                <div className="conversation-title">
+                  <h1 ref={destinationHeading} tabIndex={-1} title={title}>
+                    {currentApp ? (
+                      <AppIcon app={currentApp} />
+                    ) : !chatChannel ? (
+                      <House aria-hidden="true" size={20} />
+                    ) : bot ? (
+                      <span
+                        aria-hidden="true"
+                        className="conversation-app"
+                        data-tone={iconTone(title ?? '')}
+                      >
+                        <MemberPhoto server={server} user={bot.id} avatar={bot.avatarId ?? null}>
+                          {Array.from((title ?? '').trim())[0]?.toLocaleUpperCase()}
+                        </MemberPhoto>
+                      </span>
+                    ) : currentDm ? (
+                      <MessageCircle aria-hidden="true" size={20} />
+                    ) : voiceRoom ? (
+                      <Volume2 aria-hidden="true" size={20} />
+                    ) : (
+                      <Hash aria-hidden="true" size={20} />
+                    )}
+                    <span>
+                      {!welcome && (
+                        <span aria-hidden="true" className="conversation-server">
+                          {label}
+                        </span>
+                      )}
+                      {title ?? 'Welcome'}
+                    </span>
+                    {currentDm && (
+                      <small aria-hidden="true">
+                        {dmDetail(currentDm, members, view.ownUserId)}
+                      </small>
+                    )}
+                  </h1>
+                </div>
+                {chatChannel && !inRoom && (
+                  <button
+                    className="button secondary jump-composer"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') destinationHeading.current?.focus()
                     }}
-                    server={summary}
-                    manage={
-                      connected && view.canManageServer ? () => administer('server') : undefined
+                    onClick={(event) =>
+                      event.currentTarget
+                        .closest('main')
+                        ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
+                        ?.focus()
                     }
-                    returnToRoom={(id) => {
-                      const { active, views } = useVoiceStore.getState()
-                      if (
-                        active?.serverId === server &&
-                        active.channelId === id &&
-                        views[server]?.ownUserId === view.ownUserId
-                      )
-                        openDestination(id)
-                    }}
+                  >
+                    <ArrowRight size={18} /> Jump to message box
+                  </button>
+                )}
+                {showJoin && (
+                  <JoinButton server={server} channel={voiceRoom} connected={connected} />
+                )}
+                {inRoom && connected && panel !== 'chat' && (
+                  <RoomPreview
+                    key={activeRoom}
+                    server={server}
+                    channel={activeRoom}
+                    user={view.ownUserId}
+                    open={() => setPanel('chat')}
                   />
                 )}
-        </main>
-        <WorkspacePanel
-          compact={compact}
-          server={server}
-          view={view}
-          panel={panel}
-          setPanel={setPanel}
-          connected={connected}
-          members={
-            currentDm ? (
-              <DmHeader
-                conversation={currentDm}
+                {currentApp?.places.includes('beside') && (
+                  <button
+                    type="button"
+                    className="workspace-panel-toggle"
+                    aria-label={`Show ${currentApp.name} beside chat`}
+                    title={`Show ${currentApp.name} beside chat`}
+                    onClick={() => showBeside(currentApp)}
+                  >
+                    <PanelRight size={20} aria-hidden="true" />
+                  </button>
+                )}
+                <PanelButtons
+                  panel={panel}
+                  setPanel={setPanel}
+                  connected={connected}
+                  roomChat={inRoom}
+                  resumeDraft={inRoom && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
+                  unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
+                >
+                  {current?.canManageRoom && !currentDm && (
+                    <button
+                      className="workspace-panel-toggle"
+                      aria-label={`Room settings for ${current.name}`}
+                      title={`Room settings for ${current.name}`}
+                      aria-haspopup="dialog"
+                      disabled={!connected}
+                      onClick={(event) => manageRoom(current, event.currentTarget)}
+                    >
+                      <SlidersHorizontal size={18} aria-hidden="true" />
+                    </button>
+                  )}
+                </PanelButtons>
+              </header>
+            )}
+            {showJoin && <JoinGuidance server={server} channel={voiceRoom} connected={connected} />}
+            {dmWarning && <p role="alert">{dmWarning}</p>}
+            <ConnectionBanner
+              reconnecting={status?.kind === 'reconnecting'}
+              chat={!!chatChannel}
+              serverName={label}
+              recoveringVoice={recoveringVoice}
+            />
+            <ServerNotices server={server} />
+            <div className={inRoom ? 'voice-stage' : 'floating-viewer-host'}>
+              <ViewerStage
+                key={server}
                 server={server}
-                view={view}
-                onMenu={setMenu}
+                channel={readingLink ? undefined : chatChannel?.id}
+                members={members}
                 connected={connected}
-                canInvite={!timedOut}
-                manage={setDmDialog}
+                onMember={setMenu}
               />
-            ) : (
-              <ChatMembers server={server} view={view} onMenu={setMenu} />
-            )
-          }
-          roomChat={inRoom ? chat : null}
-        />
-        {chosenMember && (
-          <MemberMenu
-            connected={connected}
+              {inRoom && (
+                <>
+                  {!watching && (
+                    <People
+                      server={server}
+                      participants={occupants}
+                      members={members}
+                      user={view.ownUserId}
+                      onMenu={setMenu}
+                      invite={invite}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+            {currentApp && (
+              <InstalledPlace key={currentApp.id} server={server} app={currentApp} where="room" />
+            )}
+            {chatChannel
+              ? !inRoom && chat
+              : currentApp
+                ? null
+                : inbox
+                  ? !compact && (
+                      <div className="dm-placeholder">
+                        <MessageCircle size={56} aria-hidden="true" />
+                        <h2>
+                          {view.directMessages.length ? 'Choose a conversation' : 'Direct messages'}
+                        </h2>
+                        <p>Your private conversations stay on {label ?? 'this server'}.</p>
+                      </div>
+                    )
+                  : summary && (
+                      <ServerWelcome
+                        key={server + ':' + view.ownUserId}
+                        view={view}
+                        openChat={(id) => {
+                          // Unlike a message link, a removed shortcut must never queue
+                          // a pending selection that opens when access is restored.
+                          const latest = useVoiceStore.getState().views[server]
+                          if (
+                            latest?.ownUserId === view.ownUserId &&
+                            latest.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat))
+                          )
+                            openDestination(id, true)
+                        }}
+                        server={summary}
+                        manage={
+                          connected && view.canManageServer ? () => administer('server') : undefined
+                        }
+                        returnToRoom={(id) => {
+                          const { active, views } = useVoiceStore.getState()
+                          if (
+                            active?.serverId === server &&
+                            active.channelId === id &&
+                            views[server]?.ownUserId === view.ownUserId
+                          )
+                            openDestination(id)
+                        }}
+                      />
+                    )}
+          </main>
+          <WorkspacePanel
+            compact={compact}
             server={server}
-            key={'member:' + chosenMember.id}
-            timedOut={timedOut}
-            serverName={label ?? 'This server'}
-            member={chosenMember}
             view={view}
-            close={() => setMenu(null)}
+            panel={panel}
+            setPanel={setPanel}
+            connected={connected}
+            members={
+              currentDm ? (
+                <DmHeader
+                  conversation={currentDm}
+                  server={server}
+                  view={view}
+                  onMenu={setMenu}
+                  connected={connected}
+                  canInvite={!timedOut}
+                  manage={setDmDialog}
+                />
+              ) : (
+                <ChatMembers server={server} view={view} onMenu={setMenu} />
+              )
+            }
+            roomChat={inRoom ? chat : null}
+            app={besideApp}
+            closeApp={() => {
+              putBeside(server, view.ownUserId, null)
+              destinationHeading.current?.focus({ preventScroll: true })
+            }}
+            openAppRoom={
+              besideApp?.places.includes('room')
+                ? () => openDestination(appPage(besideApp.id))
+                : undefined
+            }
           />
-        )}
-      </section>
+          {chosenMember && (
+            <MemberMenu
+              connected={connected}
+              server={server}
+              key={'member:' + chosenMember.id}
+              timedOut={timedOut}
+              serverName={label ?? 'This server'}
+              member={chosenMember}
+              view={view}
+              close={() => setMenu(null)}
+            />
+          )}
+        </section>
+      </OpenProfile>
     </MemberAccess>
   )
 }

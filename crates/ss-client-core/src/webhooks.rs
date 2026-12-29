@@ -1,7 +1,7 @@
 //! Webhook metadata and one-time creation URLs over the approved server identity.
 use crate::{
     Client, Error,
-    attachments::Still,
+    attachments::{Still, ThumbnailSize},
     http::{HttpSession, read_body, read_bounded},
     v1,
 };
@@ -222,7 +222,8 @@ impl HttpSession {
         index: u32,
     ) -> Result<Still, Error> {
         let action = format!("preview/pictures/{index}");
-        Self::still(self.webhook_post(webhook, &action, post).await?).await
+        let response = self.webhook_post(webhook, &action, post).await?;
+        Self::still(response, ThumbnailSize::default()).await
     }
 }
 #[derive(Deserialize)]

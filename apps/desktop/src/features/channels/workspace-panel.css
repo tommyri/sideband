@@ -9,6 +9,10 @@
 .workspace-panel-buttons {
   flex: none;
 }
+/* As close to the other buttons as they are to each other. */
+.workspace-panel-toggle:has(+ .workspace-panel-buttons) {
+  margin-right: -6px;
+}
 .workspace-panel-buttons[data-drawer],
 .workspace-panel-scrim,
 .workspace-back.button,
@@ -435,5 +439,17 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   }
   .live-workspace:not([data-watching]) > .workspace-panel[data-panel='search'] {
     width: min(380px, 100vw - 64px);
+  }
+  /* An app stays, so it stands beside the chat and never on top of it. */
+  .live-workspace:not([data-watching]) > .workspace-panel[data-panel='app'] {
+    position: relative;
+    inset: auto;
+    grid-column: 2;
+    width: min(386px, 51vw);
+  }
+  .live-workspace:has(> .workspace-panel[data-panel='app'])
+    .conversation-toolbar
+    .workspace-panel-toggle:is([data-kind='search'], [data-kind='members']) {
+    display: none;
   }
 }

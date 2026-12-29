@@ -15,6 +15,8 @@
 }
 .app-place[data-where='room'],
 .app-place[data-where='beside'] {
+  flex: 1;
+  min-height: 0;
   height: 100%;
 }
 .app-picture {
@@ -26,19 +28,25 @@
 .app-place:is([data-where='room'], [data-where='beside']) .app-picture {
   overflow-y: auto;
 }
-.app-view.card-parts {
+.app-parts.card-parts {
+  --side: 15px;
+  --top: 15px;
   flex: 1;
   align-items: stretch;
-  padding: 15px;
+  padding: var(--top) var(--side);
   overflow-wrap: anywhere;
 }
-.app-view .card-row {
+.app-place[data-where='room'] .app-parts {
+  --side: 24px;
+  --top: 22px;
+}
+.app-parts .card-row {
   align-items: center;
 }
-.app-view .card-row > .app-button {
+.app-parts .card-row > .app-button {
   margin-right: 8px;
 }
-.app-view .card-row > .app-button:last-child {
+.app-parts .card-row > .app-button:last-child {
   margin-right: 0;
   padding-right: 17px;
 }
@@ -49,32 +57,243 @@
 }
 
 /* A scene reaches the edges, and in a room it takes all the space there is. */
-.app-view.card-parts > .scene {
-  width: calc(100% + 30px);
+.app-parts.card-parts > :is(.scene, .app-tabs) {
+  width: calc(100% + 2 * var(--side));
   max-width: none;
-  margin: 0 -15px 15px;
+  margin: 0 calc(-1 * var(--side)) 15px;
 }
-.app-view > .scene:first-child {
-  margin-top: -15px;
+.app-parts.card-parts > :is(.scene, .app-tabs):first-child {
+  margin-top: calc(-1 * var(--top));
 }
-.app-view > .scene:last-child {
-  margin-bottom: -15px;
+.app-parts.card-parts > :is(.scene, .app-tabs):last-child {
+  margin-bottom: calc(-1 * var(--top));
 }
-.app-place[data-where='room'] .app-view > .scene {
+.app-place[data-where='room'] .app-parts > .scene {
   flex: 1 0 200px;
   max-height: none;
   aspect-ratio: auto;
 }
-.app-place[data-where='beside'] .app-view > .scene:not(:last-child) {
+.app-place[data-where='beside'] .app-parts > .scene {
+  max-height: 40vh;
+}
+.app-place[data-where='beside'] .app-parts > .scene:not(:last-child) {
   margin-bottom: 20px;
 }
 /* What stands above the scene is a bar of its own. */
-.app-place[data-where='room'] .app-view > .card-row:first-child:has(+ .scene) {
-  margin: -15px -15px 0;
-  width: calc(100% + 30px);
+.app-place[data-where='room'] .app-parts > .card-row:first-child:has(+ .scene) {
+  margin: calc(-1 * var(--top)) calc(-1 * var(--side)) 0;
+  width: calc(100% + 2 * var(--side));
   max-width: none;
+  /* As high without its button, so that the scene doesn't move. */
+  min-height: 62px;
   padding: 12px 16px 13px;
   border-bottom: 1px solid var(--border-soft);
+}
+
+/* Tabs */
+.app-tabs {
+  display: flex;
+  flex-direction: column;
+}
+.app-parts > .app-tabs {
+  flex: 1 0 auto;
+}
+.app-bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 11px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.app-place[data-where='room'] .app-bar {
+  background: var(--voice-canvas);
+}
+.app-bar > [role='tablist'] {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-right: auto;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--rail);
+}
+.app-bar [role='tab'] {
+  min-height: 32px;
+  padding: 6px 20px;
+  border-radius: 6px;
+  color: var(--secondary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.app-bar [role='tab']:hover {
+  color: var(--text);
+}
+.app-bar [role='tab'][aria-selected='true'] {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.app-bar > .card-text {
+  width: auto;
+  margin: 0 8px 0 0;
+}
+
+/* Someone in a list or a table */
+.app-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  border-radius: 14px;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: start;
+}
+button.app-person {
+  cursor: pointer;
+}
+button.app-person:hover strong {
+  text-decoration: underline;
+}
+.app-person > strong {
+  font-weight: 600;
+}
+.app-person > :is(.participant-avatar, .app-person-left) {
+  --avatar-size: 28px;
+  font-size: 11px;
+}
+.app-person-left {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--panel-hover);
+  color: var(--secondary);
+}
+.app-person[data-talks] > .participant-avatar {
+  box-shadow: 0 0 0 2px var(--mint);
+}
+
+/* Tables */
+.app-parts > .app-table {
+  max-width: 860px;
+}
+.app-table > div {
+  overflow-x: auto;
+}
+.app-table table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-table caption {
+  padding-bottom: 16px;
+  text-align: start;
+}
+.app-table caption > * {
+  display: block;
+}
+.app-table caption > strong {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.app-table caption > span {
+  margin-top: 2px;
+  color: var(--secondary);
+}
+.app-table :is(th, td) {
+  height: 48px;
+  padding: 8px 16px;
+  border: 0 solid var(--border);
+  border-top-width: 1px;
+  background: var(--panel);
+  text-align: start;
+}
+.app-table th {
+  height: 44px;
+  color: var(--secondary);
+  font-weight: 400;
+}
+.app-table :is(th, td):first-child {
+  border-left-width: 1px;
+}
+.app-table :is(th, td):last-child {
+  border-right-width: 1px;
+}
+.app-table tr:last-child td {
+  border-bottom-width: 1px;
+}
+.app-table th:first-child {
+  border-top-left-radius: 10px;
+}
+.app-table th:last-child {
+  border-top-right-radius: 10px;
+}
+.app-table tr:last-child td:first-child {
+  border-bottom-left-radius: 10px;
+}
+.app-table tr:last-child td:last-child {
+  border-bottom-right-radius: 10px;
+}
+.app-table [data-number] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.app-nothing {
+  color: var(--muted);
+}
+.app-table .card-text:not([data-style]),
+.app-table .card-text[data-style='body'] {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* Without names for the columns, a plain list. */
+.app-table[data-plain] {
+  border-top: 1px solid var(--border);
+}
+.app-parts > .app-table[data-plain]:not(:first-child) {
+  margin-top: 12px;
+}
+.app-table[data-plain] td:is(:first-child, :last-child):not(:only-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+.app-table[data-plain] caption {
+  padding: 13px 0 9px;
+}
+.app-table[data-plain] caption > strong {
+  font-size: 14px;
+  line-height: 20px;
+}
+.app-table[data-plain] td {
+  height: 42px;
+  padding: 7px 0 7px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--secondary);
+}
+.app-table[data-plain] td:first-child {
+  padding-left: 0;
+}
+.app-table[data-plain] td:last-child:not(:first-child) {
+  color: var(--muted);
+  text-align: end;
 }
 
 .app-button {
@@ -117,8 +336,8 @@
   cursor: default;
 }
 /* The button keeps its size when the ring shows. */
-.app-view .app-button[data-waiting],
-.app-view .card-row > .app-button[data-waiting]:last-child {
+.app-parts .app-button[data-waiting],
+.app-parts .card-row > .app-button[data-waiting]:last-child {
   padding-inline: 6.5px;
 }
 .app-button[data-waiting] > svg {
@@ -134,7 +353,7 @@
     animation-duration: 2.4s;
   }
 }
-.app-view .card-text[data-failed] {
+.app-parts .card-text[data-failed] {
   color: var(--alert);
 }
 
@@ -200,4 +419,90 @@
   margin-bottom: 8px;
   font-size: 19px;
   line-height: 26px;
+}
+
+/* Where apps show in Sideband: the channel list, beside chat and in chat */
+.app-icon {
+  --icon: 24px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon);
+  height: var(--icon);
+  border-radius: calc(var(--icon) * 0.25);
+  background: var(--avatar-sage);
+  color: var(--on-coral);
+  font-size: calc(var(--icon) * 0.56);
+  font-weight: 600;
+  line-height: 1;
+  overflow: hidden;
+}
+.app-icon[data-tone='1'] {
+  background: var(--avatar-lilac);
+}
+.app-icon[data-tone='2'] {
+  background: #ddc89c;
+}
+.app-icon[data-tone='3'] {
+  background: #eac0ad;
+}
+.app-icon > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.message-avatar > .app-icon {
+  --icon: 100%;
+  border-radius: inherit;
+  font-size: inherit;
+}
+.app-stopped > .app-icon {
+  --icon: 48px;
+}
+.live-workspace .app-link {
+  gap: 6px;
+  padding-inline: 12px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.app-link > .app-icon {
+  --icon: 20px;
+}
+.app-waits {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--coral);
+}
+.app-line {
+  overflow: hidden;
+  margin: 0 8px 12px 38px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-beside {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.app-beside[hidden] {
+  display: none;
+}
+.app-post {
+  margin-top: 4px;
+}
+.app-post > .app-place {
+  min-height: inherit;
+}
+@media (max-width: 900px) {
+  .app-place[data-where='card'] {
+    width: min(100%, 446px);
+  }
 }

@@ -135,17 +135,6 @@ export function QuickProfile() {
             event.preventDefault()
             setOpen(false)
           }}
-          onClick={(event) => {
-            if (event.target !== event.currentTarget) return
-            const rect = event.currentTarget.getBoundingClientRect()
-            if (
-              event.clientX < rect.left ||
-              event.clientX > rect.right ||
-              event.clientY < rect.top ||
-              event.clientY > rect.bottom
-            )
-              setOpen(false)
-          }}
         >
           {!account && (
             <p id="quick-profile-context" className="quick-context">

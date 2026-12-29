@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { flushSync } from 'react-dom'
 import type { Action, Data } from './check'
 import { AppStopped, AppUnavailable, startApp, type RunningApp } from './runner'
-import type { AppPart } from './view'
 
 export interface Stopped {
   why: 'time' | 'memory' | 'fault' | 'unavailable'
@@ -83,10 +82,10 @@ function useSharedApp(id: string, code: string) {
  * needs many, or whose pictures take long to draw, gets fewer of them. It isn't
  * stopped.
  */
-export function pictures(
-  ask: (data: Data) => Promise<AppPart[]>,
+export function pictures<T>(
+  ask: (data: Data) => Promise<T>,
   /** Draws it, and returns when that is done. */
-  draw: (parts: AppPart[]) => void,
+  draw: (shown: T) => void,
   fail: (error: unknown) => void,
 ) {
   let wanted: { data: Data } | null = null
@@ -111,10 +110,10 @@ export function pictures(
     busy = true
     const asked = performance.now()
     try {
-      const parts = await ask(data)
+      const shown = await ask(data)
       if (ended) return
       const from = performance.now()
-      draw(parts)
+      draw(shown)
       const now = performance.now()
       let rest = (now - from) * (1 / SHARE - 1)
       // Opening takes longer than most changes after it, so it doesn't count.
@@ -144,21 +143,28 @@ export function pictures(
   }
 }
 
-/** What one place of an app shows. */
-export function useAppView(id: string, code: string, data: Data, visible: boolean) {
+/**
+ * What one place of an app shows. `ask` is what the place needs from the app,
+ * and stays the same function for as long as the place exists.
+ */
+export function useApp<T>(
+  { id, code, data }: { id: string; code: string; data: Data },
+  visible: boolean,
+  ask: (app: RunningApp, data: Data) => Promise<T>,
+) {
   const app = useSharedApp(id, code)
   const watch = useCallback((changed: () => void) => app?.watch(changed) ?? (() => {}), [app])
   const stopped = useSyncExternalStore(watch, () => app?.stopped ?? null)
   const running = useSyncExternalStore(watch, () => app?.running ?? null)
-  const [parts, setParts] = useState<AppPart[] | null>(null)
+  const [shown, setShown] = useState<T | null>(null)
   const feed = useRef<ReturnType<typeof pictures> | null>(null)
 
   useEffect(() => {
     if (!app || !running || stopped) return
     const own = pictures(
-      (data) => running.view(data),
+      (data) => ask(running, data),
       // At once, so that the time it takes is known.
-      (parts) => flushSync(() => setParts(parts)),
+      (shown) => flushSync(() => setShown(() => shown)),
       (error) => app.fail(running, error, true),
     )
     feed.current = own
@@ -166,7 +172,7 @@ export function useAppView(id: string, code: string, data: Data, visible: boolea
       own.end()
       feed.current = null
     }
-  }, [app, running, stopped])
+  }, [app, running, stopped, ask])
   useEffect(() => feed.current?.see(visible), [visible, running, stopped, app])
   useEffect(() => feed.current?.want(data), [data, running, stopped, app])
 
@@ -183,5 +189,5 @@ export function useAppView(id: string, code: string, data: Data, visible: boolea
     },
     [app, running, data],
   )
-  return { parts, stopped, act, startAgain: app?.startAgain }
+  return { shown, stopped, act, startAgain: app?.startAgain }
 }
