@@ -181,7 +181,7 @@ round: { every: "week", on: "monday", at: "18:00", in: "Europe/Oslo" }
 - After a round closes, nothing in it can be added, changed or removed. A list with `lasts: "always"` isn't
   part of a round, so it can change at any time, whichever round someone looks at. If someone is typing just then, Sideband
   says so and lets them copy what they typed.
-- A round stays until the app is removed. `{ earlier: "Dive 160", says: "…" }` in a view draws its name with
+- A round stays until the app is removed for good. `{ earlier: "Dive 160", says: "…" }` in a view draws its name with
   arrows to the earlier ones. Each member picks their own, and the same view is asked for that round.
 
 ## Seals

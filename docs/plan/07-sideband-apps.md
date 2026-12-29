@@ -59,8 +59,9 @@ bot to fetch the server's status and an app to show it.
 
 1. **The data rules Krillion needs,** on the server ([#243](https://github.com/tommyri/sideband/issues/243)).
    Built on 29 December. Nothing installs an app yet.
-2. **A simple Apps page:** install from a file, configure and remove
-   ([#87](https://github.com/tommyri/sideband/issues/87)), with **Manage apps**.
+2. **A simple [Apps page](#managing-apps):** try an app, install it from a file, configure,
+   update and remove it ([#87](https://github.com/tommyri/sideband/issues/87)), with **Manage apps**.
+   Designed on 29 December, not built yet.
 3. **A small Krillion** that the group uses for a week
    ([#246](https://github.com/tommyri/sideband/issues/246)): type in the dive, keep it sealed, and see
    **Depth** and **Catch**, also for earlier days.
@@ -508,7 +509,7 @@ clocks.
 - Reading live messages, reading history, getting files and answering a command
   are separate rights.
 - An app gets no access to chats, voice, files or the network by default.
-- **Manage apps** lets someone install, configure, update, pause and remove apps. It is a new
+- **Manage apps** lets someone install, configure, update and remove apps. It is a new
   permission, separate from **Manage server**. Nobody can give an app access they don't have.
 - **Whoever installs an app chooses who can use it:** everyone, or certain roles. For the others
   it isn't there. In an app's rules, `anyone` means those who can use it.
@@ -541,12 +542,33 @@ through the server ([#247](https://github.com/tommyri/sideband/issues/247)).
 
 ### Managing apps
 
-An **Apps** page in the server settings, for those with **Manage apps**. Not designed yet.
+An **Apps** page in the server settings, for those with **Manage apps**. The
+[design](../design/README.md#desktop-prototypes) was approved on 29 December 2026, and isn't built
+yet.
 
-- **Install** from a file, after a screen that says what the app asks for.
-- **Configure:** its settings, who can use it and where it may post.
-- **Pause, update, go back or remove.**
-- Room for a **Browse** tab, so the store fits later without a redesign.
+- **Look before installing.** Choosing a file shows the app's picture, what it can and can't do,
+  who can use it and where it posts. Sideband writes the list from the app's own rules, so an
+  author can't word it kindly.
+- **Try it first.** The app runs with pretend friends and pretend data. Nothing is saved, and
+  nobody else sees it. Nothing in the file runs until someone presses this.
+- **See what is happening.** Each installed app shows its picture and the same line as below the
+  channels. The page never shows who did what, or anything sealed.
+- **Tell the others.** After installing, Sideband can write a message for a channel. The person
+  who installed the app decides whether to send it.
+- **Configure** who can use the app and where it posts. Anyone with **Manage apps** can change
+  every app, also one they can't open themselves.
+- **Update from a file.** The app keeps its data and these choices. If it asks for more, that is
+  marked as new and needs a yes, and the old version works meanwhile.
+- **Remove, and change your mind.** The app is gone for everyone at once, but it can be brought
+  back with its data for 7 days. Then it is deleted for good. **Delete now** does that at once,
+  after asking. Its posts in channels stay. Rounds that would have closed while it was removed
+  close when it comes back.
+- **A file that can't be used changes nothing.** Sideband says why: it isn't an app, it was
+  changed after signing, it needs a newer Sideband, or an update is signed by someone else.
+- Every step is in the audit log.
+
+**Later:** pausing, going back to an earlier version, settings that the author adds, internet
+access, and a **Browse** tab for the store.
 
 ### The store
 
