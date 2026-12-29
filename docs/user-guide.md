@@ -933,6 +933,30 @@ sites, and for public podcast and news feeds. A card never says that a channel
 is live now, because that can change after the link was shared. Nothing plays
 in Sideband from these cards.
 
+Links to places, shared documents, code, research papers and events say what
+they lead to:
+
+- **Maps.** Google Maps, Apple Maps and OpenStreetMap links show the place or
+  route. A map appears when the link itself points at the place.
+- **Documents.** Google Docs, Sheets, Slides and Drive, Dropbox and Figma links
+  show the title, the type and a cover when the document is open to everyone
+  with the link. One that needs an account has no card, and nobody is asked
+  for access. OneDrive and Notion don't describe their pages to a server, so
+  those stay plain links.
+- **Code.** Issues, merge requests, Gists and pastes from GitLab, Codeberg,
+  GitHub and Pastebin show a short part of the text. Whether an issue is open
+  isn't shown, because a card isn't updated later. A Gist or paste keeps its
+  lines, up to eight of them.
+- **Papers.** arXiv and DOI links show the title, authors and journal, and an
+  abstract when it is public.
+- **Events.** A public event shows its start and place. The time is the one at
+  the venue, with its zone when the site gives it, such as **20:00 UTC+2**. An
+  online event is shown in your own time. Sideband never answers an
+  invitation, and a link to a calendar feed gets no card.
+
+Everyone who can read a message can use a share link in it. Don't post one that
+only you should have.
+
 A link to a PDF, a sound file, an archive or another file shows its name, type
 and size. Nothing is downloaded until you open the link in your browser. A
 short link shows where it leads, such as **visitbergen.com · via tinyurl.com**.

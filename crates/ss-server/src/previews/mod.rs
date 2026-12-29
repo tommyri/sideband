@@ -5,8 +5,12 @@
 //! fetching; `link_preview_allow` and `link_preview_deny` are comma-separated
 //! host lists (`*.example.com` matches a suffix).
 
+mod apple_maps;
 mod bluesky;
+mod code;
 mod disk;
+mod documents;
+mod events;
 mod extract;
 mod feeds;
 mod fetch;
@@ -14,6 +18,8 @@ mod files;
 mod guard;
 mod maps;
 mod media;
+mod openstreetmap;
+mod papers;
 mod parse;
 mod relay;
 mod structured;
@@ -52,6 +58,7 @@ fn relay_url(raw: &str) -> Option<reqwest::Url> {
     .then_some(url)
 }
 
+pub(crate) use documents::without_key;
 pub(crate) use extract::preview_urls;
 pub(crate) use feeds::read as read_feed;
 pub(crate) use parse::{merge_oembed, parse_html};

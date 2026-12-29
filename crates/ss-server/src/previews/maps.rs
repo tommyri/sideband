@@ -1,4 +1,5 @@
-//! Google Maps places, routes and searches.
+//! Places, routes and searches on Google Maps. [`super::apple_maps`] and
+//! [`super::openstreetmap`] have the other two.
 //!
 //! The page a server gets is titled "Google Maps" for every link, so labels
 //! come from the address after redirects. Its picture is a signed static map.
@@ -15,11 +16,19 @@ use super::parse::Card;
 
 const LABEL_CHARS: usize = 140;
 
-/// Fills in the labels of a Maps link and drops a picture of somewhere else.
-pub(super) fn apply(card: &mut Card, url: &Url) {
-    if !is_maps(url) {
-        return;
+/// Fills in the labels of a map link and drops a picture of somewhere else.
+pub(super) fn apply(card: &mut Card, url: &Url, body: &str) {
+    match url.host_str() {
+        Some("maps.apple.com") => super::apple_maps::apply(card, url),
+        Some("www.openstreetmap.org" | "openstreetmap.org") => {
+            super::openstreetmap::apply(card, url, body);
+        }
+        _ if is_maps(url) => google(card, url),
+        _ => {}
     }
+}
+
+fn google(card: &mut Card, url: &Url) {
     let link = Link::read(url);
     if link.directions() {
         card.details.kind = Some("directions".into());
@@ -106,12 +115,7 @@ impl<'a> Link<'a> {
     }
 
     fn param(&self, names: &[&str]) -> Option<String> {
-        names.iter().find_map(|name| {
-            self.url
-                .query_pairs()
-                .find(|(key, value)| key == name && !value.trim().is_empty())
-                .map(|(_, value)| label(&value))
-        })
+        param(self.url, names)
     }
 
     fn destination(&self) -> Option<String> {
@@ -129,10 +133,7 @@ impl<'a> Link<'a> {
         let first = self.stops.first().filter(|stop| !stop.is_empty()).cloned();
         if let Some(end) = self.destination() {
             let start = self.param(&["origin", "saddr"]).or(first);
-            return Some(start.map_or_else(
-                || format!("Directions to {end}"),
-                |start| format!("{start} to {end}"),
-            ));
+            return Some(route(start, &end));
         }
         self.param(&["query", "q"])
             .or_else(|| first.filter(|_| matches!(self.kind, "place" | "search")))
@@ -156,8 +157,41 @@ impl<'a> Link<'a> {
     }
 }
 
+/// The first of `names` in the address that has a value.
+pub(super) fn param(url: &Url, names: &[&str]) -> Option<String> {
+    names.iter().find_map(|name| {
+        url.query_pairs()
+            .find(|(key, value)| key == name && !value.trim().is_empty())
+            .map(|(_, value)| label(&value))
+    })
+}
+
 fn label(text: &str) -> String {
     text.trim().chars().take(LABEL_CHARS).collect()
+}
+
+/// A latitude and longitude, as in `60.3975,5.3245`.
+pub(super) fn point(text: &str) -> Option<(f64, f64)> {
+    let (lat, lng) = text.split_once(',')?;
+    let (lat, lng) = (lat.trim().parse().ok()?, lng.trim().parse().ok()?);
+    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng)).then_some((lat, lng))
+}
+
+/// How a point is written on a card. Five decimals are about a metre.
+pub(super) fn written((lat, lng): (f64, f64)) -> String {
+    let short = |value: f64| {
+        let text = format!("{value:.5}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    format!("{}, {}", short(lat), short(lng))
+}
+
+/// What a route is called.
+pub(super) fn route(start: Option<String>, end: &str) -> String {
+    start.map_or_else(
+        || format!("Directions to {end}"),
+        |start| format!("{start} to {end}"),
+    )
 }
 
 /// A place is `!3d<latitude>!4d<longitude>`, a stop `!1d<longitude>!2d<latitude>`.

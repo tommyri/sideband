@@ -26,13 +26,13 @@ function linkConversation() {
   )
   const sent = []
   const changed = () => window.emitRoomEvent('messagesChanged', { channel: 'general' })
-  const addCard = (message) => {
+  const addCard = (message, whole = true) => {
     message.previews = [
       {
         url: message.content,
         title: 'The ridge at sunset',
-        description: 'A short climb from the southern shore.',
-        imageUrl: 'https://images.example/art.jpg',
+        description: whole ? 'A short climb from the southern shore.' : null,
+        imageUrl: whole ? 'https://images.example/art.jpg' : null,
       },
     ]
     changed()
@@ -67,9 +67,11 @@ function linkConversation() {
       }
       next()
     },
+    // A card can start with its title and grow when the rest arrives.
+    addTitle: () => addCard(sent.at(-1), false),
     addCard: (id) => {
       const message = rows.find((entry) => entry.id === id)
-      message.content = `https://example.com/${id}`
+      if (!sent.includes(message)) message.content = `https://example.com/${id}`
       addCard(message)
     },
     receive: (content) => {
@@ -106,6 +108,19 @@ function linkConversation() {
   }
 }
 
+// Several frames without a move: measuring and following have finished.
+const settle = (page) =>
+  page.evaluate(async () => {
+    let still = 0
+    let last = ''
+    while (still < 4) {
+      await new Promise(requestAnimationFrame)
+      const now = JSON.stringify(window.following.position())
+      still = now === last ? still + 1 : 0
+      last = now
+    }
+  })
+
 export async function checkFollowing(page, url, openGeneral) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -117,18 +132,7 @@ export async function checkFollowing(page, url, openGeneral) {
   const cards = page.locator('.chat-link-card')
   const jump = page.getByRole('button', { name: 'Jump to latest', exact: true })
   const position = () => page.evaluate(() => window.following.position())
-  // Several frames without a move: measuring and following have finished.
-  const settled = () =>
-    page.evaluate(async () => {
-      let still = 0
-      let last = ''
-      while (still < 4) {
-        await new Promise(requestAnimationFrame)
-        const now = JSON.stringify(window.following.position())
-        still = now === last ? still + 1 : 0
-        last = now
-      }
-    })
+  const settled = () => settle(page)
   const open = async () => {
     await page.goto(url)
     await openGeneral(page)
@@ -199,6 +203,119 @@ export async function checkFollowing(page, url, openGeneral) {
   await page.evaluate(() => window.following.receive('While reading the start'))
   await page.waitForTimeout(100)
   await settled()
+  assert.equal((await position()).top, top)
+  assert.equal(await jump.count(), 1)
+  assert.deepEqual(errors, [])
+}
+
+// "Keep your profile safe" takes room from the list and gives it back.
+export async function checkFollowingPastNotice(page, url, openGeneral) {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    startInVoice: page.viewportSize().width <= 900,
+    connectedIdentity: { username: 'jules', displayName: 'Jules', profileId: 'primary' },
+  })
+  await page.addInitScript(() => localStorage.setItem('sideband.firstBackup', 'pending'))
+  await page.addInitScript(linkConversation)
+  const notice = page.getByRole('complementary', { name: 'Profile backup' })
+  const jump = page.getByRole('button', { name: 'Jump to latest', exact: true })
+  const field = page.getByRole('textbox', { name: 'Message', exact: true })
+  const position = () => page.evaluate(() => window.following.position())
+  const send = async (i) => {
+    await field.fill(`https://example.com/${i}`)
+    await field.press('Enter')
+    await page.waitForFunction((sent) => window.following.sent.length === sent, i + 1)
+  }
+  const open = async () => {
+    await page.goto(url)
+    await openGeneral(page)
+    await page.getByText('Line 39', { exact: true }).waitFor()
+    await settle(page)
+  }
+  const atNewest = async (what) => {
+    await settle(page)
+    assert((await position()).left <= 8, `${what}: ${JSON.stringify(await position())}`)
+    assert.equal(await jump.count(), 0, what)
+  }
+  // "Jump to latest" must not even flash for a reader who never scrolled.
+  const watchJump = () =>
+    page.evaluate(() => {
+      window.jumpShown = false
+      new MutationObserver(() => {
+        const tools = document.querySelector('.chat-history-tools')
+        if (tools?.textContent.includes('Jump to latest')) window.jumpShown = true
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+  // The taller list moves as the notice closes, and the conversation changes
+  // before the browser reports that move. It reports it once the change is
+  // drawn but not yet measured. Reading a position lays the list out, as the
+  // app itself does when it marks messages read.
+  const closeThen = (change) =>
+    page.evaluate(async (change) => {
+      const list = document.querySelector('.chat-scroll')
+      const later = [...document.querySelectorAll('.backup-reminder button')].at(-1)
+      const last = () => window.following.sent.at(-1)
+      await new Promise(requestAnimationFrame)
+      await new Promise((resolve) => setTimeout(resolve))
+      const { clientHeight } = list
+      later.click()
+      await null
+      if (list.clientHeight <= clientHeight) throw new Error('the list did not grow')
+      void list.scrollTop
+      const drawn = new MutationObserver(() => {
+        drawn.disconnect()
+        list.dispatchEvent(new Event('scroll'))
+      })
+      drawn.observe(list, { childList: true, subtree: true })
+      if (change === 'card') window.following.addCard(last().id)
+      else window.following.receive('While the notice closes')
+    }, change)
+
+  // The notice appears after the first message. Links and cards keep coming.
+  await open()
+  await watchJump()
+  for (let i = 0; i < 3; i++) {
+    await send(i)
+    await page.evaluate(() => window.following.addCards([window.following.sent.at(-1)]))
+  }
+  await notice.waitFor()
+  await atNewest('the notice appears')
+  assert.equal(await page.evaluate(() => window.jumpShown), false, 'as the notice appears')
+
+  for (const change of ['card', 'message']) {
+    await open()
+    await send(0)
+    await notice.waitFor()
+    if (change === 'card') {
+      await page.evaluate(() => window.following.addTitle())
+      await page.locator('.chat-link-card').waitFor()
+    }
+    await atNewest(`before a ${change}`)
+    await watchJump()
+    await closeThen(change)
+    await notice.waitFor({ state: 'hidden' })
+    if (change === 'card') await page.getByText('A short climb from the southern shore.').waitFor()
+    else await page.getByText('While the notice closes').waitFor()
+    await atNewest(`a ${change} as the notice closes`)
+    assert.equal(await page.evaluate(() => window.jumpShown), false, `${change}: no flash`)
+  }
+
+  // Whoever scrolled up is not moved by the notice or by what arrives.
+  await open()
+  await send(0)
+  await notice.waitFor()
+  await atNewest('before scrolling up')
+  await page.locator('.chat-scroll').hover()
+  await page.mouse.wheel(0, -500)
+  await jump.waitFor()
+  await settle(page)
+  const { top } = await position()
+  await closeThen('card')
+  await notice.waitFor({ state: 'hidden' })
+  await page.waitForFunction(() => window.following.sent.at(-1).previews.length)
+  await settle(page)
   assert.equal((await position()).top, top)
   assert.equal(await jump.count(), 1)
   assert.deepEqual(errors, [])
