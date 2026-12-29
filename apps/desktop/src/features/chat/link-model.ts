@@ -18,6 +18,10 @@ const hosts: Record<string, string> = {
   'bsky.app': 'Bluesky',
   'maps.app.goo.gl': 'Google Maps',
   'maps.google.com': 'Google Maps',
+  'maps.apple.com': 'Apple Maps',
+  'maps.apple': 'Apple Maps',
+  'openstreetmap.org': 'OpenStreetMap',
+  'osm.org': 'OpenStreetMap',
   'photos.app.goo.gl': 'Google Photos',
   'photos.google.com': 'Google Photos',
   'njump.me': 'Nostr',
@@ -55,20 +59,35 @@ export function timeLabel(seconds: number) {
     .map((n, i) => String(n).padStart(i ? 2 : 1, '0'))
     .join(':')
 }
+/** “UTC+2”, for a number of minutes ahead of UTC. */
+function zoneLabel(ahead: number) {
+  const minutes = Math.abs(ahead)
+  const rest = minutes % 60 ? ':' + String(minutes % 60).padStart(2, '0') : ''
+  return 'UTC' + (minutes ? (ahead < 0 ? '−' : '+') + Math.floor(minutes / 60) + rest : '')
+}
 /**
- * When an event starts: “Sat 12 Jun, 20:00”. Doors open at the time written
- * for the venue, wherever the reader is. A time in UTC, or of something
- * online, is the reader's own.
+ * When an event starts: “Sat 12 Jun, 20:00 UTC+2”. Doors open at the time
+ * written for the venue, wherever the reader is. A time in UTC, or of
+ * something online, is the reader's own. A site that gives no zone gets none.
  */
 export function startLabel(value: string, online: boolean, time: ReturnType<typeof timeFormats>) {
   const [, day, clock, zone] =
     /^(\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d)[\d:.]*(Z|[+-]\d\d:?\d\d)?)?$/.exec(value) ?? []
   if (!day) return ''
-  const at = new Date(
-    clock && zone && (online || zone === 'Z') ? value : `${day}T${clock ?? '00:00'}`,
-  )
+  const own = clock && zone && (online || zone === 'Z')
+  const at = new Date(own ? value : `${day}T${clock ?? '00:00'}`)
   if (!Number.isFinite(+at)) return ''
-  return time.weekday.format(at) + (clock ? ', ' + time.clock.format(at) : '')
+  if (!clock) return time.weekday.format(at)
+  const [, sign, hours, minutes] = /^([+-])(\d\d):?(\d\d)$/.exec(zone ?? '') ?? []
+  const ahead = own
+    ? -at.getTimezoneOffset()
+    : (Number(hours) * 60 + Number(minutes)) * (sign === '-' ? -1 : 1)
+  return [
+    time.weekday.format(at) + ', ' + time.clock.format(at),
+    zone && Number.isFinite(ahead) && zoneLabel(ahead),
+  ]
+    .filter(Boolean)
+    .join(' ')
 }
 /** “2.4 MB”, counted the way websites and file managers do. */
 function sizeLabel(bytes: number) {
@@ -221,6 +240,7 @@ export function messageCards(text: string | undefined, previews: BridgePreview[]
 
 const music = new Set(['Spotify', 'SoundCloud', 'Apple Music'])
 const social = new Set(['X', 'Bluesky', 'Nostr', 'Mastodon'])
+const maps = new Set(['Google Maps', 'Apple Maps', 'OpenStreetMap'])
 const compact = new Set([
   ...music,
   'Twitch',
@@ -234,6 +254,7 @@ const compact = new Set([
 const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch'])
 const videoKinds = new Set(['direct-video', 'shared-video', 'video', 'videoobject', 'video.other'])
 export const isMusic = (site: string) => music.has(site)
+export const isMap = (site: string) => maps.has(site)
 
 function host(value?: string | null) {
   const url = value ? 'https://' + value + '/' : ''
@@ -258,7 +279,7 @@ export function cardFace(
   const site = landed ? provider(landed) : shared
   const file = d?.kind === 'file'
   const post = social.has(site) || d?.kind === 'socialmediaposting'
-  const map = site === 'Google Maps'
+  const map = isMap(site)
   const album = site === 'Google Photos'
   const direct = d?.kind === 'direct-image' || d?.kind === 'direct-video'
   const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')

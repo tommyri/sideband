@@ -930,11 +930,14 @@ they lead to:
   those stay plain links.
 - **Code.** Issues, merge requests, Gists and pastes from GitLab, Codeberg,
   GitHub and Pastebin show a short part of the text. Whether an issue is open
-  isn't shown, because a card isn't updated later.
+  isn't shown, because a card isn't updated later. A Gist or paste keeps its
+  lines, up to eight of them.
 - **Papers.** arXiv and DOI links show the title, authors and journal, and an
   abstract when it is public.
-- **Events.** A public event shows its start and place. Sideband never answers
-  an invitation, and a link to a calendar feed gets no card.
+- **Events.** A public event shows its start and place. The time is the one at
+  the venue, with its zone when the site gives it, such as **20:00 UTC+2**. An
+  online event is shown in your own time. Sideband never answers an
+  invitation, and a link to a calendar feed gets no card.
 
 Everyone who can read a message can use a share link in it. Don't post one that
 only you should have.

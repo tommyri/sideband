@@ -97,13 +97,17 @@ say nothing about the link.
 - Whether an issue is open or a merge request is merged is left out. A card is
   made once and would keep saying what was true that day.
 - An excerpt of code has at most 8 lines of 120 characters, with its line
-  breaks. It is plain text like every other description.
+  breaks. It is plain text like every other description. A full card shows the
+  lines in a block and cuts long ones at the edge. A small card has the file
+  name instead.
 - A DOI is looked up at `doi.org`, which sends the request on to the agency
   that registered it, such as Crossref or DataCite. That works without a key
   and also when the publisher turns servers away. Crossref can be slow, so this
   request has 10 seconds. The publisher's page adds a description and picture
   when it has the same title.
-- An event keeps its time zone in `starts`. When a calendar link names a zone
+- An event keeps its time zone in `starts`, and the card adds it to the time,
+  such as “20:00 UTC+2”. A time in UTC, or of something online, is shown in
+  the reader's own zone. When a calendar link names a zone
   instead of an offset, the city is a fact, such as “Oslo time”.
 - Text after `?` in the addresses of a Google Calendar description is cut,
   because it can be the password of a meeting.
