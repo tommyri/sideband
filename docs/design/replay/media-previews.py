@@ -29,7 +29,12 @@ approved = {
     f["name"]: f
     for p in map(node, [i for i in nodes if nodes[i].get("name") == "Chat and voice"])
     for s in kids(p)
-    if s["name"] in ("Media and invitations · #204", "Link card details · #219")
+    if s["name"]
+    in (
+        "Media and invitations · #204",
+        "Posts and articles · #204",
+        "Link card details · #219",
+    )
     for f in kids(s)
 }
 arts = {
@@ -189,6 +194,10 @@ def tidy(frame):
     """Links on a line of their own go away when they have a card."""
     chat = chat_of(frame)
     for message in kids(chat):
+        for card in kids(message):
+            if card["name"] == "Sideband invitation":
+                # Always at the bottom, so it is clear of the buttons and never moves.
+                part(card, "Review invitation")["transform"][5] = 54
         cards = [k for k in kids(message) if k["type"] == "frame" and k["transform"][5] > 40]
         line = address_line(message)
         if cards and line:
@@ -207,6 +216,17 @@ def tools(frame, copied=False, focus=False):
     """The buttons on a card under the pointer. The arrow makes room for them."""
     card = article(frame)
     remove(part(card, "↗"))
+    buttons(card, copied, focus)
+    if not copied and not focus:
+        # The words that show when the pointer rests on the button.
+        x = card["width"] - 98
+        tip = box(card, "Tooltip · Copy link", x, 44, 72, 28, "Raised", 6)
+        ink(tip, "Edge", "stroke")
+        tip["stroke"] = {"weight": 1, "align": "inside"}
+        label(tip, "Copy link", 0, 5, 72, 7, "Ink", 1, "center")
+
+
+def buttons(card, copied=False, focus=False):
     ink(card, "Muted", "stroke")
     x = card["width"] - 40
     for name, icon, left in (("Copy link", 33639, x - 40), ("Hide link preview", 665919, x)):
@@ -223,12 +243,20 @@ def tools(frame, copied=False, focus=False):
         ]
         if done:
             label(b, "Copied", 30, 8, 54, 6, "Ink")
-    if not copied and not focus:
-        # The words that show when the pointer rests on the button.
-        tip = box(card, "Tooltip · Copy link", x - 58, 44, 72, 28, "Raised", 6)
-        ink(tip, "Edge", "stroke")
-        tip["stroke"] = {"weight": 1, "align": "inside"}
-        label(tip, "Copy link", 0, 5, 72, 7, "Ink", 1, "center")
+
+
+def over_post(frame):
+    """The site's name is in the corner of a post. It fades while the buttons show."""
+    message = part(chat_of(frame), "Message from Owen")
+    card = part(message, "Bluesky · Post")
+    remove(part(card, "Bluesky mark"))
+    remove(part(card, "Bluesky"))
+    buttons(card)
+
+
+def over_invitation(frame):
+    message = part(chat_of(frame), "Message from Owen")
+    buttons(part(message, "Sideband invitation"))
 
 
 def stays(frame):
@@ -352,6 +380,8 @@ rows = [
     ("Copy link · Pointer over card", ARTICLE, tools),
     ("Copy link · Copied", ARTICLE, lambda f: tools(f, copied=True)),
     ("Copy link · Keyboard focus", ARTICLE, lambda f: tools(f, focus=True)),
+    ("Copy link · Pointer over a post", "Bluesky photos", over_post),
+    ("Copy link · Pointer over an invitation", "Sideband invitation", over_invitation),
     ("Links that stay written out", ARTICLE, stays),
 ]
 
