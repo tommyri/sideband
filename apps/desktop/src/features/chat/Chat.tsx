@@ -8,6 +8,9 @@ import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { AppCard } from './AppCard'
+import { AppIcon } from '../apps/AppIcon'
+import { AppPost } from '../apps/AppPost'
+import { usePosted } from '../apps/installed'
 import { TopicStrip } from '../topics/TopicStrip'
 import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
@@ -162,6 +165,7 @@ export function Chat({
       if (element && !left) reading.current.top = element.scrollTop
     },
   })
+  const posted = usePosted(server)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
   const parent = reply ? byId.get(reply.id) : undefined
   const target = editing
@@ -581,6 +585,7 @@ export function Chat({
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
             const author = message.authorName || message.username || 'Unknown author'
+            const app = message.app && !message.deleted ? posted(message.id) : undefined
             const original = message.replyTo ? byId.get(message.replyTo) : undefined
             const quote = original && !original.deleted ? replyPreview(original) : null
             const quotedAuthor = quote && (quote.authorName || original?.username)
@@ -627,13 +632,17 @@ export function Chat({
                         data-app={message.app || undefined}
                         data-tone={iconTone(author)}
                       >
-                        <MemberPhoto
-                          server={server}
-                          user={sender?.id ?? ''}
-                          avatar={sender?.avatarId ?? null}
-                        >
-                          {Array.from(author.trim())[0]?.toLocaleUpperCase()}
-                        </MemberPhoto>
+                        {app ? (
+                          <AppIcon app={app} />
+                        ) : (
+                          <MemberPhoto
+                            server={server}
+                            user={sender?.id ?? ''}
+                            avatar={sender?.avatarId ?? null}
+                          >
+                            {Array.from(author.trim())[0]?.toLocaleUpperCase()}
+                          </MemberPhoto>
+                        )}
                       </span>
                       <header>
                         <strong>{author}</strong>
@@ -662,6 +671,11 @@ export function Chat({
                   )}
                   {message.deleted ? (
                     <p className="chat-deleted">Message deleted</p>
+                  ) : app ? (
+                    <>
+                      <p className="chat-card-text sr-only">{message.content}</p>
+                      <AppPost server={server} message={message.id} app={app} />
+                    </>
                   ) : message.card ? (
                     <>
                       <p className="chat-card-text sr-only">{message.content}</p>

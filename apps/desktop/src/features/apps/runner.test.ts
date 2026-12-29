@@ -40,7 +40,7 @@ it('gives an app its data and brings back views and changes', async () => {
 it('refuses a view that isn’t allowed', async () => {
   answers.ask_app = () => '[{"picture":"https://a.example/p.png"}]'
   await expect(startApp('code').view(null)).rejects.toThrow(
-    'view[0] must be one text, button, row, column or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
   )
 })
 

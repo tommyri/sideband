@@ -1,4 +1,4 @@
-import { ArrowLeft, MessageSquare, Search, Users, X } from 'lucide-react'
+import { ArrowLeft, Maximize, MessageSquare, Search, Users, X } from 'lucide-react'
 import {
   useEffect,
   useEffectEvent,
@@ -10,6 +10,9 @@ import {
 } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { unreadBadge, unreadLabel } from '../dm/model'
+import { AppIcon } from '../apps/AppIcon'
+import { InstalledPlace } from '../apps/InstalledPlace'
+import type { InstalledApp } from '../apps/installed'
 import { useVoiceStore } from '../voice/store'
 import { SearchPanel } from '../search/SearchPanel'
 import { PanelDivider } from './PanelDivider'
@@ -97,6 +100,10 @@ type Props = Controls & {
   view: ServerView
   members: ReactNode
   roomChat: ReactNode
+  /** The app beside chat. Any other panel covers it for as long as it is open. */
+  app?: InstalledApp
+  closeApp?: () => void
+  openAppRoom?: () => void
 }
 
 export function WorkspacePanel(props: Props) {
@@ -113,11 +120,17 @@ function PanelHost({
   view,
   members,
   roomChat,
+  app,
+  closeApp,
+  openAppRoom,
 }: Props) {
+  const shown = panel ?? (app ? 'app' : null)
+  const title = panel ? kinds[panel].title : (app?.name ?? '')
   const [widths, setWidths] = useState(() => ({
     chat: readPanelWidth('chat', kinds.chat.width, minimum, maximum),
     members: readPanelWidth('members', kinds.members.width, minimum, maximum),
     search: readPanelWidth('search', kinds.search.width, minimum, maximum),
+    app: readPanelWidth('app', 386, minimum, maximum),
   }))
   const dismiss = useEffectEvent(() => setPanel(null))
   useEffect(() => {
@@ -186,31 +199,42 @@ function PanelHost({
       <aside
         className="workspace-panel"
         id="workspace-panel"
-        data-panel={panel}
+        data-panel={shown}
         ref={aside}
-        hidden={!panel}
+        hidden={!shown}
         aria-labelledby="workspace-panel-title"
         style={
-          { '--workspace-panel-width': panel ? widths[panel] + 'px' : undefined } as CSSProperties
+          { '--workspace-panel-width': shown ? widths[shown] + 'px' : undefined } as CSSProperties
         }
       >
-        {panel && (
+        {shown && (
           <>
             {!compact && (
               <PanelDivider
-                key={panel}
+                key={shown}
                 edge="left"
-                storageKey={panel}
-                label={kinds[panel].title}
+                storageKey={shown}
+                label={title}
                 min={minimum}
                 max={maximum}
-                width={widths[panel]}
-                onWidth={(value) => setWidths((prev) => ({ ...prev, [panel]: value }))}
+                width={widths[shown]}
+                onWidth={(value) => setWidths((prev) => ({ ...prev, [shown]: value }))}
               />
             )}
             <header className="workspace-panel-heading">
-              <h2 id="workspace-panel-title">{kinds[panel].title}</h2>
-              {compact && panel !== 'chat' && (
+              {!panel && <AppIcon app={app!} />}
+              <h2 id="workspace-panel-title">{title}</h2>
+              {!panel && openAppRoom && (
+                <button
+                  type="button"
+                  aria-label={`Open ${title}’s room`}
+                  title={`Open ${title}’s room`}
+                  onClick={openAppRoom}
+                >
+                  <Maximize size={20} aria-hidden="true" />
+                </button>
+              )}
+              {compact && panel && panel !== 'chat' && (
                 <PanelButtons
                   panel={panel}
                   setPanel={setPanel}
@@ -222,8 +246,8 @@ function PanelHost({
               <button
                 ref={close}
                 type="button"
-                aria-label={'Close ' + kinds[panel].title.toLowerCase()}
-                onClick={() => setPanel(null)}
+                aria-label={'Close ' + (panel ? title.toLowerCase() : title)}
+                onClick={() => (panel ? setPanel(null) : closeApp?.())}
               >
                 <X size={20} />
               </button>
@@ -253,6 +277,12 @@ function PanelHost({
           </div>
         )}
         {panel === 'chat' && roomChat}
+        {app && (
+          // It keeps running while something else covers it for a moment.
+          <div className="app-beside" hidden={!!panel}>
+            <InstalledPlace key={app.id} server={server} app={app} where="beside" />
+          </div>
+        )}
       </aside>
     </>
   )

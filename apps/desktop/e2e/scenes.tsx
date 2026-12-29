@@ -7,80 +7,13 @@ import { createRoot } from 'react-dom/client'
 import { AppPlace } from '../src/features/apps/AppPlace'
 import type { Data } from '../src/features/apps/check'
 import { useVoiceStore } from '../src/features/voice/store'
-import ocean from './apps/ocean.js?raw'
-import pip from './apps/pip.js?raw'
-import power from './apps/power.js?raw'
+import { applied, APPS, madeUpNative, members, START } from './app-fixture'
 import '../src/styles.css'
 import '../src/features/channels/participant-avatar.css'
 
 const SERVER = 'night-shift'
-const NAMES =
-  'Mina Owen Jules Alex Amira Ben Cleo Dina Eli Freya Gus Hana Ivo Kai Lena Milo Nora Otto Pia Noah'.split(
-    ' ',
-  )
-const members = NAMES.map((name) => ({ id: name.toLowerCase(), name }))
-const rounds = (...points: number[]) =>
-  points.map((points, i) => ({ answer: `Answer ${i + 1}`, points }))
-const START: Record<string, Data> = {
-  me: 'alex',
-  now: Date.UTC(2026, 11, 28, 17, 40),
-  fed: Date.UTC(2026, 11, 28, 7, 12),
-  by: 'Mina',
-  note: '',
-  prices: [
-    62, 48, 31, 29, 33, 47, 78, 121, 138, 116, 92, 81, 74, 70, 76, 95, 132, 167, 171, 149, 118, 96,
-    80, 68,
-  ],
-  dives: [
-    { id: 'mina', name: 'Mina', rounds: rounds(30, 30, 85, 30, 85, 10, 30) },
-    { id: 'owen', name: 'Owen', rounds: rounds(10, 30, 10, 30, 30, 10, 10) },
-    { id: 'jules', name: 'Jules', rounds: rounds(85, 30, 85, 100, 30, 85, 30) },
-    { id: 'alex', name: 'Alex', rounds: rounds(0, 30, 85, 30, 10, 10, 10) },
-    { id: 'noah', name: 'Noah', rounds: rounds(10, 30, 30, 30, 30, 100, 10) },
-  ],
-}
-const APPS = { pip: ['Pip', pip], power: ['Power', power], ocean: ['Krillion', ocean] } as const
-
-// Native code, made up. It keeps the time limit, and one worker for each app.
-const running = new Map<string, Worker>()
-let count = 0
-const failure = (why: string, message: string) => ({ why, message })
-const ask = (app: string, question: unknown) =>
-  new Promise<string>((resolve, reject) => {
-    const worker = running.get(app)
-    if (!worker) return reject(failure('failed', 'The app was stopped.'))
-    const n = ++count
-    const late = setTimeout(() => {
-      worker.terminate()
-      running.delete(app)
-      reject(failure('time', 'The app took too long.'))
-    }, 1000)
-    const answer = ({ data }: MessageEvent) => {
-      if (data.n !== n) return
-      clearTimeout(late)
-      worker.removeEventListener('message', answer)
-      if (typeof data.ok === 'string') resolve(data.ok)
-      else reject(failure('failed', data.error))
-    }
-    worker.addEventListener('message', answer)
-    worker.postMessage({ n, question })
-  })
 const world = { asked: 0, profiles: [] as string[], refuses: false }
-const commands: Record<string, (args: Record<string, string>) => unknown> = {
-  start_app({ app, code }) {
-    if (world.refuses) throw failure('unavailable', 'They need Windows 11 version 24H2 or later.')
-    running.set(app!, new Worker('/app-worker.js'))
-    return ask(app!, { kind: 'start', code })
-  },
-  ask_app({ app, question }) {
-    world.asked++
-    return ask(app!, question)
-  },
-  stop_app({ app }) {
-    running.get(app!)?.terminate()
-    running.delete(app!)
-  },
-}
+const commands = madeUpNative(world)
 Object.assign(window, {
   isTauri: true,
   world,
@@ -149,8 +82,7 @@ function Page() {
     async (changes: Data) => {
       await new Promise((done) => setTimeout(done, server === 'quick' ? 60 : 1500))
       if (server === 'fails') throw new Error('No answer')
-      for (const { set, to } of changes as { set: string; to: Data }[])
-        setSaved((old) => ({ ...old, [set]: to }))
+      setSaved((old) => applied(old, changes))
     },
     [server],
   )
@@ -158,7 +90,7 @@ function Page() {
     world.profiles.push(user)
     setProfile(user)
   }, [])
-  const [title, code] = APPS[name]
+  const { name: title, code } = APPS[name]
   const size = {
     room: { flex: 1, minHeight: 0 },
     card: { padding: 24 },

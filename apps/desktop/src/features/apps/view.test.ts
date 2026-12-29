@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Data } from './check'
-import { checkView } from './view'
+import { checkLine, checkView } from './view'
 
 const why = (view: Data) => {
   try {
@@ -77,12 +77,15 @@ it.each<[string, Data]>([
   ['view must be a list of parts.', { text: 'Hi' }],
   ["view[0] must be a part, such as { text: 'Hello' }.", ['Hi']],
   [
-    'view[0] must be one text, button, row, column or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
     [{ picture: 'https://a.example/p.png' }],
   ],
-  ['view[0] must be one text, button, row, column or scene.', [{ text: 'Hi', row: [] }]],
   [
-    'view[0] must be one text, button, row, column or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
+    [{ text: 'Hi', row: [] }],
+  ],
+  [
+    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
     [JSON.parse('{"__proto__":{"text":"Hi"}}')],
   ],
   ['view[0] can’t have “style”.', [{ text: 'Hi', style: 'position:fixed' }]],
@@ -111,4 +114,89 @@ it('refuses a view with too many parts or too many levels', () => {
   let deep: Data = [{ text: 'x' }]
   for (let i = 0; i < 41; i++) deep = [{ row: deep }]
   expect(why(deep)).toMatch(/is nested too deep\.$/)
+})
+
+it('reads people, tabs and tables', () => {
+  expect(
+    checkView([
+      { person: 'mina' },
+      {
+        tabs: [
+          { tab: 'Attic', parts: [{ text: 'Pip' }] },
+          false,
+          { tab: ' Diary ', parts: [null] },
+        ],
+        end: [{ button: 'Feed', does: 'feed' }],
+      },
+      {
+        title: 'Latest',
+        says: 'This month.',
+        columns: ['Who', 'What', 'Berries'],
+        table: [[{ person: 'gone', fallback: 'Theo' }, 'Dinner', 4], false, ['Owen', null]],
+      },
+    ]),
+  ).toEqual([
+    { kind: 'person', user: 'mina', known: '' },
+    {
+      kind: 'tabs',
+      tabs: [
+        { label: 'Attic', parts: [{ kind: 'text', text: 'Pip', style: 'body' }] },
+        { label: 'Diary', parts: [] },
+      ],
+      end: [{ kind: 'action', label: 'Feed', main: false, action: { name: 'feed', value: null } }],
+    },
+    {
+      kind: 'table',
+      title: 'Latest',
+      says: 'This month.',
+      columns: ['Who', 'What', 'Berries'],
+      rows: [
+        [
+          { kind: 'person', user: 'gone', known: 'Theo' },
+          { kind: 'plain', text: 'Dinner' },
+          { kind: 'plain', text: '4' },
+        ],
+        [{ kind: 'plain', text: 'Owen' }, null, null],
+      ],
+      numbers: [false, false, true],
+    },
+  ])
+})
+
+it('says what is wrong with tabs and tables', () => {
+  expect(why([{ tabs: 'Attic' }])).toBe('view[0].tabs must be a list of tabs.')
+  expect(why([{ tabs: [{ parts: [] }] }])).toBe('view[0].tabs[0] needs a name in tab.')
+  expect(why([{ tabs: [{ tab: 'A' }, { tab: 'A' }] }])).toBe(
+    'view[0].tabs[1] has the same name as another tab.',
+  )
+  expect(why([{ tabs: [{ tab: 'A', parts: [{ text: 1, big: true }] }] }])).toBe(
+    'view[0].tabs[0].parts[0] can’t have “big”.',
+  )
+  expect(why([{ tabs: Array(9).fill({ tab: 'A' }) }])).toBe('view[0].tabs can have 8 tabs.')
+  expect(why([{ table: [] }])).toBe('view[0] needs a title.')
+  const table = (rows: Data, columns: Data = null) =>
+    why([{ title: 'Points', table: rows, columns }])
+  expect(table('no')).toBe('view[0].table must be a list of rows.')
+  expect(table(['no'])).toBe('view[0].table[0] must be a list, with one value a column.')
+  expect(table([[1, 2]], ['One'])).toBe('view[0].table[0] has more values than there are columns.')
+  expect(table([[{ row: [] }]])).toBe(
+    'view[0].table[0][0] can only be a value, a text, a button or a person.',
+  )
+  expect(table([[{ row: [], fallback: 'Words' }]])).toBe('accepted')
+  expect(table(Array(201).fill([1]))).toBe('view[0].table can have 200 rows.')
+  expect(table([Array(9).fill(1)])).toBe('view[0] can have 8 columns.')
+})
+
+it('reads one short line for the channel list', () => {
+  expect(checkLine([{ text: 'Hungry', waits: true }])).toEqual({ text: 'Hungry', waits: true })
+  expect(checkLine({ text: 'Four\n\u202elines' })).toEqual({ text: 'Four lines', waits: false })
+  expect(checkLine([false])).toBeNull()
+  expect(checkLine(null)).toBeNull()
+  // Words often come from members, so long ones are cut and don't stop the app.
+  const { text } = checkLine({ text: '👋'.repeat(60) })!
+  expect([...text]).toHaveLength(40)
+  expect(text.endsWith('👋…')).toBe(true)
+  expect(() => checkLine([{ text: 'a' }, { text: 'b' }])).toThrow('a view is one text')
+  expect(() => checkLine([{ button: 'Feed', does: 'feed' }])).toThrow('a view is one text')
+  expect(() => checkLine({ text: 'a', as: 'title' })).toThrow('can’t have “as”')
 })

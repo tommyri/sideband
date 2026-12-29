@@ -4,12 +4,12 @@ What an app returns to draw a picture of its own, for [#244](https://github.com/
 The app describes shapes, and Sideband draws them. The
 [design](../../design/README.md#desktop-prototypes) shows how scenes look.
 
-**Built, but not used in Sideband yet.** Apps have no places in the app so far. Until then, try one on the
-[test page](#try-it).
+**Built, but no app shows in Sideband yet.** Apps can't be installed so far. Until then, try one on the
+[test page](#try-it). [What an app shows](app-views.md) has the other parts and the places.
 
 ## Write a scene
 
-A scene is one part of a view, beside texts, buttons, rows and columns.
+A scene is one part of a [view](app-views.md), beside texts, buttons, tables and more.
 
 ```js
 app({
@@ -53,6 +53,9 @@ app({
 
 **You pick the measurements.** `shows` is made as large as fits. The space left over shows more of the
 scene, so draw past the edges. `data` doesn't say how large the window is.
+
+**A scene doesn't scroll.** Keep everything that matters inside `shows`. If something can grow without end,
+such as a score, make the scale fit the largest one.
 
 ## The parts
 

@@ -1,9 +1,20 @@
 // What an app may show. An app returns a list of parts, in the same format as
 // a card from a bot (docs/plan/notes/card-format.md), and may nest them
-// freely. A scene is one of the parts: see scene.ts. Everything here comes from
-// code we don't trust.
+// freely. A scene is one of the parts: see scene-format.ts. Everything here
+// comes from code we don't trust. docs/plan/notes/app-views.md is for authors.
 import type { CardText } from '../../lib/generated/CardText'
-import { action, field, isRaw, kindOf, line, text, type Action, type Data, type Raw } from './check'
+import {
+  action,
+  field,
+  isRaw,
+  kindOf,
+  line,
+  oneLine,
+  text,
+  type Action,
+  type Data,
+  type Raw,
+} from './check'
 import { checkScene, type Scene } from './scene-format'
 
 /** A part that is safe to draw. */
@@ -13,10 +24,42 @@ export type AppPart =
   | { kind: 'action'; label: string; main: boolean; action: Action }
   | { kind: 'row' | 'column'; parts: AppPart[] }
   | { kind: 'scene'; scene: Scene }
+  | PersonPart
+  | { kind: 'tabs'; tabs: { label: string; parts: AppPart[] }[]; end: AppPart[] }
+  | TablePart
+/** `known` is what to call someone Sideband doesn't know. */
+export type PersonPart = { kind: 'person'; user: string; known: string }
+export type TablePart = {
+  kind: 'table'
+  title: string
+  says: string
+  /** The names of the columns. Without them it is a plain list. */
+  columns: string[]
+  /** All rows are equally long. */
+  rows: Cell[][]
+  /** The columns that hold nothing but numbers. */
+  numbers: boolean[]
+}
+export type Cell =
+  | null
+  | { kind: 'plain'; text: string }
+  | Extract<AppPart, { kind: 'text' | 'action' | 'link' | 'person' }>
+
+/** What stands below the app's name in the channel list. */
+export interface Line {
+  text: string
+  /** The app is waiting for something from this member. */
+  waits: boolean
+}
 
 const MAX_PARTS = 5000
 const MAX_DEPTH = 40
 const MAX_LABEL = 40
+const MAX_TITLE = 60
+const MAX_SAYS = 500
+const MAX_TABS = 8
+const MAX_COLUMNS = 8
+const MAX_ROWS = 200
 
 const STYLES: Record<string, CardText> = { title: 'title', note: 'note', strong: 'strong' }
 const FIELDS: Record<string, string[]> = {
@@ -25,7 +68,11 @@ const FIELDS: Record<string, string[]> = {
   row: ['row', 'fallback'],
   column: ['column', 'fallback'],
   scene: ['scene', 'title', 'says', 'shows', 'color', 'fallback'],
+  person: ['person', 'fallback'],
+  tabs: ['tabs', 'end', 'fallback'],
+  table: ['table', 'title', 'says', 'columns', 'fallback'],
 }
+const IN_TABLES = ['text', 'button', 'person']
 
 /** The parts to draw. Throws, saying where, if one of them isn't allowed. */
 export function checkView(view: Data): AppPart[] {
@@ -53,7 +100,10 @@ export function checkView(view: Data): AppPart[] {
     if (!kind || extra || (style && !Object.hasOwn(STYLES, style))) {
       const fallback = text(part, 'fallback', at)
       if (fallback) return { kind: 'text', text: fallback, style: 'body' }
-      if (!kind) throw new Error(`${at} must be one text, button, row, column or scene.`)
+      if (!kind)
+        throw new Error(
+          `${at} must be one text, button, row, column, person, table, tabs or scene.`,
+        )
       throw new Error(extra ? `${at} can’t have “${extra}”.` : `${at}.as can’t be “${style}”.`)
     }
     switch (kind) {
@@ -72,10 +122,114 @@ export function checkView(view: Data): AppPart[] {
         const parts = list(field(part, kind), `${at}.${kind}`, depth + 1)
         return parts.length ? { kind, parts } : undefined
       }
+      case 'person': {
+        const user = text(part, 'person', at)
+        return user ? { kind, user, known: line(part, 'fallback', at, 80) } : undefined
+      }
+      case 'tabs':
+        return tabs(part, at, depth)
+      case 'table':
+        return table(part, at, depth)
     }
   }
 
+  const tabs = (part: Raw, at: string, depth: number): AppPart | undefined => {
+    const given = field(part, 'tabs')
+    if (!Array.isArray(given)) throw new Error(`${at}.tabs must be a list of tabs.`)
+    if (given.length > MAX_TABS) throw new Error(`${at}.tabs can have ${MAX_TABS} tabs.`)
+    const seen = new Set<string>()
+    const all = given.flatMap((tab, index) => {
+      if (tab === null || typeof tab === 'boolean') return []
+      const place = `${at}.tabs[${index}]`
+      if (!isRaw(tab))
+        throw new Error(`${place} must be a tab, such as { tab: 'Diary', parts: [] }.`)
+      const extra = Object.keys(tab).find((name) => name !== 'tab' && name !== 'parts')
+      if (extra) throw new Error(`${place} can’t have “${extra}”.`)
+      const label = line(tab, 'tab', place, MAX_LABEL)
+      if (!label) throw new Error(`${place} needs a name in tab.`)
+      if (seen.has(label)) throw new Error(`${place} has the same name as another tab.`)
+      seen.add(label)
+      return [{ label, parts: list(field(tab, 'parts') ?? [], `${place}.parts`, depth + 1) }]
+    })
+    if (!all.length) return undefined
+    return { kind: 'tabs', tabs: all, end: list(field(part, 'end') ?? [], `${at}.end`, depth + 1) }
+  }
+
+  const table = (part: Raw, at: string, depth: number): AppPart => {
+    const title = line(part, 'title', at, MAX_TITLE)
+    if (!title) throw new Error(`${at} needs a title.`)
+    const names = field(part, 'columns') ?? []
+    if (!Array.isArray(names)) throw new Error(`${at}.columns must be a list of names.`)
+    const columns = names.map((_, i) =>
+      line(names as unknown as Raw, `${i}`, `${at}.columns`, MAX_LABEL),
+    )
+    const given = field(part, 'table')
+    if (!Array.isArray(given)) throw new Error(`${at}.table must be a list of rows.`)
+    if (given.length > MAX_ROWS) throw new Error(`${at}.table can have ${MAX_ROWS} rows.`)
+    const rows = given.flatMap((row, y) => {
+      if (row === null || typeof row === 'boolean') return []
+      const place = `${at}.table[${y}]`
+      if (!Array.isArray(row)) throw new Error(`${place} must be a list, with one value a column.`)
+      if (columns.length && row.length > columns.length)
+        throw new Error(`${place} has more values than there are columns.`)
+      return [row.map((value, x) => cell(value, `${place}[${x}]`, depth))]
+    })
+    const wide = Math.max(columns.length, ...rows.map((row) => row.length))
+    if (wide > MAX_COLUMNS) throw new Error(`${at} can have ${MAX_COLUMNS} columns.`)
+    const each = Array.from({ length: wide }, (_, x) => x)
+    const cells = rows.map((row) => each.map((x) => row[x]?.shown ?? null))
+    return {
+      kind: 'table',
+      title,
+      says: line(part, 'says', at, MAX_SAYS),
+      columns,
+      rows: cells,
+      numbers: each.map(
+        (x) =>
+          rows.some((row) => row[x]?.number) &&
+          rows.every((row) => !row[x]?.shown || row[x]!.number),
+      ),
+    }
+  }
+
+  const cell = (value: Data, at: string, depth: number): { shown: Cell; number: boolean } => {
+    add()
+    const number = typeof value === 'number'
+    if (value === null || typeof value === 'boolean' || value === '')
+      return { shown: null, number: false }
+    if (number || typeof value === 'string')
+      return { shown: { kind: 'plain', text: String(value) }, number }
+    const kind = isRaw(value) && kindOf(value, FIELDS)
+    if (kind && !IN_TABLES.includes(kind)) {
+      const words = text(value, 'fallback', at)
+      if (!words) throw new Error(`${at} can only be a value, a text, a button or a person.`)
+      return { shown: { kind: 'plain', text: words }, number: false }
+    }
+    return { shown: (one(value, at, depth) as Cell | undefined) ?? null, number: false }
+  }
+
   return list(view, 'view', 0)
+}
+
+/**
+ * What the app says in the channel list, or nothing. Words that are too long
+ * are cut, because they often come from what members wrote.
+ */
+export function checkLine(view: Data): Line | null {
+  const [part, ...more] = (Array.isArray(view) ? view : [view]).filter(
+    (part) => part !== null && typeof part !== 'boolean',
+  )
+  if (part === undefined) return null
+  if (more.length || !isRaw(part) || !Object.hasOwn(part, 'text'))
+    throw new Error('In the channel list, a view is one text, such as { text: "Hungry" }.')
+  const extra = Object.keys(part).find((name) => name !== 'text' && name !== 'waits')
+  if (extra) throw new Error(`In the channel list, a text can’t have “${extra}”.`)
+  const waits = field(part, 'waits') ?? false
+  if (typeof waits !== 'boolean') throw new Error('view.waits must be true or false.')
+  const words = [...oneLine(text(part, 'text', 'view'))]
+  const shown =
+    words.length > MAX_LABEL ? `${words.slice(0, MAX_LABEL - 1).join('')}…` : words.join('')
+  return shown || waits ? { text: shown, waits } : null
 }
 
 function button(part: Raw, at: string): AppPart | undefined {
