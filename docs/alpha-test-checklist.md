@@ -485,8 +485,8 @@ alternative, failed downloads and cards without an image. Set
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 29 December 2026 it gave 115 cards from 135 links. 58 had a thumbnail, all
-from the main image, and 53 offered none. Four downloads failed. 14 pages
+On 29 December 2026 it gave 117 cards from 135 links. 57 had a thumbnail, all
+from the main image, and 56 offered none. Four downloads failed. 12 pages
 couldn't be reached and six had no usable metadata. Some links are private or
 gone on purpose. The report asks for all links at once, and the server sends
 one request to a host at a time, so a few of the ten DOIs can run out of time.
@@ -506,7 +506,7 @@ For the providers with their own rules:
 | Dropbox, Notion, Figma | 6 | 2: a PDF and a design | 0 | 4 pages: a Dropbox link without its key, both Notion pages and a Figma Community file |
 | GitLab, Codeberg | 10 | 1: a project's logo | 8 | 1 page: a project that doesn't exist |
 | Gist, Pastebin | 6 | 0 | 4 | 2 pages that don't exist |
-| arXiv, DOI | 14 | 1: PLOS | 10 | 3 pages: one DOI that doesn't exist, two that ran out of time in this run |
+| arXiv, DOI | 14 | 1: PLOS | 12 | 1 page: a DOI that doesn't exist |
 | Google Calendar | 3 | 0 | 3 | 0 |
 
 ## Mac and Windows · Return to a reply draft
