@@ -5,12 +5,14 @@
 //! fetching; `link_preview_allow` and `link_preview_deny` are comma-separated
 //! host lists (`*.example.com` matches a suffix).
 
+mod apple_maps;
 mod bluesky;
 mod extract;
 mod fetch;
 mod files;
 mod guard;
 mod maps;
+mod openstreetmap;
 mod parse;
 mod relay;
 mod structured;

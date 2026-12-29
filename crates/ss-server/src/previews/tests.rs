@@ -931,6 +931,8 @@ enum Live {
 }
 
 async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
+    // Cards are stored without the fragment of their link.
+    let url = &super::preview_urls(url).remove(0);
     let id = world.say(url).await;
     let bus = EventBus::new();
     let mut events = bus.subscribe();
