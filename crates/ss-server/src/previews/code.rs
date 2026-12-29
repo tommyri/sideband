@@ -93,6 +93,10 @@ fn gitlab(card: &mut Card, url: &Url, body: &str) {
 
 /// Codeberg, and other sites that run Forgejo.
 fn forgejo(card: &mut Card, url: &Url, body: &str) {
+    // A drawing of the title, with how many comments there were that day.
+    let own = |image: &String| !image.ends_with("/summary-card");
+    card.image = card.image.take().filter(own);
+    card.alternates.retain(own);
     let path = url.path().trim_matches('/').split('/').collect::<Vec<_>>();
     let (owner, name, item) = match path.as_slice() {
         [owner, name] => (owner, name, None),

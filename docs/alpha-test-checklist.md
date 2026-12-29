@@ -470,9 +470,12 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP10 · Removed while open | Keep an image open. From the other account, send several messages, then delete the message with the image. In another try, turn off the network for the server before opening an image. | New messages do not move the reader. Deleting the message closes the viewer and puts the cursor in the message box. Without the larger copy, the viewer keeps the card's image. An image that never loaded says **Image unavailable** and offers **Try again**. |
 | LP11 · Details | Share a news article, a recipe, an event and a product, each on its own and then three in one message. Compare desktop and compact widths, live and after reloading. | Full cards show the site's icon, and the author and date when the site gives them. Facts are below the title on a full card and in place of the description on a small one. A site without a usable icon has a globe. |
 | LP12 · Files and short links | Share links to a PDF, an MP3 and a ZIP file, and a short link to an article. Open each. | Files show name, type and size, and open in the browser. The short link's card names the site it leads to and “via” the short one. |
+| LP13 · Places, documents and code | In separate messages, share an Apple Maps place, an OpenStreetMap place, a public Google document, a public GitLab issue and a Gist. Then share the first three in one message. Reload history. | Each card names the place, document or issue and says what it is. The Apple map shows that place. The Gist shows its first lines. Three links give three small cards. Live and reloaded cards agree. |
+| LP14 · Papers and events | Share an arXiv PDF link, a DOI of a publisher that needs an account, and a public Google Calendar event. | The papers have title, authors and journal or date. The event has its start and place. |
+| LP15 · Private and expired | Share a Google document that only you can open, a deleted Gist and a link to a calendar feed that ends in `.ics`. Use throwaway content. | The links stay plain. No card shows a sign-in page, and the document's owner gets no access request. |
 
 For a wider check of what public sites return, run the opt-in report on the
-80 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+135 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set
@@ -482,9 +485,14 @@ alternative, failed downloads and cards without an image. Set
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 29 December 2026 it gave 71 cards from 80 links. 48 had a thumbnail, all
-from the main image, and 20 offered none, six of them files. Three downloads
-failed. Six pages couldn't be reached and three had no usable metadata. For the providers with their own rules:
+On 29 December 2026 it gave 115 cards from 135 links. 58 had a thumbnail, all
+from the main image, and 53 offered none. Four downloads failed. 14 pages
+couldn't be reached and six had no usable metadata. Some links are private or
+gone on purpose. The report asks for all links at once, and the server sends
+one request to a host at a time, so a few of the ten DOIs can run out of time.
+They get a card when they are tried alone.
+
+For the providers with their own rules:
 
 | Provider | Links | Thumbnail | Text card, no image offered | Failed |
 |---|---|---|---|---|
@@ -492,6 +500,14 @@ failed. Six pages couldn't be reached and three had no usable metadata. For the 
 | Bluesky | 8 | 4: a photo, several photos, a video still, a photo with a quote | 4: a profile, a text post, a shared link, a quoted photo | 0 |
 | Nostr | 7 | 3 | 2: a text note and a quote | 2 downloads: photos of 12 and 24 megapixels are over the image size limit |
 | Google Maps | 9 | 4: a place and a route with a map position, each also as a short link | 4: a place, a pin, directions and a short link without one | 1 page: `maps.google.com` stops at Google's consent page |
+| Apple Maps | 5 | 4: places, a pin and a route | 1: a search without a position | 0 |
+| OpenStreetMap | 5 | 0 | 5 | 0 |
+| Google documents and Drive | 6 | 2 | 2: a file and a folder | 1 download: a cover Google no longer has. 1 page: a document that doesn't exist |
+| Dropbox, Notion, Figma | 6 | 2: a PDF and a design | 0 | 4 pages: a Dropbox link without its key, both Notion pages and a Figma Community file |
+| GitLab, Codeberg | 10 | 1: a project's logo | 8 | 1 page: a project that doesn't exist |
+| Gist, Pastebin | 6 | 0 | 4 | 2 pages that don't exist |
+| arXiv, DOI | 14 | 1: PLOS | 10 | 3 pages: one DOI that doesn't exist, two that ran out of time in this run |
+| Google Calendar | 3 | 0 | 3 | 0 |
 
 ## Mac and Windows · Return to a reply draft
 

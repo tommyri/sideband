@@ -530,6 +530,7 @@ fn codeberg_issues_are_plain_words_from_the_right_person() {
         }
         assert_eq!(facts(&row), says, "{path}");
         assert_eq!(author(&row), None, "{path}");
+        assert_eq!(row.image_url, None, "{path}");
     }
 }
 
