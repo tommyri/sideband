@@ -67,6 +67,10 @@ impl fmt::Debug for SameSource {
 /// second. The capture library repeats a still picture sooner, after 250 ms.
 const QUIET: Duration = Duration::from_millis(300);
 
+/// The least time the capture gets before a picture is repeated. A slow encoder
+/// can use up all of [`QUIET`], and the new picture would then never get through.
+const TURN: Duration = Duration::from_millis(50);
+
 type Reading<'a> = Pin<Box<dyn Future<Output = Captured> + Send + 'a>>;
 type Captured = Result<Option<crate::Frame>, moq_video::Error>;
 
@@ -278,7 +282,7 @@ impl Publisher {
             .last
             .as_ref()
             .filter(|_| self.settles || self.reopening.is_some())
-            .map(|last| last.read + QUIET);
+            .map(|last| (last.read + QUIET).max(Instant::now() + TURN));
         async move {
             match due {
                 Some(due) => tokio::time::sleep_until(due.into()).await,
@@ -654,12 +658,28 @@ mod tests {
             } else if window.0.elapsed() > Drag::STARTS + QUIET {
                 repeats += 1;
             }
-            publisher.encoders.encode(frame).await.unwrap();
         }
         // Viewers lose the picture after a second.
         assert!(longest < Duration::from_secs(1), "{longest:?}");
         assert!(repeats >= 6, "{repeats}");
         assert!(stamps.is_sorted_by(|a, b| a < b), "{stamps:?}");
+    }
+
+    #[tokio::test]
+    async fn a_slow_encoder_does_not_keep_the_resized_window_waiting() {
+        let opener: Opener = Box::new(|_| panic!("the size didn't change"));
+        let first = picture(moq_video::Size::new(640, 360), 0);
+        let capture = Box::new(Closing(Some(first), Instant::now()));
+        let mut publisher = publisher(capture, opener, SameSource::new(|| true)).await;
+        publisher.read().await.unwrap();
+        // Its first picture takes a moment, and each wait for it starts over.
+        let window = Drag(Instant::now().checked_sub(Drag::ENDS).unwrap());
+        publisher.capture = Settling::open(window);
+        for _ in 0..3 {
+            std::thread::sleep(QUIET);
+            let frame = publisher.read().await.unwrap();
+            assert_eq!(frame.size(), window.size().0);
+        }
     }
 
     #[test]
