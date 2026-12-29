@@ -98,6 +98,7 @@ pub fn run() {
         .manage(viewer::Viewers::default())
         .manage(stream::Sharing::default())
         .manage(attachments::Downloads::default())
+        .manage(file_dialog::Chosen::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -200,6 +201,9 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         testing::export_test_report,
         testing::save_problem_report,
         current_app_link,
+        file_dialog::needs_native_picker,
+        file_dialog::choose_files,
+        file_dialog::read_chosen_file,
         profile::pairing::pair_start,
         profile::pairing::pair_join,
         profile::pairing::pair_update,
