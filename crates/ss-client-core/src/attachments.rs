@@ -19,6 +19,17 @@ pub enum ThumbnailSize {
     Medium,
     /// A full card on a high-density screen.
     Large,
+    /// The image viewer, for a picture its reader opened.
+    Viewer,
+}
+impl ThumbnailSize {
+    /// The most bytes the server sends for this size.
+    pub(crate) const fn max_bytes(self) -> usize {
+        match self {
+            Self::Viewer => 1024 * 1024,
+            _ => 512 * 1024,
+        }
+    }
 }
 impl std::fmt::Display for ThumbnailSize {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -26,6 +37,7 @@ impl std::fmt::Display for ThumbnailSize {
             Self::Small => "small",
             Self::Medium => "medium",
             Self::Large => "large",
+            Self::Viewer => "viewer",
         })
     }
 }
@@ -33,7 +45,7 @@ impl std::fmt::Display for ThumbnailSize {
 pub struct Still {
     /// `image/jpeg`, or `image/webp` when it is see-through in places.
     pub mime: &'static str,
-    /// The encoded picture, at most 512 KiB.
+    /// The encoded picture, at most 512 KiB, or 1 MiB for the viewer.
     pub bytes: Vec<u8>,
 }
 impl Client {
@@ -121,7 +133,7 @@ impl AttachmentSession {
             .body(page.to_owned())
             .send()
             .await?;
-        Self::still(response).await
+        Self::still(response, size).await
     }
 
     /// Fetch a normalized still of the card's picture at `index`, counting
@@ -138,10 +150,13 @@ impl AttachmentSession {
             .timeout(std::time::Duration::from_secs(15))
             .send()
             .await?;
-        Self::still(response).await
+        Self::still(response, ThumbnailSize::default()).await
     }
 
-    pub(crate) async fn still(response: reqwest::Response) -> Result<Still, Error> {
+    pub(crate) async fn still(
+        response: reqwest::Response,
+        size: ThumbnailSize,
+    ) -> Result<Still, Error> {
         let response = response.error_for_status()?;
         let mime = match response
             .headers()
@@ -153,7 +168,7 @@ impl AttachmentSession {
             Some("image/webp") => "image/webp",
             _ => return Err(Error::Protocol("invalid thumbnail format")),
         };
-        let bytes = read_bounded(response, 512 * 1024).await?;
+        let bytes = read_bounded(response, size.max_bytes()).await?;
         let genuine = match mime {
             "image/jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
             _ => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
@@ -191,4 +206,44 @@ impl AttachmentSession {
 #[serde(rename_all = "camelCase")]
 struct Uploaded {
     attachment_id: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(mime: &str, length: usize) -> reqwest::Response {
+        let mut body = vec![0; length];
+        body[..3].copy_from_slice(&[0xff, 0xd8, 0xff]);
+        http::Response::builder()
+            .header("content-type", mime)
+            .body(body)
+            .unwrap()
+            .into()
+    }
+
+    #[tokio::test]
+    async fn only_the_viewer_accepts_a_picture_over_512_kib() {
+        const KIB: usize = 1024;
+        for (size, length, accepted) in [
+            (ThumbnailSize::Large, 512 * KIB, true),
+            (ThumbnailSize::Large, 512 * KIB + 1, false),
+            (ThumbnailSize::Viewer, 1024 * KIB, true),
+            (ThumbnailSize::Viewer, 1024 * KIB + 1, false),
+        ] {
+            let still = AttachmentSession::still(response("image/jpeg", length), size).await;
+            assert_eq!(still.is_ok(), accepted, "{size} {length}");
+        }
+        let page = AttachmentSession::still(response("text/html", 9), ThumbnailSize::Viewer);
+        assert!(page.await.is_err());
+    }
+
+    #[test]
+    fn a_size_has_the_same_name_from_the_app_and_to_the_server() {
+        use ThumbnailSize::{Large, Medium, Small, Viewer};
+        for size in [Small, Medium, Large, Viewer] {
+            let name = serde_json::Value::String(size.to_string());
+            assert_eq!(serde_json::from_value::<ThumbnailSize>(name).unwrap(), size);
+        }
+    }
 }

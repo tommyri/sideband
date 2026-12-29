@@ -4,11 +4,13 @@ import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { invokeBridge } from '../../lib/tauri'
+import type { InstalledApp } from '../apps/installed'
 import { PanelButtons, WorkspacePanel, type PanelKind } from './WorkspacePanel'
 import { useVoiceStore } from '../voice/store'
 
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('../chat/navigation', () => ({ navigateMessage: vi.fn() }))
+vi.mock('../apps/InstalledPlace', () => ({ InstalledPlace: () => <p>The owl</p> }))
 
 const view = {
   ownUserId: 'user',
@@ -16,8 +18,17 @@ const view = {
   directMessages: [],
   channels: [{ id: 'lobby', kind: 2, name: 'lobby' }],
 } as unknown as ServerView
-function Harness({ compact = false, connected = true, user = 'user' } = {}) {
+const pip: InstalledApp = {
+  id: 'pip',
+  name: 'Pip',
+  places: ['beside', 'room'],
+  code: '',
+  data: {},
+  save: async () => {},
+}
+function Harness({ compact = false, connected = true, user = 'user', beside = false } = {}) {
   const [panel, setPanel] = useState<PanelKind | null>(null)
+  const [app, setApp] = useState(beside ? pip : undefined)
   const controls = { panel, setPanel, connected }
   return (
     <>
@@ -31,6 +42,8 @@ function Harness({ compact = false, connected = true, user = 'user' } = {}) {
         view={{ ...view, ownUserId: user }}
         members={<button>Mina</button>}
         roomChat={<p>Message history</p>}
+        app={app}
+        closeApp={() => setApp(undefined)}
       />
     </>
   )
@@ -132,4 +145,26 @@ it('clears search state on account switches and closes Search on connection loss
   rerender(<Harness connected={false} user="owen" />)
   expect(screen.queryByRole('complementary')).toBeNull()
   expect(screen.getByRole('button', { name: 'Search messages' })).toBeDisabled()
+})
+
+it.each([false, true])('keeps an app beside chat until it is closed, compact: %s', (compact) => {
+  const { container } = render(<Harness beside compact={compact} />)
+  // It was there from the start, so it takes no focus and covers nothing.
+  expect(document.body).toHaveFocus()
+  const app = screen.getByText('The owl')
+  expect(screen.getByRole('complementary', { name: 'Pip' })).toContainElement(app)
+  expect(container.querySelector('.workspace-panel-scrim')).toBeNull()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(app).toBeVisible()
+
+  toggle('Members')
+  expect(screen.getByRole('complementary', { name: 'Members' })).toBeVisible()
+  expect(app).not.toBeVisible()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  // The same one, still running.
+  expect(screen.getByText('The owl')).toBe(app)
+  expect(app).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Open Pip’s room' })).toBeNull()
+  click('Close Pip')
+  expect(screen.queryByRole('complementary')).toBeNull()
 })

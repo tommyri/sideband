@@ -29,6 +29,7 @@ import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
 import './apps.mjs'
+import './places.mjs'
 import './scenes.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
@@ -57,6 +58,7 @@ import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
+import { checkLinkImages } from './link-images.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
 import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -553,6 +555,12 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkSlowUpload(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
+  })
+  test(`Link images open in the viewer at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkLinkImages(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
   })
   test(`Chat attachments preview, browse and download at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

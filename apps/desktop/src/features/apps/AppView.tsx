@@ -1,9 +1,12 @@
 // Draws what an app shows (#244). Text and buttons look like the rest of
 // Sideband. Inside a scene, the author decides.
 import { LoaderCircle } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { errorText, openChatLink } from '../chat/api'
 import { CardButton } from '../chat/AppCard'
+import { AppPerson } from './AppPerson'
+import { AppTable } from './AppTable'
+import { AppTabs } from './AppTabs'
 import type { Action } from './check'
 import { FAILED, usePresses, type Presses } from './presses'
 import { Scene } from './Scene'
@@ -29,7 +32,7 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
     void openChatLink(link).catch((e) => setError(errorText(e)))
   }
   const { notes, alone } = whereItFailed(parts, presses)
-  const draw = (part: AppPart, at: string) => {
+  const draw = (part: AppPart, at: string): ReactNode => {
     switch (part.kind) {
       case 'text': {
         const failed = notes.has(at)
@@ -59,10 +62,30 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
             {part.parts.map((inner, index) => draw(inner, `${at}.${index}`))}
           </div>
         )
+      case 'person':
+        return <AppPerson key={at} {...{ server, part, openProfile }} />
+      case 'tabs':
+        return (
+          <AppTabs
+            key={at}
+            labels={part.tabs.map((tab) => tab.label)}
+            end={part.end.map((inner, index) => draw(inner, `${at}.end.${index}`))}
+          >
+            {(tab) =>
+              part.tabs[tab]!.parts.map((inner, index) => draw(inner, `${at}.${tab}.${index}`))
+            }
+          </AppTabs>
+        )
+      case 'table':
+        return (
+          <AppTable key={at} part={part}>
+            {(cell, column) => cell.kind !== 'plain' && draw(cell, inTable(at, column, cell))}
+          </AppTable>
+        )
     }
   }
   return (
-    <div className="app-view card-parts" data-offline={offline || undefined}>
+    <div className="app-view app-parts card-parts" data-offline={offline || undefined}>
       {parts.map((part, index) => draw(part, `${index}`))}
       {(alone || error) && (
         <div className="card-text" data-style="note" data-failed role="alert">
@@ -107,28 +130,45 @@ function ActionButton({
 function whereItFailed(parts: AppPart[], presses: Presses) {
   const notes = new Set<string>()
   let alone = false
-  const all = parts.map((part, index) => {
-    const found: { at: string; kind: 'note' | 'action' }[] = []
-    const look = (part: AppPart, at: string) => {
-      if (part.kind === 'action') found.push({ at, kind: 'action' })
-      if (part.kind === 'text' && part.style === 'note') found.push({ at, kind: 'note' })
-      if (part.kind === 'row' || part.kind === 'column')
-        part.parts.forEach((inner, i) => look(inner, `${at}.${i}`))
-    }
-    look(part, `${index}`)
-    return found
-  })
-  all.forEach((found, index) =>
-    found.forEach(({ at, kind }, i) => {
-      if (kind !== 'action' || presses.state(at) !== 'failed') return
-      const isNote = (item: { kind: string }) => item.kind === 'note'
-      const note =
-        found.slice(0, i).filter(isNote).at(-1) ??
-        found.slice(i).find(isNote) ??
-        all[index - 1]?.filter(isNote).at(-1)
-      if (note) notes.add(note.at)
-      else alone = true
-    }),
-  )
+  type Found = { at: string; kind: 'note' | 'action' }[]
+  const isNote = (item: { kind: string }) => item.kind === 'note'
+  const search = (parts: AppPart[], before: string) => {
+    const all = parts.map((part, index) => {
+      const found: Found = []
+      look(part, `${before}${index}`, found)
+      return found
+    })
+    all.forEach((found, index) =>
+      found.forEach(({ at, kind }, i) => {
+        if (kind !== 'action' || presses.state(at) !== 'failed') return
+        const note =
+          found.slice(0, i).filter(isNote).at(-1) ??
+          found.slice(i).find(isNote) ??
+          all[index - 1]?.filter(isNote).at(-1)
+        if (note) notes.add(note.at)
+        else alone = true
+      }),
+    )
+  }
+  const look = (part: AppPart, at: string, found: Found) => {
+    if (part.kind === 'action') found.push({ at, kind: 'action' })
+    else if (part.kind === 'text' && part.style === 'note') found.push({ at, kind: 'note' })
+    else if (part.kind === 'row' || part.kind === 'column')
+      part.parts.forEach((inner, i) => look(inner, `${at}.${i}`, found))
+    else if (part.kind === 'tabs') {
+      part.end.forEach((inner, i) => look(inner, `${at}.end.${i}`, found))
+      part.tabs.forEach((tab, i) => search(tab.parts, `${at}.${i}.`))
+    } else if (part.kind === 'table')
+      part.rows.forEach((row) =>
+        row.forEach((cell, column) => {
+          if (cell?.kind === 'action') found.push({ at: inTable(at, column, cell), kind: 'action' })
+        }),
+      )
+  }
+  search(parts, '')
   return { notes, alone }
 }
+
+/** Rows can move while a press is on its way, so what it does tells them apart. */
+const inTable = (at: string, column: number, cell: object) =>
+  `${at}.${column}.${'action' in cell ? JSON.stringify(cell.action) : ''}`

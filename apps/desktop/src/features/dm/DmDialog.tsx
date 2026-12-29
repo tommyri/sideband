@@ -147,6 +147,7 @@ export function DmDialog({
               Find members
               <input
                 value={query}
+                inputMode="search"
                 disabled={busy}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Display name or username"

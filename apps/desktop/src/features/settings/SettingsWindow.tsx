@@ -176,6 +176,7 @@ function WindowContents({
     <dialog
       ref={dialog}
       className="settings-window"
+      data-asks=""
       aria-hidden={admin || undefined}
       aria-labelledby="settings-window-title"
       onCancel={(event) => {

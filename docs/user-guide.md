@@ -896,6 +896,13 @@ the play button loads the player where supported or opens the video in your
 browser. The player can contact YouTube when you choose to load it.
 Private pages or sites that share little information may show only the link.
 
+Select the image on a preview to open it larger. **Previous**, **Next** and
+the arrow keys go through the images of all links in the message. Zoom with
+**+** and **−**, and press Escape to return to the same place in chat. **Open
+link** opens the shared address. Your server fetches the images, so opening one
+does not contact the website from your computer. Videos and maps keep their
+own buttons.
+
 **Nostr.** Paste a full `nostr:` link to a public profile (`npub` or
 `nprofile`), note (`note` or `nevent`) or article (`naddr`). A card appears
 when your server finds the signed event on a relay. The note, author

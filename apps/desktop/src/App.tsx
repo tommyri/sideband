@@ -8,6 +8,7 @@ import { MemberList } from './components/MemberList'
 import { ServerRail } from './components/ServerRail'
 import { subscribeToClientEvents } from './lib/events'
 import { refreshServers, useAppStore } from './store/app-store'
+import { useOutsideClick } from './lib/outsideClick'
 import { isTauri } from './lib/tauri'
 import { ServerDirectory } from './features/home/ServerDirectory'
 import { ServerHome } from './features/onboarding/ServerHome'
@@ -31,6 +32,7 @@ import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
 
 export default function App() {
+  useOutsideClick()
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
   const hasServers = useAppStore((s) => !!s.servers.length)
   const stats = useAppStore((s) => s.statsOpen)

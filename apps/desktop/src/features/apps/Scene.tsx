@@ -6,6 +6,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -13,12 +14,13 @@ import {
   useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import { initials } from '../../lib/initials'
 import { ParticipantAvatar } from '../channels/ParticipantAvatar'
-import { useVoiceStore } from '../voice/store'
 import { labelPlace, makeRoom, placeNames, type Rect, type Spot } from './arrange'
 import { over, readable, readColor, type Color } from './contrast'
+import { usePeople, type PersonHere } from './people'
 import { FAILED, type Presses } from './presses'
 import {
   join,
@@ -31,7 +33,7 @@ import {
 import './scene.css'
 
 type Kind<K extends Front['kind']> = Extract<Front, { kind: K }>
-type Thing = Extract<Shape, unknown> & { touch: NonNullable<Shape['touch']> }
+type Thing = Shape & { touch: NonNullable<Shape['touch']> }
 
 interface SceneProps {
   server: string
@@ -97,7 +99,7 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
   const still = useSyncExternalStore(watchMotion, () => reduced()?.matches ?? false)
   const font = useSyncExternalStore(watchFonts, () => fonts)
   const { moving, trails } = useMovement(scene, still, size)
-  const { things, byKey } = useMemo(() => findThings(scene.shapes), [scene])
+  const { things, byKey, around } = useMemo(() => findThings(scene.shapes), [scene])
 
   const [x0, y0, w, h] = scene.shows
   const scale = Math.min(size.width / w, size.height / h)
@@ -171,6 +173,8 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
   // Pointing wins over the keyboard. A press that isn't settled stays in view.
   const shown = new Set([pointed || focused].filter(Boolean))
   for (const { key } of stops) if (presses.state(at + key)) shown.add(key)
+  // Pointing only marks what is there to be read. What can be pressed says so.
+  const marked = [focused, byKey.get(pointed)?.touch.action ? '' : pointed]
   const place = (matrix: Matrix) =>
     [
       (size.width - w * scale) / 2 + (matrix[4] - x0) * scale,
@@ -212,6 +216,22 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
         {trails.map(({ key, from, to }) => (
           <path key={key} className="scene-trail" d={`M${from.join(' ')}L${to.join(' ')}`} />
         ))}
+        {marked.map((key, i) => {
+          const thing = byKey.get(key)
+          const rect = layout.things.get(key)
+          if (!thing || !rect || (i && key === focused)) return null
+          const [x, y] = [
+            x0 + (rect.left - (size.width - w * scale) / 2) / scale,
+            y0 + (rect.top - (size.height - h * scale) / 2) / scale,
+          ]
+          const area = {
+            x: x - AIR / scale,
+            y: y - AIR / scale,
+            width: (rect.right - rect.left + 2 * AIR) / scale,
+            height: (rect.bottom - rect.top + 2 * AIR) / scale,
+          }
+          return <Outline key={i} {...{ thing, area, scale }} outer={around.get(key)!} focus={!i} />
+        })}
       </svg>
       <div className="scene-front">
         <Fresh value={size.width > 0}>
@@ -248,7 +268,6 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
                   className="scene-thing"
                   aria-label={more ? `${says}, ${more}` : says}
                   aria-disabled={action && presses.blocked(at + key) ? true : undefined}
-                  data-pointed={(!action && pointed === key) || undefined}
                   style={rect && boxOf(rect)}
                 />
               )
@@ -358,13 +377,89 @@ const keyAt = (target: EventTarget) =>
 
 function findThings(shapes: Shape[]) {
   const things: Thing[] = []
-  const look = (list: Shape[]) => {
+  /** Where the group is that each one is in. */
+  const around = new Map<string, Matrix>()
+  const look = (list: Shape[], outer: Matrix) => {
     for (const shape of list)
-      if (shape.touch) things.push(shape as Thing)
-      else if (shape.kind === 'group') look(shape.shapes)
+      if (shape.touch) {
+        things.push(shape as Thing)
+        around.set(shape.key, outer)
+      } else if (shape.kind === 'group') look(shape.shapes, join(outer, shape.matrix))
   }
-  look(shapes)
-  return { things, byKey: new Map(things.map((thing) => [thing.key, thing])) }
+  look(shapes, STILL)
+  return { things, byKey: new Map(things.map((thing) => [thing.key, thing])), around }
+}
+
+/** Room for an outline, in pixels. */
+const AIR = 8
+
+/** A line around something that has exactly its shape, also when that is many parts. */
+function Outline({
+  thing,
+  outer,
+  area,
+  scale,
+  focus,
+}: {
+  thing: Thing
+  outer: Matrix
+  area: { x: number; y: number; width: number; height: number }
+  scale: number
+  focus: boolean
+}) {
+  const id = useId()
+  const matrix = `matrix(${outer.join(',')})`
+  const around = (wide: number) => <Edges shape={thing} wide={(2 * wide) / scale / sizeOf(outer)} />
+  return (
+    <g className="scene-outline" data-focus={focus || undefined}>
+      {/* Only what is outside the shape shows. */}
+      <mask id={id} maskUnits="userSpaceOnUse" {...area}>
+        <rect {...area} fill="white" stroke="none" />
+        <g transform={matrix} fill="black" stroke="black">
+          <Edges shape={thing} wide={0} />
+        </g>
+      </mask>
+      <g mask={`url(#${id})`}>
+        <g transform={matrix}>
+          {focus && <g data-outer="">{around(5)}</g>}
+          {around(focus ? 3 : 2)}
+        </g>
+      </g>
+    </g>
+  )
+}
+
+const sizeOf = ([a, b]: Matrix) => Math.hypot(a, b) || 1
+
+/** Every edge in a shape, with a line that is `wide` more than it has itself. */
+function Edges({ shape, wide }: { shape: Shape; wide: number }): ReactNode {
+  const { kind, matrix } = shape
+  const transform = `matrix(${matrix.join(',')})`
+  const own = wide / sizeOf(matrix)
+  if (kind === 'group')
+    return (
+      <g transform={transform}>
+        {shape.shapes.map((part) => (
+          <Edges key={part.key} shape={part} wide={own} />
+        ))}
+      </g>
+    )
+  const line = {
+    transform,
+    // Without a colour inside, only the line itself is part of it.
+    fill: shape.fill ? undefined : 'none',
+    strokeWidth: (shape.line ? shape.thick : 0) + own,
+    strokeLinejoin: 'round',
+    strokeLinecap: 'round',
+  } as const
+  switch (kind) {
+    case 'circle':
+      return <circle {...line} r={shape.r} />
+    case 'box':
+      return <rect {...line} width={shape.w} height={shape.h} rx={shape.round || undefined} />
+    case 'path':
+      return <path {...line} d={shape.d} />
+  }
 }
 
 // Words and people -----------------------------------------------------------
@@ -405,16 +500,6 @@ function Words({
       <span style={{ color: look?.color, background: look?.plate }}>{item.text}</span>
     </span>
   )
-}
-
-interface PersonHere {
-  /** "You" for yourself. */
-  title: string
-  name: string
-  you: boolean
-  talks: boolean
-  /** Not in someone who left the server. */
-  member?: { avatar: string | null }
 }
 
 function Person({
@@ -500,35 +585,6 @@ function Person({
       </span>
     </>
   )
-}
-
-function usePeople(server: string, people: Kind<'person'>[]) {
-  const members = useVoiceStore((s) => s.views[server]?.members)
-  const participants = useVoiceStore((s) => s.views[server]?.participants)
-  const own = useVoiceStore((s) => s.views[server]?.ownUserId)
-  const speaking = useVoiceStore((s) => s.speaking[server])
-  return useMemo(() => {
-    const known = new Map(members?.map((member) => [member.id, member]))
-    return new Map<string, PersonHere>(
-      people.map(({ key, user, known: called }) => {
-        const member = known.get(user)
-        const voice = participants?.find(({ userId }) => userId === user)
-        const quiet = voice?.muted || voice?.deafened || voice?.serverMuted
-        const name = member?.displayName || member?.username || called || 'Someone'
-        const you = user === own
-        return [
-          key,
-          {
-            title: you ? 'You' : name,
-            name,
-            you,
-            talks: !!speaking?.includes(user) && !quiet,
-            ...(member && !member.deleted && { member: { avatar: member.avatarId ?? null } }),
-          },
-        ]
-      }),
-    )
-  }, [people, members, participants, own, speaking])
 }
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' })

@@ -11,6 +11,7 @@ app({
     const sum = (i) => prices[i] + prices[i + 1] + prices[i + 2]
     const best = prices.slice(2).reduce((least, _, i) => (sum(i) < sum(least) ? i : least), 0)
     const cheapest = `Cheapest from ${hour(best).slice(0, 2)} to ${hour(best + 3).slice(0, 2)}`
+    if (where === 'line') return { text: cheapest }
     const most = prices.indexOf(Math.max(...prices))
     const scene = {
       title: 'Power tomorrow',

@@ -1826,7 +1826,7 @@ textarea:focus-visible {
 
 .button:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }
 
 @media (max-width: 1390px) {

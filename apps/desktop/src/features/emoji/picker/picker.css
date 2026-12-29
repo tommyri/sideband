@@ -480,7 +480,7 @@
 /* While the server has the upload: the buttons keep focus but do nothing. */
 .emoji-dialog [aria-disabled='true'] {
   opacity: 0.55;
-  cursor: wait;
+  cursor: default;
 }
 .emoji-help,
 .emoji-error {

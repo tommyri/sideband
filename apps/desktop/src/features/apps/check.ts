@@ -39,6 +39,11 @@ export function line(part: Raw, name: string, at: string, most: number): string 
   return value
 }
 
+/** The text on one line, without anything hidden. */
+export function oneLine(value: string): string {
+  return value.normalize('NFC').replace(new RegExp(HIDDEN, 'gu'), ' ').replace(/\s+/g, ' ').trim()
+}
+
 /** What pressing the part does, if anything. */
 export function action(part: Raw, at: string): Action | undefined {
   const name = text(part, 'does', at)
