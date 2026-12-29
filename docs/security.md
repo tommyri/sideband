@@ -398,6 +398,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
 | Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
 | Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 512 KiB output (1 MiB for the image viewer) | image unavailable, link remains usable |
+| Preview images on disk | server | 24 hours and 128 MiB (`previews.image_cache_bytes`) | expired, then oldest, images are removed |
 | Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
@@ -838,9 +839,12 @@ Readers share a bounded in-memory cache of 96 entries for cards, 16 for
 the viewer and 96 for site icons, so at most 67 MiB. An entry holds the result
 for one size of a picture and its alternatives, so a broken main image isn't
 requested again for each reader. Another size is downloaded separately.
-Successful images expire after 24 hours,
+Successful images expire 24 hours after the download,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
+
+Successful images are also [kept on the server's disk](#preview-images-on-disk),
+so a restart doesn't request them again.
 
 The app asks for the viewer's size only when a reader opens an image, or moves
 to it with Previous or Next, so the publisher sees one more request from the
@@ -849,6 +853,45 @@ message, its current links and the reader's access, before and after the
 download. The viewer closes when the message, the link or the previews go
 away. **Open link** in the viewer is the only way from it to the publisher's
 page, and opens the shared URL in the browser.
+
+#### Preview images on disk
+
+The server keeps the images it re-encoded in `<data dir>/thumbnails/`. It never
+stores the publisher's original file, and it doesn't store failures.
+
+- **What a file holds:** the image, its type, the time of the download and a
+  checksum. File names are SHA-256 hashes of the size and the image's
+  addresses. Neither gives an address, a member or a message, and the cache
+  never logs one.
+  Someone who can read the folder can see the images, and can check whether an
+  address they already know is among them. Only the server's account can read
+  the folder on Linux and macOS. On Windows it has the permissions of the data
+  directory.
+- **How long:** 24 hours from the download, as in memory. A restart doesn't
+  extend it. Expired files are removed at the start, every hour, and when they
+  are asked for. Deleting a message or its link stops the image from being
+  served at once, but its file stays until it expires.
+- **How much:** 128 MiB unless `previews.image_cache_bytes` says otherwise,
+  counted in blocks of 4 KiB and including the file being written. The oldest
+  downloads are removed to make room. `0` keeps images in memory only.
+- **What is checked first:** the session, access to the conversation, the
+  link in the message, the preview switch and the host rules, exactly as
+  for a download. The image is kept under a hash of the host rules it was
+  downloaded with, because its address may have redirected through other
+  sites. When the rules change, the next start removes every kept image, so
+  one that came from or through a newly denied site can't be served.
+  Turning previews off removes them too.
+- **When something goes wrong:** a file is written under a temporary name and
+  renamed when it is complete. A file that is damaged, too large or
+  unreadable is removed and the image is downloaded again. If the disk is full
+  or can't be written, the server logs one warning and uses memory only until
+  a write succeeds.
+
+Pictures in the preview of a webhook post are kept in memory only, because
+the post may never be sent. Backups don't include the folder. To clear it, see
+[Preview images on disk](self-hosting.md#preview-images-on-disk).
+
+#### Pictures from particular providers
 
 Some providers need care so a picture is never passed off as something else.
 Sideband only uses what they answer to an ordinary request without an account.

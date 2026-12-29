@@ -6,6 +6,7 @@
 //! host lists (`*.example.com` matches a suffix).
 
 mod bluesky;
+mod disk;
 mod extract;
 mod fetch;
 mod files;
@@ -258,5 +259,7 @@ fn split_hosts(value: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod tests;

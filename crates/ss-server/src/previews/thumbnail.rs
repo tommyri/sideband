@@ -1,8 +1,10 @@
 //! Message-authorized thumbnails. Cache only normalized still images, in
-//! memory, shared across readers of this server. Never store credentials.
+//! memory and on [`disk`], shared across readers of this server. Never store
+//! credentials.
 use std::{
     collections::HashMap,
     io::Cursor,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -17,13 +19,20 @@ use reqwest::Url;
 use serde::Deserialize;
 use tokio::sync::{OnceCell, OwnedSemaphorePermit, Semaphore};
 
-use super::{Fetcher, load_config};
+use super::{
+    Fetcher, PreviewConfig,
+    disk::{self, Disk},
+    load_config,
+};
 use crate::{
     db,
     image_header::{self, ImageHeader},
 };
 
+/// Counted from the download, wherever the image is kept.
 const TTL: Duration = Duration::from_hours(24);
+/// How often expired images are removed from the disk.
+const SWEEP: Duration = Duration::from_hours(1);
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most addresses tried for one picture.
 const MAX_ATTEMPTS: usize = 4;
@@ -58,6 +67,17 @@ impl Size {
             Self::Medium => (640, 960),
             Self::Large => (1040, 1560),
             Self::Viewer => (1600, 1200),
+        }
+    }
+
+    /// Tells the sizes of a picture apart on disk.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Icon => "icon",
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Large => "large",
+            Self::Viewer => "viewer",
         }
     }
 
@@ -100,20 +120,16 @@ pub(crate) struct Still {
 #[derive(Default)]
 struct Entry {
     // A single download for concurrent readers. Cancellation leaves the cell
-    // uninitialized, so a subsequent reader can take over.
+    // uninitialized, so a subsequent reader can take over. The time is when
+    // the result expires.
     value: OnceCell<(Instant, Option<Still>)>,
 }
 
 impl Entry {
     fn fresh(&self) -> bool {
-        self.value.get().is_some_and(|(at, image)| {
-            let ttl = if image.is_some() {
-                TTL
-            } else {
-                Duration::from_secs(1)
-            };
-            at.elapsed() < ttl
-        })
+        self.value
+            .get()
+            .is_some_and(|(until, _)| Instant::now() < *until)
     }
 }
 
@@ -122,8 +138,10 @@ pub(crate) struct Thumbnails {
     slots: Arc<Semaphore>,
     timeout: Duration,
     client: OnceCell<Option<Fetcher>>,
+    disk: Option<Arc<Disk>>,
 }
 
+/// Keeps images in memory only.
 impl Default for Thumbnails {
     fn default() -> Self {
         Self {
@@ -131,11 +149,47 @@ impl Default for Thumbnails {
             slots: Arc::new(Semaphore::new(2)),
             timeout: FETCH_TIMEOUT,
             client: OnceCell::new(),
+            disk: None,
         }
     }
 }
 
 impl Thumbnails {
+    /// Also keeps images in `folder`, in at most `bytes`. With previews off or
+    /// no bytes, removes what an earlier run kept there.
+    pub(crate) async fn open(pool: &db::Pool, folder: PathBuf, bytes: u64) -> Self {
+        Self::with_config(load_config(pool).await, folder, bytes).await
+    }
+
+    pub(super) async fn with_config(cfg: PreviewConfig, folder: PathBuf, bytes: u64) -> Self {
+        let policy = (cfg.enabled && bytes > 0).then(|| disk::policy(&cfg.allow, &cfg.deny));
+        let disk = tokio::task::spawn_blocking(move || {
+            let Some(policy) = policy else {
+                disk::clear(&folder, None);
+                return None;
+            };
+            Some(Arc::new(Disk::open(&folder, &policy, bytes, TTL, now())))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(disk) = &disk {
+            let disk = Arc::downgrade(disk);
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(SWEEP).await;
+                    let Some(disk) = disk.upgrade() else { break };
+                    let _ = tokio::task::spawn_blocking(move || disk.sweep(now())).await;
+                }
+            });
+        }
+        Self {
+            client: OnceCell::from(client(cfg)),
+            disk,
+            ..Self::default()
+        }
+    }
+
     /// The caller must check the message, current URL and visibility before
     /// and after awaiting this method. Never pass a client-provided image URL,
     /// except from a webhook post its manager is previewing. `images` are
@@ -149,13 +203,7 @@ impl Thumbnails {
     ) -> Option<Still> {
         let client = self
             .client
-            .get_or_init(|| async {
-                let cfg = load_config(pool).await;
-                cfg.enabled.then(|| {
-                    Fetcher::new(cfg.lookup, cfg.allow_loopback, cfg.allow, cfg.deny)
-                        .with_relays(cfg.relays, cfg.discovery)
-                })
-            })
+            .get_or_init(|| async { client(load_config(pool).await) })
             .await
             .as_ref()?;
         if !client.allows(page) {
@@ -165,7 +213,7 @@ impl Thumbnails {
             .iter()
             .filter(|image| client.allows(image))
             .filter_map(|image| Url::parse(image).ok())
-            .filter(valid_url)
+            .filter(|url| client.image_url(url))
             .take(MAX_ATTEMPTS)
             .collect();
         self.fetch(client, &urls, size).await
@@ -173,16 +221,21 @@ impl Thumbnails {
 
     /// The first of `urls` that gives a picture. The result is kept for the
     /// whole list, so a broken first address isn't asked again for each reader.
+    /// `client` must have the host rules the disk cache was opened with.
     pub(super) async fn fetch(&self, client: &Fetcher, urls: &[Url], size: Size) -> Option<Still> {
         if urls.is_empty() {
             return None;
         }
         // An address never contains a space.
         let key = urls.iter().map(Url::as_str).collect::<Vec<_>>().join(" ");
+        let name = disk::name(size.name(), &key);
         let entry = self.entry((size, key))?;
         entry
             .value
             .get_or_init(|| async {
+                if let Some((still, left)) = self.recall(&name, size).await {
+                    return (Instant::now() + left, Some(still));
+                }
                 let deadline = Instant::now() + self.timeout;
                 let mut result = None;
                 for (index, url) in urls.iter().enumerate() {
@@ -208,11 +261,29 @@ impl Thumbnails {
                         break;
                     }
                 }
-                (Instant::now(), result)
+                let Some(still) = result else {
+                    return (Instant::now() + Duration::from_secs(1), None);
+                };
+                self.remember(name, still.clone()).await;
+                (Instant::now() + TTL, Some(still))
             })
             .await
             .1
             .clone()
+    }
+
+    async fn recall(&self, name: &str, size: Size) -> Option<(Still, Duration)> {
+        let (disk, name) = (self.disk.clone()?, name.to_owned());
+        tokio::task::spawn_blocking(move || disk.read(&name, size.max_bytes(), now()))
+            .await
+            .ok()?
+    }
+
+    async fn remember(&self, name: String, still: Still) {
+        if let Some(disk) = self.disk.clone() {
+            let write = move || disk.write(&name, &still, now());
+            let _ = tokio::task::spawn_blocking(write).await;
+        }
     }
 
     fn entry(&self, key: (Size, String)) -> Option<Arc<Entry>> {
@@ -227,7 +298,7 @@ impl Thumbnails {
         if room().count() >= key.0.max_entries() {
             let oldest = room()
                 .filter_map(|(k, v)| Some((k, v.value.get()?.0)))
-                .min_by_key(|(_, at)| *at)?
+                .min_by_key(|(_, until)| *until)?
                 .0
                 .clone();
             entries.remove(&oldest);
@@ -236,6 +307,17 @@ impl Thumbnails {
         entries.insert(key, entry.clone());
         Some(entry)
     }
+}
+
+fn client(cfg: PreviewConfig) -> Option<Fetcher> {
+    cfg.enabled.then(|| {
+        Fetcher::new(cfg.lookup, cfg.allow_loopback, cfg.allow, cfg.deny)
+            .with_relays(cfg.relays, cfg.discovery)
+    })
+}
+
+fn now() -> i64 {
+    ss_core::Timestamp::now().as_millis()
 }
 
 async fn attempt(
@@ -538,6 +620,41 @@ mod tests {
         assert!(cache.fetch(&client, &urls, Size::Medium).await.is_some());
     }
 
+    #[tokio::test]
+    async fn a_picture_from_the_disk_keeps_its_age() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = PreviewConfig::default();
+        let policy = disk::policy(&cfg.allow, &cfg.deny);
+        let url = Url::parse("https://unreachable.invalid/a.png").unwrap();
+        let picture = Still {
+            mime: "image/webp",
+            bytes: Bytes::from_static(b"picture"),
+        };
+        let hour = 60 * 60 * 1000;
+        for (hours, shown) in [(23, true), (25, false)] {
+            let name = disk::name(Size::Medium.name(), url.as_str());
+            Disk::open(dir.path(), &policy, 1 << 20, TTL, now()).write(
+                &name,
+                &picture,
+                now() - hours * hour,
+            );
+            let cfg = PreviewConfig::default();
+            let cache = Thumbnails::with_config(cfg, dir.path().into(), 1 << 20).await;
+            let client = cache.client.get().unwrap().as_ref().unwrap();
+            let urls = std::slice::from_ref(&url);
+            let found = cache.recall(&name, Size::Medium).await;
+            assert_eq!(found.is_some(), shown, "{hours} hours");
+            if shown {
+                let found = cache.fetch(client, urls, Size::Medium).await;
+                assert_eq!(found.as_ref(), Some(&picture));
+                let entries = cache.entries.lock();
+                let until = entries.values().next().unwrap().value.get().unwrap().0;
+                let left = until.duration_since(Instant::now());
+                assert!(left <= Duration::from_hours(1), "{left:?}");
+            }
+        }
+    }
+
     #[test]
     fn memory_bound_holds_even_when_every_slot_is_in_flight() {
         for size in [Size::Medium, Size::Viewer] {
@@ -565,7 +682,7 @@ mod tests {
                 mime: "image/jpeg",
                 bytes: Bytes::new(),
             };
-            let _ = entry.value.set((Instant::now(), Some(picture)));
+            let _ = entry.value.set((Instant::now() + TTL, Some(picture)));
         };
         for i in 0..Size::Large.max_entries() {
             keep(Size::Large, i);

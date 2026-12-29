@@ -69,6 +69,8 @@ pub fn manager_router(
         .with_state(ManagerState {
             callers: AuditState { auth, perms },
             webhooks,
+            // In memory only: a draft that is never posted leaves no picture
+            // on the disk.
             thumbnails: Arc::default(),
         })
 }

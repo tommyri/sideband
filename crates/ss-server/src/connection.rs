@@ -126,6 +126,7 @@ pub struct Server {
     registry: Arc<ConnectionRegistry>,
     bus: EventBus,
     files: storage::Store,
+    thumbnails: Arc<crate::previews::Thumbnails>,
     stop: watch::Sender<bool>,
     connects: KeyedLimiter<IpAddr>,
     hellos: KeyedLimiter<IpAddr>,
@@ -157,6 +158,15 @@ impl Server {
     #[must_use]
     pub fn with_gifbox_key(mut self, key: Option<String>) -> Self {
         self.messages.gifbox = key.and_then(crate::http::gifs::Provider::new);
+        self
+    }
+
+    /// Keeps preview images in `folder` across restarts, in at most `bytes`.
+    /// Call it after the preview settings are saved: it reads the host rules.
+    #[must_use]
+    pub async fn with_thumbnail_cache(mut self, folder: std::path::PathBuf, bytes: u64) -> Self {
+        let cache = crate::previews::Thumbnails::open(&self.pool, folder, bytes).await;
+        self.thumbnails = Arc::new(cache);
         self
     }
 
@@ -220,6 +230,7 @@ impl Server {
                 bots,
             ),
             files,
+            thumbnails: Arc::default(),
             perms,
             voice,
             media,
@@ -279,7 +290,8 @@ impl Server {
         let perms = Arc::clone(&self.perms);
         // Attachment and emoji uploads share the upload rate and transfers.
         let uploads = crate::http::attachments::Shared::new(&self.files);
-        crate::http::messages::router(Arc::clone(&auth), Arc::clone(&perms))
+        let thumbnails = Arc::clone(&self.thumbnails);
+        crate::http::messages::router_with(Arc::clone(&auth), Arc::clone(&perms), thumbnails)
             .merge(crate::http::gifs::router(
                 Arc::clone(&auth),
                 self.messages.gifbox.clone(),

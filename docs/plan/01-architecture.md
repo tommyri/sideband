@@ -238,4 +238,6 @@ Profile numbers, the processing chain, and the jitter target are in
 - The server fetches link metadata under a five-second deadline and a 1 MiB
   cap per document. It checks host policy and public DNS answers at every
   hop. Readers request static thumbnails through the authenticated server
-  with a message ID and page URL. See [preview limits](../security.md#9-link-previews-ssrf).
+  with a message ID and page URL. The server keeps the thumbnails it made
+  for 24 hours, in memory and within a size limit in `thumbnails/` in the data
+  directory. See [preview limits](../security.md#9-link-previews-ssrf).
