@@ -25,6 +25,8 @@ use super::{
 const DAY: Duration = Duration::from_hours(24);
 const HOUR: Duration = Duration::from_hours(1);
 const MAX_ALTERNATES: usize = 2;
+/// The kind of a link to a file the app cannot show.
+const FILE: &str = "file";
 
 /// Fetches, caches, and publishes previews for `job`.
 pub(crate) async fn enrich(
@@ -146,28 +148,30 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     }
     let page = fetcher
         .load(url, "text/html,application/xhtml+xml", deadline)
-        .await
-        .ok()?;
+        .await;
+    let shared = reqwest::Url::parse(url).ok()?;
+    let page = match page {
+        Ok(page) if !login_wall(&shared, &page.url) => page,
+        // Some sites turn servers away and still describe a public page to them.
+        _ => return described(fetcher, &provider_endpoint(&shared)?, deadline).await,
+    };
     if page.json {
         return None;
     }
-    if let Some(kind) = page.media {
-        let filename = page
-            .url
-            .path_segments()?
-            .next_back()?
-            .chars()
-            .take(180)
-            .collect::<String>();
+    let landed = landed(&shared, &page.url);
+    if let Some(file) = page.file {
         return Some(Card {
-            title: Some(if filename.is_empty() {
-                kind.to_owned()
-            } else {
-                filename
-            }),
-            image: (kind == "image").then(|| page.url.to_string()),
+            title: Some(file.name),
+            image: (file.shown == "image").then(|| page.url.to_string()),
             details: v1::LinkDetails {
-                kind: Some(format!("direct-{kind}")),
+                kind: Some(match file.shown {
+                    "file" => FILE.to_owned(),
+                    media => format!("direct-{media}"),
+                }),
+                facts: vec![file.about.to_owned()],
+                format: Some(file.format),
+                size: file.size,
+                landed,
                 ..Default::default()
             },
             ..Card::default()
@@ -184,8 +188,53 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
         parse::merge_oembed(&mut card, &doc.body, &doc.url);
     }
     provider_labels(&mut card, &page.url, &page.body);
+    card.details.landed = landed;
     card.oembed = None;
     Some(card)
+}
+
+/// The site a link ends on, when a redirect left the one that was shared.
+/// Another part of the same site, such as `www`, is not worth a mention.
+fn landed(shared: &reqwest::Url, page: &reqwest::Url) -> Option<String> {
+    let host = |url: &reqwest::Url| Some(url.host_str()?.trim_start_matches("www.").to_owned());
+    let (from, to) = (host(shared)?, host(page)?);
+    let within = |a: &str, b: &str| {
+        a.strip_suffix(b)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    };
+    (!within(&from, &to) && !within(&to, &from)).then_some(to)
+}
+
+/// A card from a known oEmbed endpoint alone.
+pub(super) async fn described(
+    fetcher: &Fetcher,
+    endpoint: &str,
+    deadline: Instant,
+) -> Option<Card> {
+    let answer = fetcher
+        .load(endpoint, "application/json", deadline)
+        .await
+        .ok()?;
+    let mut card = Card::default();
+    if json_body(&answer) {
+        parse::merge_oembed(&mut card, &answer.body, &answer.url);
+    }
+    card.title.is_some().then_some(card)
+}
+
+/// Whether the site sent a visitor without an account somewhere to sign in.
+/// A page that was shared at such an address is left to its title.
+fn login_wall(shared: &reqwest::Url, page: &reqwest::Url) -> bool {
+    let last = |url: &reqwest::Url| {
+        let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+        path.rsplit('/').next().unwrap_or_default().to_owned()
+    };
+    let end = last(page);
+    end != last(shared)
+        && matches!(
+            end.as_str(),
+            "login" | "log-in" | "signin" | "sign-in" | "sign_in" | "authwall" | "servicelogin"
+        )
 }
 
 fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
@@ -233,6 +282,12 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
 // Reconstruct only recognized public resource identifiers. Do not forward share
 // tokens, fragments or unrelated query parameters to a provider endpoint.
 fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'@'))
+    };
     let host = url
         .host_str()?
         .strip_prefix("www.")
@@ -240,8 +295,7 @@ fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
     let segments = url.path_segments()?.collect::<Vec<_>>();
     let (endpoint, canonical) = match (host, segments.as_slice()) {
         ("x.com" | "twitter.com", [user, "status", id, ..])
-            if !id.is_empty()
-                && id.bytes().all(|c| c.is_ascii_digit())
+            if digits(id)
                 && !user.is_empty()
                 && user.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') =>
         {
@@ -274,6 +328,36 @@ fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
                 format!("https://www.youtube.com/watch?v={id}"),
             )
         }
+        ("tiktok.com", [user, "video" | "photo", id])
+            if user.starts_with('@') && plain(user) && digits(id) =>
+        {
+            (
+                "https://www.tiktok.com/oembed",
+                format!("https://www.tiktok.com/{user}/video/{id}"),
+            )
+        }
+        ("flickr.com", ["photos", user, id, ..]) if plain(user) && digits(id) => (
+            "https://www.flickr.com/services/oembed/",
+            format!("https://www.flickr.com/photos/{user}/{id}/"),
+        ),
+        ("vimeo.com", [id]) if digits(id) => (
+            "https://vimeo.com/api/oembed.json",
+            format!("https://vimeo.com/{id}"),
+        ),
+        ("soundcloud.com", [user, track]) if plain(user) && plain(track) => (
+            "https://soundcloud.com/oembed",
+            format!("https://soundcloud.com/{user}/{track}"),
+        ),
+        (
+            "open.spotify.com",
+            [
+                kind @ ("track" | "album" | "artist" | "playlist" | "show" | "episode"),
+                id,
+            ],
+        ) if plain(id) => (
+            "https://open.spotify.com/oembed",
+            format!("https://open.spotify.com/{kind}/{id}"),
+        ),
         _ => return None,
     };
     let mut target = reqwest::Url::parse(endpoint).ok()?;
@@ -289,11 +373,12 @@ fn json_body(doc: &Document) -> bool {
 }
 
 fn stored(url: &str, mut card: Card) -> NewLinkPreview {
-    if !parse::useful(card.title.as_deref()) {
+    if !parse::shows(card.title.as_deref(), Some(&card.details)) {
         return failed(url);
     }
     let allowed = |s: &str| reqwest::Url::parse(s).is_ok_and(|u| super::thumbnail::valid_url(&u));
     card.details.avatar = card.details.avatar.filter(|s| allowed(s));
+    card.details.icon = card.details.icon.filter(|s| allowed(s));
     card.alternates.retain(|s| allowed(s));
     card.details.images.retain(|s| allowed(s));
     // Take the next address of the main image, then another photo, when the
@@ -369,6 +454,11 @@ mod tests {
             "https://x.com/liv/status/123",
             "https://youtu.be/5bGjW7d37oE",
             "https://bsky.app/profile/liv.test/post/abc",
+            "https://www.tiktok.com/@liv.test/video/6718335390845095173",
+            "https://www.flickr.com/photos/nasa_commons/9457848651/in/album-1",
+            "https://vimeo.com/76979871",
+            "https://soundcloud.com/liv/low-tide",
+            "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
         ] {
             let url = reqwest::Url::parse(&format!("{input}?private=yes#secret")).unwrap();
             let endpoint = super::provider_endpoint(&url).unwrap();
@@ -378,8 +468,46 @@ mod tests {
         for input in [
             "https://x.com.evil.test/liv/status/123",
             "https://youtube.com/watch?v=bad",
+            // A private share has its key in the path.
+            "https://vimeo.com/76979871/a1b2c3d4e5",
+            "https://soundcloud.com/liv/low-tide/s-AbCdEf",
+            "https://www.tiktok.com/@liv/live",
+            "https://open.spotify.com/user/liv",
         ] {
             assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
+        }
+    }
+
+    #[test]
+    fn only_being_sent_to_a_login_page_is_a_wall() {
+        let wall = |shared: &str, page: &str| {
+            let url = |s: &str| reqwest::Url::parse(&format!("https://site.test/{s}")).unwrap();
+            super::login_wall(&url(shared), &url(page))
+        };
+        assert!(wall("feed", "uas/login?next=feed"));
+        assert!(wall("in/liv", "authwall"));
+        assert!(!wall("docs/cli/login", "docs/cli/login/"));
+        assert!(!wall("old", "blog/login-pages-done-right"));
+    }
+
+    #[test]
+    fn a_short_link_says_where_it_leads() {
+        let landed = |shared: &str, page: &str| {
+            let url = |s: &str| reqwest::Url::parse(&format!("https://{s}/a")).unwrap();
+            super::landed(&url(shared), &url(page))
+        };
+        assert_eq!(
+            landed("tinyurl.com", "www.visitbergen.com").as_deref(),
+            Some("visitbergen.com")
+        );
+        assert_eq!(landed("notbbc.com", "bbc.com").as_deref(), Some("bbc.com"));
+        for (shared, page) in [
+            ("nrk.no", "www.nrk.no"),
+            ("www.nrk.no", "nrk.no"),
+            ("wikipedia.org", "en.wikipedia.org"),
+            ("m.site.test", "site.test"),
+        ] {
+            assert_eq!(landed(shared, page), None, "{shared} {page}");
         }
     }
 

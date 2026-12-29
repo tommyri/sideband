@@ -1,7 +1,10 @@
 import type { BridgePreview } from '../../lib/generated/BridgePreview'
 import type { ThumbnailSize } from './attachments'
+import type { timeFormats } from '../display/time'
 import { parseInvitationLink } from '../onboarding/invitation-link'
 import { nostrLink, safeLink } from './rich-model'
+
+type Details = NonNullable<BridgePreview['details']>
 
 // Match providers by exact host. Page-supplied site names cannot choose the
 // provider, control where a click goes or supply the embedded player URL.
@@ -36,8 +39,9 @@ const hosts: Record<string, string> = {
   'redd.it': 'Reddit',
   'github.com': 'GitHub',
 }
+const withoutWww = (host: string) => host.replace(/^www\./, '')
 export function provider(url: URL) {
-  const host = url.hostname.replace(/^www\./, '')
+  const host = withoutWww(url.hostname)
   if (url.protocol === 'nostr:') return 'Nostr'
   if (url.protocol === 'sideband:') return 'Sideband'
   if (host === 'google.com' && /^\/maps(?:\/|$)/.test(url.pathname)) return 'Google Maps'
@@ -50,6 +54,61 @@ export function timeLabel(seconds: number) {
     .filter((n) => n !== null)
     .map((n, i) => String(n).padStart(i ? 2 : 1, '0'))
     .join(':')
+}
+/**
+ * When an event starts: “Sat 12 Jun, 20:00”. Doors open at the time written
+ * for the venue, wherever the reader is. A time in UTC, or of something
+ * online, is the reader's own.
+ */
+export function startLabel(value: string, online: boolean, time: ReturnType<typeof timeFormats>) {
+  const [, day, clock, zone] =
+    /^(\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d)[\d:.]*(Z|[+-]\d\d:?\d\d)?)?$/.exec(value) ?? []
+  if (!day) return ''
+  const at = new Date(
+    clock && zone && (online || zone === 'Z') ? value : `${day}T${clock ?? '00:00'}`,
+  )
+  if (!Number.isFinite(+at)) return ''
+  return time.weekday.format(at) + (clock ? ', ' + time.clock.format(at) : '')
+}
+/** “2.4 MB”, counted the way websites and file managers do. */
+function sizeLabel(bytes: number) {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB']
+  let unit = 0
+  while (bytes >= 999.5 && unit < units.length - 1) {
+    bytes /= 1000
+    unit++
+  }
+  return `${bytes < 99.95 && unit > 1 ? Number(bytes.toFixed(1)) : Math.round(bytes)} ${units[unit]}`
+}
+/**
+ * The line of short facts on a card, or nothing when the site has none. A
+ * full card has the author beside the site already.
+ */
+export function factLine(
+  details: Details | undefined,
+  time: ReturnType<typeof timeFormats>,
+  full = false,
+) {
+  if (!details) return ''
+  const { facts, starts, kind, author, size } = details
+  return [
+    starts && startLabel(starts, facts.includes('Online'), time),
+    kind === 'book' && !full && author,
+    ...facts,
+    size && sizeLabel(size),
+  ]
+    .filter(Boolean)
+    .join('   ·   ')
+}
+// These have dates of their own, which are not when the page was written.
+const undated = new Set(['book', 'event', 'movie', 'musicrecording', 'product'])
+/** The day a page was published: “12 Jun 2026”. */
+export function publishedLabel(details: Details | undefined, time: ReturnType<typeof timeFormats>) {
+  const { published, kind } = details ?? {}
+  if (!published || undated.has(kind ?? '') || !/^\d{4}-\d\d-\d\d/.test(published)) return ''
+  // A day on its own is that day everywhere.
+  const at = new Date(published.length === 10 ? published + 'T00:00' : published)
+  return Number.isFinite(+at) ? time.mediumDate.format(at) : ''
 }
 export function youtube(url: URL) {
   if (provider(url) !== 'YouTube') return
@@ -176,6 +235,11 @@ const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch'])
 const videoKinds = new Set(['direct-video', 'shared-video', 'video', 'videoobject', 'video.other'])
 export const isMusic = (site: string) => music.has(site)
 
+function host(value?: string | null) {
+  const url = value ? 'https://' + value + '/' : ''
+  return URL.canParse(url) && new URL(url).host === value ? new URL(url) : null
+}
+
 /** What a link's card looks like, or null when it has no safe destination. */
 export function cardFace(
   preview: BridgePreview,
@@ -187,7 +251,12 @@ export function cardFace(
   if (!url || (!invite && !/^(?:https?|nostr):/.test(url))) return null
   const { details: d, imageUrl } = preview
   const parsed = new URL(url)
-  const site = invite ? 'Sideband' : provider(parsed)
+  const shared = invite ? 'Sideband' : provider(parsed)
+  // A short link is named after the site it leads to, which only the server's
+  // own redirect check can say. A provider's short links are its own.
+  const landed = shared === withoutWww(parsed.hostname) && host(d?.landed)
+  const site = landed ? provider(landed) : shared
+  const file = d?.kind === 'file'
   const post = social.has(site) || d?.kind === 'socialmediaposting'
   const map = site === 'Google Maps'
   const album = site === 'Google Photos'
@@ -195,7 +264,8 @@ export function cardFace(
   const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')
   const layout = invite
     ? 'invite'
-    : secondary ||
+    : file ||
+        secondary ||
         compact.has(site) ||
         short ||
         ((map || album) && !imageUrl) ||
@@ -228,6 +298,10 @@ export function cardFace(
     album,
     short,
     layout,
+    /** The shared site, when the link leads to another one. */
+    via: landed ? shared : null,
+    /** The format of a linked file, in place of a picture. */
+    format: file ? d.format : null,
     name: preview.title || site,
     /** How many images it shows, apart from a portrait. */
     count,

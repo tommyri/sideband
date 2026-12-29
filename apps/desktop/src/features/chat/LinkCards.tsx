@@ -22,9 +22,11 @@ import { focusComposer } from './navigation'
 import { LinkViewer, type Copy, type LinkImage } from './LinkViewer'
 import {
   cardFace,
+  factLine,
   isMusic,
   messageCards,
   previewLinks,
+  publishedLabel,
   thumbnailSize,
   timeLabel,
   youtube,
@@ -65,6 +67,52 @@ function Mark({ site }: { site: string }) {
   const Icon =
     site === 'SoundCloud' ? Cloud : isMusic(site) ? Music : site === 'Steam' ? Gamepad2 : Globe
   return <Icon size={16} aria-hidden />
+}
+
+// The sites with a drawing of their own in `Mark`.
+const drawn = new Set([
+  'Google Maps',
+  'Google Photos',
+  'YouTube',
+  'Bluesky',
+  'X',
+  'Nostr',
+  'Sideband',
+  'SoundCloud',
+  'Spotify',
+  'Apple Music',
+  'Steam',
+])
+function SiteMark({ source, site }: { source: CardSource; site: string }) {
+  return source.preview.details?.icon && !drawn.has(site) ? (
+    <SiteIcon {...source} site={site} />
+  ) : (
+    <Mark site={site} />
+  )
+}
+/** The site's own icon. The globe stays until it is there, or when it isn't. */
+function SiteIcon({ server, message, preview, site }: CardSource & { site: string }) {
+  const { url } = preview
+  const load = useCallback(
+    (signal: AbortSignal) => previewImage(signal, server, { message, url, slot: 4, size: 'icon' }),
+    [server, message, url],
+  )
+  const { container, media, fail } = useVisibleBlob(load)
+  const [shown, setShown] = useState<Fit>()
+  return (
+    <span className="link-icon" data-fit={media?.url && shown} ref={container}>
+      {media?.url ? (
+        <img
+          src={media.url}
+          alt=""
+          onLoad={({ currentTarget }) => setShown(fit(currentTarget, media.mime === 'image/webp'))}
+          onError={fail}
+        />
+      ) : (
+        <Mark site={site} />
+      )}
+    </span>
+  )
 }
 
 export function DraftLinks({
@@ -256,6 +304,7 @@ function Card({
   setHide: (hide: boolean) => void
   enlarge: (slot: number) => Enlarge | undefined
 }) {
+  const time = useTime()
   const [error, setError] = useState('')
   const [play, setPlay] = useState(false)
   const moveFocus = useRef(false)
@@ -281,7 +330,7 @@ function Card({
 
   const { preview } = source
   const { details: d, description, imageUrl } = preview
-  const { url, parsed, site, post, map, album, short, layout, name, count } = face
+  const { url, parsed, site, via, format, post, map, album, short, layout, name, count } = face
   const video = youtube(parsed)
   const profile =
     post &&
@@ -300,6 +349,7 @@ function Card({
           : d?.kind === 'shared-photo'
             ? 'Shared photo'
             : 'Shared album'),
+    layout === 'article' && publishedLabel(d, time),
   ]
     .filter(Boolean)
     .join('   ·   ')
@@ -348,9 +398,10 @@ function Card({
   )
   const sourceLine = (
     <div className="link-source">
-      <Mark site={site} />
+      <SiteMark source={source} site={site} />
       <span>
         {site}
+        {via ? '   ·   via ' + via : ''}
         {extra && layout !== 'compact' ? '   ·   ' + extra : ''}
       </span>
       <ArrowUpRight size={14} aria-hidden />
@@ -360,9 +411,8 @@ function Card({
   const summary =
     layout === 'compact' && map
       ? [description, 'Open in Maps'].filter(Boolean).join(' · ')
-      : layout === 'compact' && extra
-        ? extra
-        : description
+      : (layout === 'compact' && (factLine(d, time) || extra)) || description
+  const facts = layout === 'article' && factLine(d, time, true)
   const detail = summary && summary !== name ? <p>{summary}</p> : null
 
   return (
@@ -393,8 +443,8 @@ function Card({
               {d?.handle && <small>{d.handle}</small>}
             </div>
             <div className="link-site">
-              <Mark site={site} />
-              {site !== 'X' && site}
+              <SiteMark source={source} site={site} />
+              {via ? site + ' · via ' + via : site !== 'X' && site}
             </div>
           </div>
           {description && description !== author && <p>{description}</p>}
@@ -444,6 +494,7 @@ function Card({
         <>
           {sourceLine}
           {headline}
+          {facts && <strong>{facts}</strong>}
           {detail}
           {gallery}
         </>
@@ -458,6 +509,10 @@ function Card({
               referrerPolicy="strict-origin"
               allowFullScreen
             />
+          ) : format ? (
+            <div className="link-art link-file" aria-hidden>
+              {format}
+            </div>
           ) : (
             gallery
           )}

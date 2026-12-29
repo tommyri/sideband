@@ -82,6 +82,28 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
             Vec::new(),
         ),
         "/login" => (200, "text/html", String::new(), br#"<title>Log in to X / X</title><meta property="og:image" content="https://cdn.example/logo.png">"#.to_vec()),
+        "/short" => (
+            301,
+            "text/html",
+            format!("Location: http://landed.test:{port}/story\r\n"),
+            Vec::new(),
+        ),
+        "/story" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<title>Story</title><link rel="icon" href="/favicon.ico">
+                <link rel="icon" sizes="16x16" href="https://landed.test/16.png">
+                <link rel="apple-touch-icon" href="https://landed.test/touch.png?a=1&amp;b=2">
+                <link rel="icon" type="image/svg+xml" sizes="any" href="https://landed.test/x">"#
+                .to_vec(),
+        ),
+        "/programme" => (
+            200,
+            "application/pdf",
+            "Content-Disposition: inline; filename=\"login.pdf\"\r\n".into(),
+            vec![b'%'; 3000],
+        ),
         "/icon" => (200, "text/html", String::new(), br#"<link rel="icon" href="/icon.png">"#.to_vec()),
         "/image" => {
             let mut data = std::io::Cursor::new(Vec::new());
@@ -171,7 +193,9 @@ fn remember_agent(request: &str, agent: &Mutex<String>) {
 
 fn fetcher(allow_loopback: bool, deny: &[&str]) -> Fetcher {
     let mut map = std::collections::HashMap::new();
-    map.insert("preview.test".into(), vec![IpAddr::from([127, 0, 0, 1])]);
+    for host in ["preview.test", "landed.test"] {
+        map.insert(host.into(), vec![IpAddr::from([127, 0, 0, 1])]);
+    }
     Fetcher::new(
         Lookup::Fixed(map),
         allow_loopback,
@@ -289,6 +313,48 @@ async fn video_and_post_cards_keep_the_shared_urls_and_order_in_history() {
         .await
         .unwrap();
     assert_eq!(&stored.link_previews, cards);
+}
+
+#[tokio::test]
+async fn files_and_short_links_say_what_they_lead_to() {
+    let server = mock().await;
+    let file = page(server.port, "/programme");
+    let short = page(server.port, "/short");
+    let content = format!("{file} {short}");
+    let world = World::new().await;
+    let id = world.say(&content).await;
+    enrich(
+        &world.pool,
+        &EventBus::new(),
+        &fetcher(true, &[]),
+        &job(id, &content),
+    )
+    .await
+    .unwrap();
+    let mut conn = world.pool.read().await.unwrap();
+    let message = messages::get(&mut conn, id).await.unwrap().unwrap();
+    let stored = crate::handlers::messages::to_proto(&mut conn, &message)
+        .await
+        .unwrap();
+    let [file_card, short_card] = stored.link_previews.as_slice() else {
+        panic!("expected two cards: {:?}", stored.link_previews);
+    };
+    // A file may be called what a login page is called.
+    assert_eq!(file_card.title.as_deref(), Some("login.pdf"));
+    let details = file_card.details.as_ref().unwrap();
+    assert_eq!(details.kind.as_deref(), Some("file"));
+    assert_eq!(details.format.as_deref(), Some("PDF"));
+    assert_eq!(details.size, Some(3000));
+    assert_eq!(details.facts, ["PDF document"]);
+    assert_eq!(details.landed, None);
+    // The card keeps the shared address and names the other site.
+    assert_eq!(short_card.url, short);
+    let details = short_card.details.as_ref().unwrap();
+    assert_eq!(details.landed.as_deref(), Some("landed.test"));
+    assert_eq!(
+        details.icon.as_deref(),
+        Some("https://landed.test/touch.png?a=1&b=2")
+    );
 }
 
 #[tokio::test]
@@ -683,16 +749,19 @@ async fn alternatives_are_stored_for_the_server_and_never_sent() {
     let live = first_preview(&events.try_recv().unwrap());
     let cover = Some("https://cdn.example/cover.jpg");
     assert_eq!(live.image_url.as_deref(), cover);
-    let photos = [
-        "https://cdn.example/square.jpg",
-        "https://cdn.example/table.jpg",
-    ];
-    assert_eq!(live.details.as_ref().unwrap().images, photos);
+    let sent = format!("{live:?}");
+    assert!(!sent.contains("square.jpg") && !sent.contains("table.jpg"));
     let mut conn = world.pool.read().await.unwrap();
     let stored = link_previews::get(&mut conn, &url).await.unwrap().unwrap();
     // The plain HTTP address is dropped and the repeated one is kept once.
     assert_eq!(stored.image_url.as_deref(), cover);
-    assert_eq!(stored.alternates, Vec::<String>::new());
+    assert_eq!(
+        stored.alternates,
+        [
+            "https://cdn.example/square.jpg",
+            "https://cdn.example/table.jpg"
+        ]
+    );
     let message = messages::get(&mut conn, id).await.unwrap().unwrap();
     let history = crate::handlers::messages::to_proto(&mut conn, &message)
         .await
@@ -761,6 +830,26 @@ async fn link_removed_during_fetch_never_reappears_in_history_or_events() {
     let mut conn = world.pool.read().await.unwrap();
     assert_eq!(link_previews::links(&mut conn, id).await.unwrap(), []);
     assert!(events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_known_endpoint_describes_a_page_that_turns_the_server_away() {
+    let mock = mock().await;
+    let client = fetcher(true, &[]);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let ask = |path: &str| {
+        let endpoint = page(mock.port, path);
+        let client = &client;
+        async move { super::worker::described(client, &endpoint, deadline).await }
+    };
+    let card = ask("/oembed.json").await.unwrap();
+    assert_eq!(card.title.as_deref(), Some("Clip"));
+    assert_eq!(card.site_name.as_deref(), Some("Tube"));
+    assert_eq!(card.image.as_deref(), Some("https://i.example/t.jpg"));
+    // A page, a block and a private address are not answers.
+    for path in ["/og", "/missing", "/go"] {
+        assert!(ask(path).await.is_none(), "{path}");
+    }
 }
 
 /// Live report on public pages. Run explicitly with --ignored --nocapture.
@@ -855,6 +944,7 @@ async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
         .unwrap();
     let row = link_previews::get(&mut conn, url).await.unwrap().unwrap();
     drop(conn);
+    println!("{url}\n  {:?}", history.link_previews.first());
     let Some(card) = history.link_previews.first() else {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let page = client.load(url, "text/html", deadline).await;

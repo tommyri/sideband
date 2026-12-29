@@ -7,10 +7,15 @@ import { Composer } from './Composer'
 import { RichMessage } from './RichMessage'
 import { fit, plate } from './artwork'
 import { LinkCards } from './LinkCards'
+import { timeFormats } from '../display/time'
 import {
+  cardFace,
+  factLine,
   messageCards,
   previewLinks,
   provider,
+  publishedLabel,
+  startLabel,
   suppressLinks,
   thumbnailSize,
   timeLabel,
@@ -176,20 +181,185 @@ it('never stretches a picture to more than twice its size', () => {
   expect(shown(1040)).toBeUndefined()
 })
 
+const details = {
+  author: null,
+  handle: null,
+  published: null,
+  duration: null,
+  count: null,
+  images: 1,
+  avatar: false,
+  kind: null,
+  quote: null,
+  quoteAuthor: null,
+  facts: [] as string[],
+  starts: null,
+  icon: false,
+  landed: null,
+  format: null,
+  size: null,
+}
+
+it('shows when an event starts at the venue, and online events in the time of the reader', () => {
+  const time = timeFormats('24-hour')
+  const year = new Date().getFullYear()
+  const label = (value: string, online = false) => startLabel(value, online, time)
+  const evening = `${year}-06-12T20:00:00`
+  const written = label(evening)
+  expect(written).toMatch(/12 Jun, 20:00$/)
+  // Tokyo and Hawaii are never the same as the zone the tests run in.
+  expect(label(evening + '+09:00')).toBe(written)
+  expect(label(evening + '-10:00')).toBe(written)
+  const own = new Date(evening + '+09:00')
+  expect(label(evening + '+09:00', true)).toContain(time.clock.format(own))
+  expect(label(`${year}-06-12T11:00Z`)).toContain(time.clock.format(own))
+  expect(label(`${year}-06-12`)).toMatch(/12 Jun$/)
+  expect(label(`${year + 2}-06-12`)).toContain(String(year + 2))
+  for (const bad of ['', '12 June', `${year}-13-40`, `${year}-06-12T99:99`])
+    expect(label(bad)).toBe('')
+})
+
+it('names the site a short link leads to, and never one the page made up', () => {
+  const face = (url: string, landed: string | null, more = {}) =>
+    cardFace({ ...card(url), details: { ...details, landed, ...more } }, url, false, false)!
+  expect(face('https://tinyurl.com/x', 'visitbergen.com')).toMatchObject({
+    site: 'visitbergen.com',
+    via: 'tinyurl.com',
+    layout: 'article',
+    url: 'https://tinyurl.com/x',
+  })
+  expect(face('https://bit.ly/x', 'github.com')).toMatchObject({ site: 'GitHub', via: 'bit.ly' })
+  // A provider's own short links are not a detour.
+  expect(face('https://maps.app.goo.gl/x', 'google.com')).toMatchObject({
+    site: 'Google Maps',
+    via: null,
+  })
+  for (const bad of ['a.test/path', 'user@a.test', 'a b', '', 'A.test'])
+    expect(face('https://bit.ly/x', bad)).toMatchObject({ site: 'bit.ly', via: null })
+})
+
+it('names the short link on a post too', () => {
+  const url = 'https://bit.ly/x'
+  render(
+    <LinkCards
+      server="s"
+      message="post"
+      conversation="c"
+      content={url}
+      previews={[{ ...card(url), title: 'Liv', details: { ...details, landed: 'bsky.app' } }]}
+    />,
+  )
+  expect(document.querySelector('.link-site')).toHaveTextContent('Bluesky · via bit.ly')
+})
+
+it('gives the day a page was written, but not the day of a film', () => {
+  const time = timeFormats('24-hour')
+  const label = (published: string, kind: string | null = 'article') =>
+    publishedLabel({ ...details, published, kind }, time)
+  expect(label('2026-06-12')).toBe('12 Jun 2026')
+  expect(label('2026-06-12T12:00:00Z')).toMatch(/^1[123] Jun 2026$/)
+  expect(label('2026-06-12', null)).toBe('12 Jun 2026')
+  expect(label('2019-05-30', 'movie')).toBe('')
+  for (const bad of ['', '2017', '2017-06', 'yesterday', '2026-13-40']) expect(label(bad)).toBe('')
+})
+
+it('shows author, date and facts on a full card', () => {
+  const url = 'https://bergenfest.no/wharf'
+  const show = (more: object) =>
+    render(
+      <LinkCards
+        server="s"
+        message="full"
+        conversation="c"
+        content={url}
+        previews={[
+          {
+            ...card(url),
+            title: 'Music',
+            description: 'By the water.',
+            details: { ...details, ...more },
+          },
+        ]}
+      />,
+    )
+  const { unmount } = show({ kind: 'article', author: 'Liv Strand', published: '2026-06-12' })
+  expect(document.querySelector('.link-source')).toHaveTextContent(
+    'bergenfest.no · Liv Strand · 12 Jun 2026',
+  )
+  unmount()
+  show({ kind: 'recipe', author: 'Mina', facts: ['40 min', 'Serves 4'] })
+  expect(screen.getByText('40 min · Serves 4')).toBeInTheDocument()
+  expect(screen.getByText('By the water.')).toBeInTheDocument()
+})
+
+it('shows what a linked file is without loading it', () => {
+  const url = 'https://files.example.org/a'
+  const show = (size: number | null) => {
+    const file = { kind: 'file', facts: ['PDF document'], format: 'PDF', size }
+    const view = render(
+      <LinkCards
+        server="s"
+        message="file"
+        conversation="c"
+        content={url}
+        previews={[
+          {
+            ...card(url),
+            title: 'programme.pdf',
+            description: null,
+            imageUrl: null,
+            details: { ...details, ...file },
+          },
+        ]}
+      />,
+    )
+    const text = document.querySelector('.link-caption p')!.textContent!.replace(/\s+/g, ' ')
+    expect(document.querySelector('.link-file')).toHaveTextContent('PDF')
+    expect(document.querySelector('.link-thumbnail')).toBeNull()
+    view.unmount()
+    return text
+  }
+  expect(show(2_400_000)).toBe('PDF document · 2.4 MB')
+  expect(show(146_300_000)).toBe('PDF document · 146 MB')
+  expect(show(999_600)).toBe('PDF document · 1 MB')
+  expect(show(4_200)).toBe('PDF document · 4 KB')
+  expect(show(3_000_000_000)).toBe('PDF document · 3 GB')
+  expect(show(12)).toBe('PDF document · 12 bytes')
+  expect(show(null)).toBe('PDF document')
+})
+
+it('puts facts before a description on a small card only', () => {
+  const time = timeFormats('24-hour')
+  expect(factLine(undefined, time)).toBe('')
+  const book = { ...details, kind: 'book', author: 'Liv Strand', facts: ['1937', '366 pages'] }
+  expect(factLine(book, time)).toBe('Liv Strand   ·   1937   ·   366 pages')
+  const soup = 'https://matprat.no/soup'
+  const recipe = {
+    ...card(soup),
+    title: 'Fish soup',
+    description: 'From the quay.',
+    details: { ...details, kind: 'recipe', author: 'Mina', facts: ['40 min', 'Serves 4'] },
+  }
+  const show = (content: string) =>
+    render(
+      <LinkCards
+        server="s"
+        message="facts"
+        conversation="c"
+        content={content}
+        previews={[card(example), recipe]}
+      />,
+    )
+  show(example + ' ' + soup)
+  expect(screen.getByText('40 min · Serves 4')).toBeInTheDocument()
+  expect(screen.queryByText('From the quay.')).toBeNull()
+  cleanup()
+  show(soup)
+  expect(screen.getByText('From the quay.')).toBeInTheDocument()
+})
+
 it('lets another photo stand in only when the card shows one picture', async () => {
   const photo = 'https://cdn.example.org/one.jpg'
-  const details = {
-    author: null,
-    handle: null,
-    published: null,
-    duration: null,
-    count: null,
-    images: 1,
-    avatar: false,
-    kind: null,
-    quote: null,
-    quoteAuthor: null,
-  }
   const post = 'https://bsky.app/profile/liv.test/post/1'
   const show = (url: string) =>
     render(

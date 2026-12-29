@@ -468,9 +468,11 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP8 · Maps pictures | In Google Maps on a computer, share a place and a route with the map in view. Also share a place name without a map position, and a place from a phone. Compare desktop and compact widths. | Each card keeps the place or route name and opens the shared address. A picture shows the area of that place or route. Without a map position the card has text only, never a map of somewhere else. |
 | LP9 · Open an image | In one message, share an article with a photo, a public album or post with several images, and a YouTube video. Scroll up a little. Select the second image, use the arrow keys, zoom with **+** and **−**, then press Escape. Open it again with Enter and choose **Open link**. Repeat after reloading history, in room chat and in a window of 760 × 600. | The viewer opens at the image that was selected and becomes sharper without moving. Previous and Next pass the images of the message and skip the video, which still plays from its card. Escape returns to the same place in chat, with focus on the image that was opened. **Open link** opens the shared URL in the browser. |
 | LP10 · Removed while open | Keep an image open. From the other account, send several messages, then delete the message with the image. In another try, turn off the network for the server before opening an image. | New messages do not move the reader. Deleting the message closes the viewer and puts the cursor in the message box. Without the larger copy, the viewer keeps the card's image. An image that never loaded says **Image unavailable** and offers **Try again**. |
+| LP11 · Details | Share a news article, a recipe, an event and a product, each on its own and then three in one message. Compare desktop and compact widths, live and after reloading. | Full cards show the site's icon, and the author and date when the site gives them. Facts are below the title on a full card and in place of the description on a small one. A site without a usable icon has a globe. |
+| LP12 · Files and short links | Share links to a PDF, an MP3 and a ZIP file, and a short link to an article. Open each. | Files show name, type and size, and open in the browser. The short link's card names the site it leads to and “via” the short one. |
 
 For a wider check of what public sites return, run the opt-in report on the
-63 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+80 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set
@@ -480,9 +482,9 @@ alternative, failed downloads and cards without an image. Set
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 28 December 2026 it gave 56 cards from 63 links. 40 had a thumbnail, all
-from the main image. Six pages couldn't be reached and one had no usable
-metadata. For the providers with their own rules:
+On 29 December 2026 it gave 71 cards from 80 links. 48 had a thumbnail, all
+from the main image, and 20 offered none, six of them files. Three downloads
+failed. Six pages couldn't be reached and three had no usable metadata. For the providers with their own rules:
 
 | Provider | Links | Thumbnail | Text card, no image offered | Failed |
 |---|---|---|---|---|

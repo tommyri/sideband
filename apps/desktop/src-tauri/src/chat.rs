@@ -199,6 +199,12 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                     kind: d.kind.clone(),
                     quote: d.quote.clone(),
                     quote_author: d.quote_author.clone(),
+                    facts: d.facts.clone(),
+                    starts: d.starts.clone(),
+                    icon: d.icon.is_some(),
+                    landed: d.landed.clone(),
+                    format: d.format.clone(),
+                    size: d.size,
                 }),
             })
             .collect(),

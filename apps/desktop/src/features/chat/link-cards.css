@@ -128,6 +128,31 @@
   color: white;
   background: #ff4545;
 }
+.link-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.link-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* An icon that would disappear on the card gets the plate of a logo. */
+.link-icon:is([data-fit='light'], [data-fit='dark']) img {
+  box-sizing: border-box;
+  padding: 2px;
+}
+.link-icon[data-fit='light'] {
+  background: #f7f7f5;
+}
+.link-icon[data-fit='dark'] {
+  background: #11161c;
+}
 .link-photos {
   display: block;
   width: 18px;
@@ -412,8 +437,16 @@
   flex: none;
   height: 70px;
 }
-.chat-link-card[data-art='square'] .link-art {
+.chat-link-card[data-art='square'] .link-art,
+.chat-link-card[data-layout='compact'] .link-file {
   width: min(26%, 70px);
+}
+.link-file {
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--secondary);
+  font-weight: 600;
 }
 .chat-link-card[data-art='portrait'] .link-art {
   width: min(26%, 48px);

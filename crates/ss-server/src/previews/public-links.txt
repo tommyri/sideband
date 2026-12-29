@@ -3,6 +3,8 @@
 recipe-bbc https://www.bbcgoodfood.com/recipes/easy-pancakes
 recipe-allrecipes https://www.allrecipes.com/recipe/21014/good-old-fashioned-pancakes/
 recipe-seriouseats https://www.seriouseats.com/basic-new-york-style-pizza-dough
+article-ars https://arstechnica.com/gadgets/2020/11/hands-on-with-the-apple-m1-a-seriously-fast-x86-competitor/
+article-bbc-with-clip https://www.bbc.com/news/science-environment-47873592
 wiki-bryggen https://en.wikipedia.org/wiki/Bryggen
 wiki-norwegian https://no.wikipedia.org/wiki/Bergen
 news-bbc https://www.bbc.com/news
@@ -49,8 +51,16 @@ bandcamp https://bandcamp.com/
 steam https://store.steampowered.com/app/620/Portal_2/
 itch https://itch.io/
 imdb https://www.imdb.com/title/tt0111161/
+tmdb https://www.themoviedb.org/movie/496243
 letterboxd https://letterboxd.com/film/parasite-2019/
 goodreads https://www.goodreads.com/book/show/5907.The_Hobbit
+gutenberg https://www.gutenberg.org/ebooks/1342
+penguin https://www.penguin.co.uk/books/56777/pride-and-prejudice-by-austen-jane/9780141439518
+product-ikea https://www.ikea.com/no/no/p/billy-bokhylle-hvit-00263850/
+product-adafruit https://www.adafruit.com/product/4600
+flickr https://www.flickr.com/photos/bees/2341623661/
+pypi-visitor-check https://pypi.org/project/requests/
+linkedin-login https://www.linkedin.com/feed/
 maps-place https://www.google.com/maps/place/Bryggen
 maps-place-view https://www.google.com/maps/place/Bryggen/@60.3975,5.3245,17z
 maps-pin https://www.google.com/maps/search/60.3975,+5.3245
@@ -63,3 +73,10 @@ maps-short-directions https://maps.app.goo.gl/nuLLdxN6jgG276e28
 openstreetmap https://www.openstreetmap.org/
 nasa https://www.nasa.gov/
 direct-image https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png
+file-pdf https://www.rfc-editor.org/rfc/rfc9110.pdf
+file-text https://www.rfc-editor.org/rfc/rfc2549.txt
+file-audio https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg
+file-zip https://github.com/octocat/Hello-World/archive/refs/heads/master.zip
+file-document https://calibre-ebook.com/downloads/demos/demo.docx
+short-article https://w.wiki/4
+short-tinyurl https://tinyurl.com/examplecom

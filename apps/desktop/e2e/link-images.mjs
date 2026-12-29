@@ -13,7 +13,7 @@ function withLinkImages() {
     siteName: null,
     imageUrl: 'https://publisher.example/original.jpg',
     ...image,
-    details: { images: 0, avatar: false, ...details },
+    details: { images: 0, avatar: false, facts: [], icon: false, ...details },
   })
   const cards = {
     article: card(
@@ -30,6 +30,48 @@ function withLinkImages() {
     ),
     ferry: card('https://skyss.no/boat', 'Bergen to Flåm by boat', 'Timetable and boarding points'),
     map: card('https://maps.app.goo.gl/6Xv3', 'Bryggen', 'Bryggen 5, Bergen, Norway'),
+    dated: card(
+      'https://visitbergen.com/wharf',
+      'A walk along the old wharf',
+      'A short guide to the wooden houses of Bryggen.',
+      {},
+      { icon: true, kind: 'article', author: 'Liv Strand', published: '2026-06-12' },
+    ),
+    event: card(
+      'https://bergenfest.no/wharf',
+      'Music on the wharf',
+      'Three bands by the water. Doors open an hour before.',
+      {},
+      {
+        icon: true,
+        kind: 'event',
+        starts: '2027-06-12T20:00:00+02:00',
+        facts: ['Bergenhus Fortress'],
+      },
+    ),
+    short: card(
+      'https://tinyurl.com/old-wharf',
+      'A walk along the old wharf',
+      'A short guide to the wooden houses of Bryggen.',
+      {},
+      { icon: true, landed: 'visitbergen.com' },
+    ),
+    ...Object.fromEntries(
+      [
+        ['pdf', 'https://bergenfest.no/p', 'programme-2026.pdf', 'PDF document', 2_400_000],
+        ['mp3', 'https://northpier.example/l', 'last-ferry-live.mp3', 'Audio', 8_100_000],
+        ['zip', 'https://files.example.org/w', 'wharf-photos.zip', 'Zip archive', 146_000_000],
+      ].map(([format, url, name, about, size]) => [
+        format,
+        card(
+          url,
+          name,
+          null,
+          { imageUrl: null },
+          { kind: 'file', facts: [about], format: format.toUpperCase(), size },
+        ),
+      ]),
+    ),
     clip: card('https://youtu.be/5bGjW7d37oE?t=134', 'The ridge at sunset', null),
   }
   const query = new URL(location.href).searchParams
@@ -96,6 +138,17 @@ function withLinkImages() {
       })
     return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]
   }
+  // A dark mark on nothing, which needs a plate on a dark card.
+  function icon() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#101418'
+    ctx.beginPath()
+    ctx.arc(32, 32, 24, 0, Math.PI * 2)
+    ctx.fill()
+    return canvas.toDataURL('image/webp').split(',')[1]
+  }
   const limits = {
     small: [320, 480],
     medium: [640, 960],
@@ -118,6 +171,7 @@ function withLinkImages() {
       await held.get(preview.size)
       if (window.failing.has(preview.size) || window.failing.has(preview.url))
         throw { code: 'attachment_unavailable', message: 'Not found' }
+      if (preview.slot === 4) return JSON.stringify({ mime: 'image/webp', data: icon() })
       const [w, h] = limits[preview.size]
       const scale = Math.min(1, w / source.width, h / source.height)
       const size = [source.width, source.height].map((n) => Math.round(n * scale))
@@ -153,6 +207,85 @@ function withLinkImages() {
     ]
     return { ...value, messages, lastRead: messages.at(-1).id }
   }
+}
+
+/** Site icons, dates, facts, linked files and short links. */
+export async function checkLinkDetails(page, url, openGeneral) {
+  const { width } = page.viewportSize()
+  const compact = width <= 900
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(url + '/')) errors.push(r.url())
+  })
+  const theme = process.env.LINK_THEME ?? 'dark'
+  await page.addInitScript((theme) => {
+    const display = { theme, linkPreviews: true, clock: '24-hour' }
+    localStorage.setItem('sideband.display.v1', JSON.stringify(display))
+  }, theme)
+  await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: compact })
+  await page.addInitScript(withLinkImages)
+  const start = async (search) => {
+    await page.goto(`${url}/?${new URLSearchParams(search)}`)
+    await openGeneral(page)
+    await page.getByText('We can do this.').waitFor()
+  }
+  const shot = async (name) => {
+    if (process.env.LINK_SHOTS)
+      await page.screenshot({ path: `${process.env.LINK_SHOTS}/${name}-${theme}-${width}.png` })
+  }
+  const card = page.locator('.chat-link-card')
+  const source = card.locator('.link-source')
+  const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
+  const icon = card.locator('.link-icon img')
+
+  await start({ links: 'dated' })
+  await icon.waitFor()
+  assert.equal(await text(source), 'visitbergen.com · Liv Strand · 12 Jun 2026')
+  await page.waitForFunction(
+    () => document.querySelector('.link-icon').dataset.fit === 'light',
+    null,
+    { timeout: 5000 },
+  )
+  const { width: side } = await card.locator('.link-icon').boundingBox()
+  assert.equal(side, 18)
+  assert.deepEqual(
+    (await page.evaluate(() => window.pictures)).filter((p) => p.slot === 4),
+    [{ message: '200', url: 'https://visitbergen.com/wharf', slot: 4, size: 'icon' }],
+  )
+  await shot('details-article')
+
+  await start({ links: 'event' })
+  await card.locator('.link-thumbnail img').waitFor()
+  assert.match(
+    await text(card.locator('strong').nth(1)),
+    /^Sat,? 12 Jun(e)? .*20:00 · Bergenhus Fortress$/,
+  )
+  await shot('details-event')
+
+  await start({ links: 'short' })
+  await icon.waitFor()
+  assert.equal(await text(source), 'visitbergen.com · via tinyurl.com')
+  await card.locator('.link-headline').click({ force: true })
+  assert.deepEqual(await page.evaluate(() => window.opened), ['https://tinyurl.com/old-wharf'])
+  await shot('details-short')
+
+  // Nothing is requested for a file, and an icon that fails leaves the globe.
+  await start({ links: 'pdf mp3 zip' })
+  await card.nth(2).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.pictures), [])
+  assert.equal(await text(card.nth(0).locator('p')), 'PDF document · 2.4 MB')
+  assert.equal(await text(card.nth(2).locator('.link-file')), 'ZIP')
+  for (let i = 0; i < 3; i++) {
+    const tile = await card.nth(i).locator('.link-file').boundingBox()
+    assert.deepEqual([tile.width, tile.height], [70, 70])
+  }
+  await shot('details-files')
+  await start({ links: 'dated', failing: 'icon' })
+  await card.locator('.link-thumbnail img').waitFor()
+  await card.locator('.link-icon svg').waitFor()
+  assert.equal(await icon.count(), 0)
+  assert.deepEqual(errors, [])
 }
 
 export async function checkLinkImages(page, url, openGeneral) {
