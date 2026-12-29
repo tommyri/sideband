@@ -11,6 +11,7 @@ import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
 import { StatsPrivacy } from '../stats/StatsPrivacy'
+import { ClosingSettings } from '../startup/ClosingSettings'
 import { StartupSettings } from '../startup/StartupSettings'
 import { DisplaySettings, PrivacySettings } from '../display/DisplaySettings'
 import { HelpSettings } from '../help/HelpSettings'
@@ -305,7 +306,12 @@ function WindowContents({
               <StatsPrivacy key={visit} focus={route.focusStats} />
             </>
           )}
-          {section === 'startup' && <StartupSettings />}
+          {section === 'startup' && (
+            <>
+              <StartupSettings />
+              <ClosingSettings />
+            </>
+          )}
           {section === 'updates' && <UpdatesPanel />}
           {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
         </div>

@@ -158,6 +158,7 @@ fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         apply_display,
+        set_close_to_tray,
         apps::start_app,
         apps::ask_app,
         apps::stop_app,
@@ -356,6 +357,16 @@ fn apply_display(
     theme_result.and(zoom_result).map_err(|e| e.to_string())
 }
 
+/// The window tells its saved choice at launch and after each change.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri extracts command arguments by value"
+)]
+fn set_close_to_tray(state: tauri::State<'_, AppState>, enabled: bool) {
+    state.close_to_tray.store(enabled, Ordering::Relaxed);
+}
+
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::open(&app.path().app_data_dir()?)?;
@@ -434,17 +445,22 @@ fn rechecks_input(label: &str, event: &WindowEvent) -> bool {
     label == "main" && matches!(event, WindowEvent::Focused(true))
 }
 
-/// Closing the main window hides it to the tray when that is enabled.
+/// Closing the main window hides it to the tray, or quits when that is off.
 /// Focusing it rechecks global input access (Input Monitoring on macOS).
 fn window_event(window: &tauri::Window, event: &WindowEvent) {
     if rechecks_input(window.label(), event) {
         input::recheck(window.app_handle());
     }
-    if let WindowEvent::CloseRequested { api, .. } = event {
+    if let WindowEvent::CloseRequested { api, .. } = event
+        && window.label() == "main"
+    {
+        api.prevent_close();
+        // Also before a quit, which can take a moment to leave the servers.
+        let _ = window.hide();
         let state = window.state::<AppState>();
-        if window.label() == "main" && state.close_to_tray.load(Ordering::Relaxed) {
-            api.prevent_close();
-            let _ = window.hide();
+        if !state.close_to_tray.load(Ordering::Relaxed) {
+            // Destroying the window would leave the app running behind a pop-out.
+            window.app_handle().exit(0);
         }
     }
     if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {

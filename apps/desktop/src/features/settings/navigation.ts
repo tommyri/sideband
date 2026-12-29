@@ -10,7 +10,7 @@ export const sections = {
   notifications: 'Notifications',
   display: 'Display',
   privacy: 'Privacy',
-  startup: 'Startup',
+  startup: 'Startup and closing',
   updates: 'Updates and build',
   help: 'Help',
 } as const
