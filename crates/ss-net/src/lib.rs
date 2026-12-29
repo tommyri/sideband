@@ -36,6 +36,16 @@ pub const DEFAULT_PORT: u16 = 443;
 // capable LAN/loopback links coalesce frames without delaying audio or changing
 // the 1150-byte per-frame payload limit. Smaller peers/paths remain supported.
 const MAX_UDP_PAYLOAD: u16 = 8192;
+/// Largest packet that path-MTU discovery tries. A probe counts as in flight,
+/// and Quinn sends no datagram, nor an acknowledgement waiting with it, unless
+/// one more full packet fits the congestion window. With larger probes, both
+/// sides of a new connection could wait for each other until the retransmission
+/// timer, about 36 ms on loopback.
+const MAX_PROBED_PAYLOAD: u16 = 4096;
+/// Quinn's initial congestion window: ten packets of 1200 bytes.
+const INITIAL_WINDOW: u16 = 12_000;
+// Two of the largest packets fit, with room for the handshake's own.
+const _: () = assert!(2 * MAX_PROBED_PAYLOAD + 3 * 1200 < INITIAL_WINDOW);
 
 // Every session shares the server's one socket. When many clients connect or
 // leave together, they fill the 128 KiB that Windows gives it. A lost goodbye
@@ -128,7 +138,7 @@ const _: () = assert!(SERVER_RECEIVE_WINDOW > 3 * SERVER_STREAM_WINDOW);
 fn transport_config(client: bool) -> quinn::TransportConfig {
     let mut config = quinn::TransportConfig::default();
     let mut discovery = quinn::MtuDiscoveryConfig::default();
-    discovery.upper_bound(MAX_UDP_PAYLOAD);
+    discovery.upper_bound(MAX_PROBED_PAYLOAD);
     config.mtu_discovery_config(Some(discovery));
     config.max_idle_timeout(Some(quinn::VarInt::from_u32(30_000).into()));
     config.keep_alive_interval(None);
@@ -169,6 +179,15 @@ mod tests {
     #[test]
     fn name_matches_package() {
         assert_eq!(crate::NAME, env!("CARGO_PKG_NAME"));
+    }
+
+    /// `MAX_PROBED_PAYLOAD` depends on this Quinn default.
+    #[test]
+    fn a_new_connection_starts_with_the_expected_window() {
+        use quinn::congestion::{ControllerFactory, CubicConfig};
+        let cubic = std::sync::Arc::new(CubicConfig::default());
+        let window = cubic.build(std::time::Instant::now(), 1200).window();
+        assert_eq!(window, u64::from(crate::INITIAL_WINDOW));
     }
 
     #[cfg(target_os = "macos")]

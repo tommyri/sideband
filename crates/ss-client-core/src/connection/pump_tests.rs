@@ -241,19 +241,6 @@ struct Exchange {
     max_tick_delay: Duration,
 }
 
-impl Exchange {
-    /// (95th percentile, maximum) one-way delay.
-    fn spread(delays: &[Duration]) -> (Duration, Duration) {
-        let mut sorted = delays.to_vec();
-        sorted.sort();
-        let at = |q: usize| sorted.get(sorted.len() * q / 100).copied();
-        (
-            at(95).unwrap_or(Duration::MAX),
-            sorted.last().copied().unwrap_or(Duration::MAX),
-        )
-    }
-}
-
 /// Sends one datagram per frame interval in both directions for `frames`
 /// frames and runs `during` from the tenth frame on. Downstream delay uses the
 /// arrival stamp the voice worker sees, not the time the test read it.
@@ -336,13 +323,15 @@ async fn exchange<T>(
     )
 }
 
-/// Datagrams normally cross loopback within one frame interval. The maximum
-/// allows scheduler noise from tests running in parallel in a debug build, and
-/// as much again as the machine held up the sender's own timer. A paused pump
-/// holds 25 frames back by up to the 500 ms Ack delay, so p95 catches it on any
-/// machine. Loopback UDP can still drop a datagram under load, so two may go
-/// missing.
+/// Datagrams normally cross loopback within one frame interval. The longest
+/// delay allows one pause of a busy machine, and as much again as it held up
+/// the sender's own timer. Such a pause delays every frame sent during it, so
+/// that many may be late. A paused pump holds 25 frames back by up to the
+/// 500 ms Ack delay. Loopback UDP can still drop a datagram under load, so two
+/// may go missing.
 fn assert_no_gap(exchange: &Exchange, frames: u32) {
+    let longest = FRAME * 3 + exchange.max_tick_delay;
+    let allowed = longest.as_millis().div_ceil(FRAME.as_millis()) as usize;
     for (direction, delays) in [
         ("upstream", &exchange.upstream),
         ("downstream", &exchange.downstream),
@@ -352,12 +341,12 @@ fn assert_no_gap(exchange: &Exchange, frames: u32) {
             "{direction} lost {} of {frames} datagrams",
             frames as usize - delays.len()
         );
-        let (p95, max) = Exchange::spread(delays);
+        let late = delays.iter().filter(|delay| **delay >= FRAME).count();
+        let max = delays.iter().max().copied().unwrap_or(Duration::MAX);
         assert!(
-            p95 < FRAME && max < FRAME * 3 + exchange.max_tick_delay,
-            "{direction} datagrams were held back: p95 {p95:?}, max {max:?}, \
-             maximum sender tick delay {:?}, samples {delays:?}",
-            exchange.max_tick_delay
+            late <= allowed && max < longest,
+            "{direction} datagrams were held back: {late} late of {allowed} allowed, \
+             max {max:?} of {longest:?}, samples {delays:?}"
         );
     }
 }
