@@ -7,7 +7,7 @@ use super::{NewLinkPreview, parse, provider_labels, stored};
 use crate::db::PreviewStatus;
 
 /// The card a reader gets for `url`, with its page and optional oEmbed answer.
-fn card(url: &str, page: &str, oembed: Option<(&str, &str)>) -> NewLinkPreview {
+pub(super) fn card(url: &str, page: &str, oembed: Option<(&str, &str)>) -> NewLinkPreview {
     let address = Url::parse(url).unwrap();
     let mut card = parse::parse_html(page, &address);
     if let Some((endpoint, body)) = oembed {

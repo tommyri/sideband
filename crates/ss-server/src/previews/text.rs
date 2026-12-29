@@ -118,6 +118,36 @@ pub(super) fn visible(html: &str) -> String {
     decode(&text)
 }
 
+/// The text of an HTML fragment where tags only add color or weight.
+pub(super) fn unstyled(html: &str) -> String {
+    let mut text = String::new();
+    let mut rest = html;
+    while let Some((before, tag)) = rest.split_once('<') {
+        text.push_str(before);
+        rest = tag.split_once('>').map_or("", |(_, after)| after);
+    }
+    text.push_str(rest);
+    decode(&text)
+}
+
+/// The first lines of a file, with their indentation. Like other text it has
+/// no marks that change how it is read.
+pub(super) fn excerpt(lines: impl Iterator<Item = String>) -> Option<String> {
+    const LINES: usize = 8;
+    const WIDTH: usize = 120;
+    let lines = lines
+        .map(|line| {
+            let line = line.replace('\t', "    ").replace('\u{a0}', " ");
+            let line = line.chars().filter(|c| !unsafe_mark(*c)).take(WIDTH);
+            line.collect::<String>().trim_end().to_owned()
+        })
+        .skip_while(String::is_empty)
+        .take(LINES)
+        .collect::<Vec<_>>();
+    let text = lines.join("\n").trim_end().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
 /// Whether two titles name the same thing. A site often adds its own name to
 /// one of them.
 pub(super) fn same_title(a: &str, b: &str) -> bool {

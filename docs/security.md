@@ -396,7 +396,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connections | listener | 1024 open | accept waits |
 | Public HTTP connections | address | 64 open | closed on accept |
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
-| Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
+| Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message, 5 s deadline and 10 s for DOI citation data | dropped silently |
 | Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 512 KiB output (1 MiB for the image viewer) | image unavailable, link remains usable |
 | Preview images on disk | server | 24 hours and 128 MiB (`previews.image_cache_bytes`) | expired, then oldest, images are removed |
 | Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
@@ -807,8 +807,8 @@ pages can use up to 2 MiB. They share a five-second
 deadline and each may follow up to three redirects. When a page omits
 oEmbed discovery or refuses the request, the server can query a known
 endpoint for YouTube, YouTube Music, X, Bluesky, TikTok, Flickr, Vimeo,
-SoundCloud, Spotify, Deezer, Mixcloud or Dailymotion using the public resource
-identifier. Host restrictions apply to
+SoundCloud, Spotify, Deezer, Mixcloud, Figma or Dailymotion using the
+public resource identifier. Host restrictions apply to
 these requests too. The server reads selected fields from Open Graph,
 Twitter cards and JSON-LD, in the order given in
 [Link metadata](plan/notes/link-metadata.md). It sends post excerpts and a
@@ -824,6 +824,31 @@ declares, so a name ending in `.pdf` can't make a program look like a document.
 When a link redirects to another site, the card names both.
 A site the owner blocked isn't asked about through its provider's oEmbed
 endpoint either.
+
+For a DOI, the server also asks `doi.org` for citation data. That request
+follows redirects to the agency that registered the DOI, such as Crossref or
+DataCite, under the same checks. It has a deadline of 10 seconds, because
+those agencies can be slow. Blocking `doi.org` stops it.
+
+Documents, code and calendars can be private, so these rules apply to them:
+
+- The server never signs in, asks for access or answers an invitation. A page
+  that sends it to a sign-in gets no card.
+- It never requests a link that could answer a Google Calendar invitation, or
+  a calendar feed: an address ending in `.ics`, Google's private `ical`
+  addresses, published Outlook calendars and iCloud calendar shares. The
+  check is repeated after every redirect. A response of type `text/calendar`
+  is never read.
+- A link that adds an event to a calendar is read from its address alone.
+  Nothing is requested.
+- Anyone who can read a message has the link in it, with any share key. The
+  key is never copied into a card's text or sent to another provider. Dropbox
+  puts it in the address of its cover, so readers get that address without its
+  query. The database keeps the full address in the preview cache, because
+  the server needs it to fetch the cover.
+- When a shared file is downloaded from the provider's own storage address,
+  the card doesn't name that address.
+- Excerpts of code are short plain text and never run or rendered.
 
 An RSS or Atom feed is one more page under the same limits. The parser never
 loads external entities and never expands the ones a feed declares. It stops
@@ -989,6 +1014,11 @@ Sideband only uses what they answer to an ordinary request without an account.
   server is, so the card has text only. A link that ends on `maps.google.com`
   can stop at Google's consent page and then has no card. A map for every
   place would need a Google Maps Platform key, also a separate decision.
+- **Apple Maps:** the same rule. The map on the page is kept when it marks the
+  place, or when it lies where the link points. A search without a position
+  has text only.
+- **OpenStreetMap:** text only. Its pages have no picture of a place, and
+  Sideband doesn't request map tiles.
 
 ### Cards from bots and webhooks
 

@@ -37,7 +37,9 @@ TLS 1.3, multiplexing, and a single UDP port come with the connection.
 still a pre-release and `quinn` 0.11 uses 0.23.
 
 Endpoints advertise an 8192-byte UDP receive ceiling and probe the path from
-1200 bytes, growing only after acknowledged probes. Peer limits and QUIC
+1200 to 4096 bytes, growing only after acknowledged probes. Larger probes nearly
+fill the congestion window of a new connection, and held its first audio back
+for about 36 ms on loopback. Peer limits and QUIC
 black-hole recovery remain active. This lets capable LAN/loopback paths
 coalesce ready frames without an application timer; it does not increase the
 1150-byte audio payload limit. macOS uses Quinn's batched UDP socket path.

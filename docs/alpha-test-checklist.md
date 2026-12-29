@@ -170,6 +170,16 @@ For P1–P3, connect using the device profile and choose a test membership whose
 | P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, check the preview, confirm **Remove photo** and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
 | P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
 
+### Windows · choose files as administrator
+
+Right-click Sideband and choose **Run as administrator**. Record the WebView2 version, since version 159 stopped opening file dialogs for apps that run this way.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| ADM1 · Every file field | Choose a profile photo, a server icon, a welcome cover and a custom emoji. Attach two files to a message. In the guided tests, attach a WAV. | A Windows file dialog opens over Sideband each time, and the field shows what you chose. |
+| ADM2 · Cancel and refuse | Cancel the dialog and open it again. Then attach a file over 25 MiB. | Cancel changes nothing. The large file is refused with the usual message. |
+| ADM3 · Run normally | Restart Sideband without administrator rights and repeat ADM1. | The same fields work. |
+
 ### Profile photos seen by friends ([#203](https://github.com/tommyri/sideband/issues/203))
 
 Use matched desktop and server builds, two installed clients with different members and two test servers. Repeat with two profiles on one computer that both belong to the first server.
@@ -472,9 +482,12 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP12 · Files and short links | Share links to a PDF, an MP3 and a ZIP file, and a short link to an article. Open each. | Files show name, type and size, and open in the browser. The short link's card names the site it leads to and “via” the short one. |
 | LP13 · Music, podcasts and channels | Share an album and a song from Bandcamp, Tidal or Deezer, a Mixcloud mix, an Apple Podcasts show and one of its episodes, a Kick channel and one of its recordings, a PeerTube video with a start time and a podcast's feed address. Send some alone and three in one message. Compare desktop with 760 × 600, live and after reloading. | Each card says what the link is, with the creator, and the length or number of tracks when the site gives it. A show is not an episode, and a channel is not a recording. No card says that a channel is live. Selecting a card opens the shared address with its start time. |
 | LP14 · Hidden links and Copy link | Send only a link, a link on a line below some words, a link inside a sentence, and four links. Hover over a card, then reach it with Tab. Choose **Copy link** and paste. Choose **Hide link preview**, then **Show link preview**. Repeat with a post and an invitation. | A link on its own line is not written out while its card shows. The link in a sentence and the fourth link stay. **Copy link** copies the shared address, with its start time, and shows **Copied**. Hiding the card writes the link out. The buttons cover no other text or button. |
+| LP15 · Places, documents and code | In separate messages, share an Apple Maps place, an OpenStreetMap place, a public Google document, a public GitLab issue and a Gist. Then share the first three in one message. Compare desktop and a window of 760 × 600. Reload history. | Each card names the place, document or issue and says what it is. Both maps have a pin and **Open in Maps**, and the Apple map shows that place. The Gist shows its first lines in a block, one below the other. Three links give one full and two small cards on desktop, and three small ones in the small window. Live and reloaded cards agree. |
+| LP16 · Papers and events | Share an arXiv PDF link, a DOI of a publisher that needs an account, and a public Google Calendar event. | The papers have title, authors and journal or date. The event has its start with a time zone, and its place. |
+| LP17 · Private and expired | Share a Google document that only you can open, a deleted Gist and a link to a calendar feed that ends in `.ics`. Use throwaway content. | The links stay plain. No card shows a sign-in page, and the document's owner gets no access request. |
 
 For a wider check of what public sites return, run the opt-in report on the
-115 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+170 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set
@@ -484,9 +497,15 @@ alternative, failed downloads and cards without an image. Set
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 29 December 2026 it gave 71 cards from 80 links. 48 had a thumbnail, all
-from the main image, and 20 offered none, six of them files. Three downloads
-failed. Six pages couldn't be reached and three had no usable metadata. For the providers with their own rules:
+On 29 December 2026 it gave 146 cards from 170 links. 86 had a thumbnail, all
+from the main image, and 56 offered none. Four downloads failed. 18 pages
+couldn't be reached and six had no usable metadata. Some links are private or
+gone on purpose. Three Codeberg and three PeerTube links were too slow in that
+run and got their card when they were tried again. The report asks for all links
+at once, and the server sends one request to a host at a time, so slow sites
+with several links can run out of time.
+
+For the providers with their own rules:
 
 | Provider | Links | Thumbnail | Text card, no image offered | Failed |
 |---|---|---|---|---|
@@ -494,6 +513,14 @@ failed. Six pages couldn't be reached and three had no usable metadata. For the 
 | Bluesky | 8 | 4: a photo, several photos, a video still, a photo with a quote | 4: a profile, a text post, a shared link, a quoted photo | 0 |
 | Nostr | 7 | 3 | 2: a text note and a quote | 2 downloads: photos of 12 and 24 megapixels are over the image size limit |
 | Google Maps | 9 | 4: a place and a route with a map position, each also as a short link | 4: a place, a pin, directions and a short link without one | 1 page: `maps.google.com` stops at Google's consent page |
+| Apple Maps | 5 | 4: places, a pin and a route | 1: a search without a position | 0 |
+| OpenStreetMap | 5 | 0 | 5 | 0 |
+| Google documents and Drive | 6 | 2 | 2: a file and a folder | 1 download: a cover Google no longer has. 1 page: a document that doesn't exist |
+| Dropbox, Notion, Figma | 6 | 2: a PDF and a design | 0 | 4 pages: a Dropbox link without its key, both Notion pages and a Figma Community file |
+| GitLab, Codeberg | 10 | 1: a project's logo | 8 | 1 page: a project that doesn't exist |
+| Gist, Pastebin | 6 | 0 | 4 | 2 pages that don't exist |
+| arXiv, DOI | 14 | 1: PLOS | 12 | 1 page: a DOI that doesn't exist |
+| Google Calendar | 3 | 0 | 3 | 0 |
 
 ## Mac and Windows · Return to a reply draft
 

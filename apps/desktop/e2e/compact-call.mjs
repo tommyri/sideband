@@ -54,11 +54,12 @@ import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
 import { checkRicherChat } from './richer-chat.mjs'
-import { checkFollowing } from './following.mjs'
+import { checkFollowing, checkFollowingPastNotice } from './following.mjs'
 import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
+import { checkNativePicker } from './native-picker.mjs'
 import { checkLinkDetails, checkLinkImages, checkMediaLinks } from './link-images.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
 import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
@@ -105,6 +106,16 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkFollowing(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
+  })
+  test(`the newest message stays in view as the backup notice comes and goes at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkFollowingPastNotice(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      openGeneral,
+    )
   })
   test(`cards in posts at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -590,6 +601,17 @@ for (const viewport of [
     )
   })
 }
+test('File fields open the native dialog when Sideband runs as administrator', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkNativePicker(
+    page,
+    'http://127.0.0.1:' + server.httpServer.address().port,
+    openGeneral,
+    openAudioSettings,
+  )
+})
 
 // A locator click can scroll a clipped control into view. Check the original viewport first.
 async function assertReachable(control) {
@@ -2094,7 +2116,7 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: /^Startup/ }).waitFor()
-    assert.equal(await current.textContent(), 'Startup')
+    assert.equal(await current.textContent(), 'Startup and closing')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()

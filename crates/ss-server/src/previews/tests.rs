@@ -59,8 +59,11 @@ pub(super) async fn mock() -> Mock {
             let n = sock.read(&mut buf).await.unwrap_or(0);
             let request = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
             remember_agent(&request, &agent_task);
-            let path = request.split_whitespace().nth(1).unwrap_or("/");
-            let (status, kind, extra, body) = routed(path, port);
+            let mut path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            if request.contains("citationstyles") {
+                path.insert_str(0, "/cite");
+            }
+            let (status, kind, extra, body) = routed(&path, port);
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
                 body.len()
@@ -166,6 +169,45 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
             br#"{"title":"Clip","provider_name":"Tube","thumbnail_url":"https://i.example/t.jpg"}"#
                 .to_vec(),
         ),
+        _ => resource(path, port),
+    }
+}
+
+fn resource(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
+    match path {
+        // A publisher that turns servers away, one that shows a notice, and one
+        // that describes the paper.
+        "/cite/10.1/closed" | "/cite/10.1/notice" | "/cite/10.1/open" => (
+            200,
+            "application/vnd.citationstyles.csl+json",
+            String::new(),
+            br#"{"title":"Low tide","author":[{"given":"Liv","family":"Berg"}],"container-title":"Sea",
+                "issued":{"date-parts":[[2026,4,2]]}}"#
+                .to_vec(),
+        ),
+        "/10.1/closed" => (403, "text/html", String::new(), b"<title>Low tide</title>".to_vec()),
+        "/10.1/notice" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<title>Redirecting</title><meta property="og:image" content="https://cdn.example/x.png">"#
+                .to_vec(),
+        ),
+        "/10.1/open" | "/10.1/unregistered" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<title>Low tide | Sea</title><meta name="description" content="On tides.">
+                <meta property="og:image" content="https://cdn.example/tide.png">"#
+                .to_vec(),
+        ),
+        "/to-feed" => (302, "text/plain", format!("Location: http://preview.test:{port}/feed.ics\r\n"), Vec::new()),
+        "/feed.ics" | "/export" => (
+            200,
+            "text/calendar",
+            String::new(),
+            b"BEGIN:VCALENDAR\nSUMMARY:<title>Dentist</title>".to_vec(),
+        ),
         _ => (404, "text/plain", String::new(), Vec::new()),
     }
 }
@@ -217,7 +259,7 @@ fn remember_agent(request: &str, agent: &Mutex<String>) {
 
 fn fetcher(allow_loopback: bool, deny: &[&str]) -> Fetcher {
     let mut map = std::collections::HashMap::new();
-    for host in ["preview.test", "landed.test"] {
+    for host in ["preview.test", "landed.test", "doi.org"] {
         map.insert(host.into(), vec![IpAddr::from([127, 0, 0, 1])]);
     }
     Fetcher::new(
@@ -903,6 +945,75 @@ async fn a_known_endpoint_describes_a_page_that_turns_the_server_away() {
     }
 }
 
+#[tokio::test]
+async fn a_paper_is_described_even_when_its_publisher_refuses() {
+    let mock = mock().await;
+    let world = World::new().await;
+    let client = fetcher(true, &[]);
+    for (paper, image, about, author) in [
+        ("closed", None, None, Some("Liv Berg")),
+        ("notice", None, None, Some("Liv Berg")),
+        (
+            "open",
+            Some("https://cdn.example/tide.png"),
+            Some("On tides."),
+            Some("Liv Berg"),
+        ),
+        // No agency knows it, so the page is all there is.
+        (
+            "unregistered",
+            Some("https://cdn.example/tide.png"),
+            Some("On tides."),
+            None,
+        ),
+    ] {
+        let url = format!("http://doi.org:{}/10.1/{paper}", mock.port);
+        let id = world.say(&url).await;
+        enrich(&world.pool, &EventBus::new(), &client, &job(id, &url))
+            .await
+            .unwrap();
+        let mut conn = world.pool.read().await.unwrap();
+        let row = link_previews::get(&mut conn, &url).await.unwrap().unwrap();
+        assert!(row.title.unwrap().starts_with("Low tide"), "{paper}");
+        assert_eq!(row.image_url.as_deref(), image, "{paper}");
+        assert_eq!(row.description.as_deref(), about, "{paper}");
+        assert_eq!(
+            row.details.unwrap_or_default().author.as_deref(),
+            author,
+            "{paper}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn calendar_feeds_and_invitations_are_never_requested() {
+    let mock = mock().await;
+    let client = fetcher(true, &[]);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    assert!(
+        client
+            .load(&page(mock.port, "/feed.ics"), "text/html", deadline)
+            .await
+            .is_err()
+    );
+    assert_eq!(mock.hits.load(Ordering::SeqCst), 0);
+    // Only the redirect itself is.
+    assert!(
+        client
+            .load(&page(mock.port, "/to-feed"), "text/html", deadline)
+            .await
+            .is_err()
+    );
+    assert_eq!(mock.hits.load(Ordering::SeqCst), 1);
+    // One that doesn't look like a calendar is left unread.
+    assert!(
+        client
+            .load(&page(mock.port, "/export"), "text/html", deadline)
+            .await
+            .is_err()
+    );
+}
+
 /// Live report on public pages. Run explicitly with --ignored --nocapture.
 /// `SIDEBAND_PREVIEW_CASES` replaces the links in `public-links.txt`. Sites
 /// change, so this reports what each one gave instead of failing on a miss.
@@ -982,6 +1093,8 @@ enum Live {
 }
 
 async fn live_result(world: &World, client: &Fetcher, url: &str) -> Live {
+    // Cards are stored without the fragment of their link.
+    let url = &super::preview_urls(url).remove(0);
     let id = world.say(url).await;
     let bus = EventBus::new();
     let mut events = bus.subscribe();

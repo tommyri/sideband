@@ -25,6 +25,7 @@ import { LinkViewer, type Copy, type LinkImage } from './LinkViewer'
 import {
   cardFace,
   factLine,
+  isMap,
   isMusic,
   kindLabel,
   messageCards,
@@ -38,7 +39,7 @@ import { cardIdentity, hideCard, useHiddenCards } from './link-visibility'
 import './link-cards.css'
 
 function Mark({ site }: { site: string }) {
-  if (site === 'Google Maps') return <MapPin size={18} color="var(--coral)" aria-hidden />
+  if (isMap(site)) return <MapPin size={18} color="var(--coral)" aria-hidden />
   if (site === 'Google Photos') return <i className="link-photos" aria-hidden />
   if (site === 'YouTube')
     return (
@@ -76,6 +77,8 @@ function Mark({ site }: { site: string }) {
 // The sites with a drawing of their own in `Mark`.
 const drawn = new Set([
   'Google Maps',
+  'Apple Maps',
+  'OpenStreetMap',
   'Google Photos',
   'YouTube',
   'Bluesky',
@@ -458,7 +461,16 @@ function Card({
       ? [description, 'Open in Maps'].filter(Boolean).join(' · ')
       : (layout === 'compact' && (factLine(d, time) || extra)) || description
   const facts = layout === 'article' && factLine(d, time, true)
-  const detail = summary && summary !== name ? <p>{summary}</p> : null
+  // The first lines of a file keep their line breaks and indentation.
+  const code = layout === 'article' && d?.kind === 'snippet' && summary?.includes('\n')
+  const detail =
+    summary && summary !== name ? (
+      code ? (
+        <pre className="link-code">{summary}</pre>
+      ) : (
+        <p>{summary}</p>
+      )
+    ) : null
 
   return (
     <aside

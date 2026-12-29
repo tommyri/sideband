@@ -33,9 +33,18 @@ export function canEdit(message: BridgeMessage, own: string | null, now = Date.n
 export function atBottom(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= 8
 }
-/** Whether the list is above `top`, allowing for rounded positions. */
-export function scrolledUp(element: HTMLElement, top: number) {
-  return element.scrollTop < top - 1
+/**
+ * Where a reader last at `top`, in a list `height` high, is without having
+ * scrolled. When the list gets taller or its rows shorter, there is less left to
+ * scroll. The browser then moves the list up itself and reports that only later.
+ */
+export function keptTop(element: HTMLElement, { top, height }: { top: number; height: number }) {
+  const grown = Math.max(0, element.clientHeight - height)
+  return Math.min(top - grown, element.scrollHeight - element.clientHeight)
+}
+/** Whether the reader scrolled up from there, allowing for rounded positions. */
+export function scrolledUp(element: HTMLElement, from: { top: number; height: number }) {
+  return element.scrollTop < keptTop(element, from) - 1
 }
 
 /**

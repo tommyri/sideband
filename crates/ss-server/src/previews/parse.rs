@@ -348,10 +348,35 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
     }
 }
 
-struct Tag<'a> {
+pub(super) struct Tag<'a> {
     name: String,
     attrs: Vec<(String, String)>,
-    rest: &'a str,
+    /// Everything after the tag.
+    pub rest: &'a str,
+}
+
+/// Every tag of a page, in order. Provider modules use it for what a preview
+/// does not read in general.
+pub(super) fn tags(body: &str) -> impl Iterator<Item = Tag<'_>> {
+    let mut rest = body;
+    std::iter::from_fn(move || {
+        loop {
+            rest = rest.get(rest.find('<')?..)?;
+            if let Some(tag) = element(rest) {
+                rest = tag.rest;
+                return Some(tag);
+            }
+            rest = rest.get(1..)?;
+        }
+    })
+}
+
+/// The content of a `<meta>` tag, as the page wrote it.
+pub(super) fn meta(body: &str, name: &str) -> Option<String> {
+    tags(body)
+        .filter(|tag| tag.name == "meta")
+        .find(|tag| tag.attr("property").or_else(|| tag.attr("name")) == Some(name))
+        .and_then(|tag| tag.attr("content").map(decode))
 }
 
 #[derive(Default)]
@@ -653,7 +678,7 @@ pub(super) fn absolute(page: &Url, raw: Option<&str>) -> Option<String> {
 }
 
 impl Tag<'_> {
-    fn attr(&self, name: &str) -> Option<&str> {
+    pub(super) fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
             .find(|(key, _)| key == name)

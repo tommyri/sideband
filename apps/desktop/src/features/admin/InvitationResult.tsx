@@ -1,5 +1,5 @@
 import { useTime } from '../display/time'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
 import {
@@ -47,7 +47,7 @@ export function InvitationResult({
   const attempt = useRef(0)
   const manual = useRef<HTMLTextAreaElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     heading.current?.focus()
   }, [])
   useLayoutEffect(() => {

@@ -38,6 +38,7 @@ pub struct AppState {
     pub voice: Mutex<Option<crate::voice::ActiveVoice>>,
     pub(crate) audio_test: crate::audio::LocalAudioTest,
     pub(crate) audio_settings: Arc<crate::audio::settings::Settings>,
+    /// Off when closing the main window quits. The window keeps the saved choice.
     pub close_to_tray: AtomicBool,
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,

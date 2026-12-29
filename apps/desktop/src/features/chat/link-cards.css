@@ -435,6 +435,18 @@
   -webkit-line-clamp: 3;
   overflow: hidden;
 }
+.chat-link-card .link-code {
+  margin: 0;
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre;
+  overflow: hidden;
+}
 .chat-link-card blockquote {
   margin: 0;
   background: var(--bg);

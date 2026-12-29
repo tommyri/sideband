@@ -3,6 +3,9 @@
   gap: 10px;
   margin-top: 24px;
 }
+.startup-settings + .startup-settings {
+  margin-top: 32px;
+}
 .startup-settings h3,
 .startup-settings strong {
   margin: 0;
@@ -24,6 +27,9 @@
   display: grid;
   gap: 12px;
   margin: 18px 0 6px;
+}
+.startup-settings + .startup-settings [role='group'] {
+  margin-bottom: 0;
 }
 .startup-settings button {
   display: flex;

@@ -208,11 +208,15 @@ it('shows when an event starts at the venue, and online events in the time of th
   const written = label(evening)
   expect(written).toMatch(/12 Jun, 20:00$/)
   // Tokyo and Hawaii are never the same as the zone the tests run in.
-  expect(label(evening + '+09:00')).toBe(written)
-  expect(label(evening + '-10:00')).toBe(written)
+  expect(label(evening + '+09:00')).toBe(written + ' UTC+9')
+  expect(label(evening + '-1000')).toBe(written + ' UTC−10')
+  expect(label(evening + '-03:30')).toBe(written + ' UTC−3:30')
+  expect(label(evening + '+00:00')).toBe(written + ' UTC')
   const own = new Date(evening + '+09:00')
-  expect(label(evening + '+09:00', true)).toContain(time.clock.format(own))
-  expect(label(`${year}-06-12T11:00Z`)).toContain(time.clock.format(own))
+  const ahead = -own.getTimezoneOffset() / 60
+  const zone = ahead ? `UTC${ahead < 0 ? '−' : '+'}${Math.abs(ahead)}` : 'UTC'
+  expect(label(evening + '+09:00', true)).toContain(time.clock.format(own) + ' ' + zone)
+  expect(label(`${year}-06-12T11:00Z`)).toContain(time.clock.format(own) + ' ' + zone)
   expect(label(`${year}-06-12`)).toMatch(/12 Jun$/)
   expect(label(`${year + 2}-06-12`)).toContain(String(year + 2))
   for (const bad of ['', '12 June', `${year}-13-40`, `${year}-06-12T99:99`])
@@ -264,6 +268,64 @@ it('names the shared site on every kind of card', () => {
     expect(document.querySelector('.chat-link-card')).toHaveTextContent(site + ' · via bit.ly')
     unmount()
   }
+})
+
+it('shows every map service on the same card, with a picture only when there is one', () => {
+  const picture = 'https://maps.example/a.png'
+  const face = (url: string, imageUrl: string | null, kind: string | null = null) =>
+    cardFace({ ...card(url), imageUrl, details: { ...details, kind } }, url, false, false)!
+  const apple = 'https://maps.apple.com/?q=Bryggen'
+  const open = 'https://www.openstreetmap.org/node/1'
+  expect(face(apple, picture)).toMatchObject({ site: 'Apple Maps', layout: 'map', enlarges: false })
+  expect(face(apple, null)).toMatchObject({ layout: 'compact', map: true })
+  expect(face(apple, picture, 'directions')).toMatchObject({ layout: 'compact', map: true })
+  expect(face(open, null)).toMatchObject({ site: 'OpenStreetMap', layout: 'compact', map: true })
+  for (const [url, site] of [
+    ['https://maps.apple/p/abc', 'Apple Maps'],
+    ['https://osm.org/go/0EEQjE--', 'OpenStreetMap'],
+    ['https://openstreetmap.org.evil.test/node/1', 'openstreetmap.org.evil.test'],
+    ['https://apple.com/maps', 'apple.com'],
+  ])
+    expect(provider(new URL(url!))).toBe(site)
+})
+
+it('keeps the lines of code, as plain text', () => {
+  const url = 'https://gist.github.com/liv/6cad'
+  const code = 'def tides(path):\n    return "<b>low</b>"'
+  const show = (description: string, kind: string, content = url) =>
+    render(
+      <LinkCards
+        server="s"
+        message="code"
+        conversation="c"
+        content={content}
+        previews={[
+          card(example),
+          {
+            ...card(url),
+            title: 'Tides',
+            description,
+            details: { ...details, kind, facts: ['tides.py'] },
+          },
+        ]}
+      />,
+    )
+  const block = () => document.querySelector('.link-code')
+  show(code, 'snippet')
+  expect(block()?.textContent).toBe(code)
+  expect(block()?.children).toHaveLength(0)
+  cleanup()
+  // Words about a snippet, and other pages, are ordinary text.
+  show('Reads the tide table.', 'snippet')
+  expect(block()).toBeNull()
+  cleanup()
+  show(code, 'issue')
+  expect(block()).toBeNull()
+  cleanup()
+  // A small card has the name of the file instead.
+  show(code, 'snippet', example + ' ' + url)
+  expect(block()).toBeNull()
+  expect(screen.getByText('tides.py')).toBeInTheDocument()
 })
 
 it('gives the day a page was written, but not the day of a film', () => {
