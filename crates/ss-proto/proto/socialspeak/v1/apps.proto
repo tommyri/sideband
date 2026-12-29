@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package socialspeak.v1;
+
+// What an app keeps on the server, and who sees it.
+// Rules: docs/plan/notes/app-data.md.
+//
+// A device watches an app and is sent what its member may see, then only what
+// changes in that. Nothing here tells that something is hidden.
+
+// Follow what an app keeps, in one round. `AppUpdate` brings all of it and
+// then each change, until `UnwatchApp` or `AppWatchEnded`. A `watch_id` in use
+// starts over with this app and round. At most 64 for each connection. Bots
+// can't.
+message WatchApp {
+  // The app.
+  bytes app_id = 1;
+  // Chosen by the device. Repeated in every answer.
+  uint32 watch_id = 2;
+  // The date an earlier round started, such as "2026-12-29". Absent follows
+  // the open round, and moves on when the next one starts.
+  optional string round = 3;
+}
+
+// Stop following. An unknown `watch_id` is fine.
+message UnwatchApp {
+  // From `WatchApp`.
+  uint32 watch_id = 1;
+}
+
+// Save changes to what an app keeps: all of them, or none.
+message ChangeApp {
+  // The app.
+  bytes app_id = 1;
+  // `AppRound.day` of the round the member was looking at. Needed for a list
+  // that belongs to rounds, and refused with `CONFLICT` unless it is open.
+  optional string round = 2;
+  // 1 to 50, in order.
+  repeated AppChange changes = 3;
+}
+
+// One change.
+message AppChange {
+  // What to do.
+  oneof change {
+    AppAdd add = 1;
+    AppEdit edit = 2;
+    AppRemove remove = 3;
+  }
+}
+
+// Add an entry.
+message AppAdd {
+  // The list's name in the app.
+  string list = 1;
+  // 16 random bytes made by the device, without a time in them. Sending the
+  // same command again adds nothing twice.
+  bytes id = 2;
+  // The fields, as a JSON object.
+  string item = 3;
+}
+
+// Change some fields of an entry.
+message AppEdit {
+  // The list's name in the app.
+  string list = 1;
+  // `AppEntry.id`.
+  bytes id = 2;
+  // Only the fields to change, as a JSON object.
+  string to = 3;
+}
+
+// Remove an entry.
+message AppRemove {
+  // The list's name in the app.
+  string list = 1;
+  // `AppEntry.id`.
+  bytes id = 2;
+}
+
+// What a member may see of an app, or what changed in it. What is absent
+// hasn't changed.
+message AppUpdate {
+  // From `WatchApp`.
+  uint32 watch_id = 1;
+  // Forget everything from before: this is all of it.
+  bool reset = 2;
+  // Another part follows. Show nothing new until the last one.
+  bool more = 3;
+  // The round, in an app that has rounds.
+  optional AppRound round = 4;
+  // Whether this member manages apps.
+  optional bool manager = 5;
+  // The lists where something changed.
+  repeated AppListUpdate lists = 6;
+}
+
+// A round.
+message AppRound {
+  // The date it started, in the round's own time zone: "2026-12-29".
+  string day = 1;
+  // When it started, in Unix milliseconds.
+  int64 opens = 2;
+  // When it closes, in Unix milliseconds.
+  int64 closes = 3;
+  // Whether it is the open one.
+  bool open = 4;
+}
+
+// Changes in one list.
+message AppListUpdate {
+  // The list's name in the app.
+  string name = 1;
+  // New and changed entries. Order them by `at`, then `id`.
+  repeated AppEntry entries = 2;
+  // Entries that are gone, or that this member may no longer see.
+  repeated bytes removed = 3;
+  // Replaces the earlier one.
+  optional AppListFacts facts = 4;
+}
+
+// What a list tells about everyone's entries. A part is absent while this
+// member may not know it.
+message AppListFacts {
+  // How many entries there are.
+  optional uint32 count = 1;
+  // Those who have added, ordered by id.
+  optional AppMembers who = 2;
+  // Those who took part in the last seven rounds and not yet in this one,
+  // ordered by id.
+  optional AppMembers waiting = 3;
+}
+
+// Some members.
+message AppMembers {
+  // User ids.
+  repeated bytes user_ids = 1;
+}
+
+// One entry in a list.
+message AppEntry {
+  // Random. Says nothing about the order.
+  bytes id = 1;
+  // The member who added it.
+  bytes by = 2;
+  // When, in Unix milliseconds.
+  int64 at = 3;
+  // When it was last changed, if others may have seen it before.
+  optional int64 changed = 4;
+  // Every field, as a JSON object. Members and entries are ids in text form.
+  string item = 5;
+}
+
+// The app is gone, or this member can't use it any more.
+message AppWatchEnded {
+  // From `WatchApp`.
+  uint32 watch_id = 1;
+}

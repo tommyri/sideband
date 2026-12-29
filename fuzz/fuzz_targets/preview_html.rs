@@ -1,6 +1,6 @@
 #![no_main]
 
-//! The OpenGraph/Twitter/oEmbed scanner over untrusted fetched pages.
+//! The feed reader and the OpenGraph/Twitter/oEmbed scanner over untrusted fetched pages.
 //!
 //! A NUL byte, when present, splits the input into an HTML page and an oEmbed
 //! JSON document. libFuzzer's `-timeout` catches non-terminating scans.

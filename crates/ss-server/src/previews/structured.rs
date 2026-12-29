@@ -10,6 +10,7 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::{
+    media,
     parse::{Card, TEXT_CHARS, TITLE_CHARS, absolute},
     text::{clip, decode, same_title},
 };
@@ -33,6 +34,7 @@ enum Family {
     Post,
     Video,
     Music,
+    Podcast,
     Gallery,
     Place,
 }
@@ -47,7 +49,10 @@ impl Family {
             "Movie" | "TVSeries" | "TVSeason" | "TVEpisode" => Self::Film,
             "SocialMediaPosting" | "DiscussionForumPosting" => Self::Post,
             "VideoObject" => Self::Video,
-            "MusicRecording" | "MusicAlbum" => Self::Music,
+            "MusicRecording" | "MusicComposition" | "MusicAlbum" | "MusicPlaylist"
+            | "MusicGroup" => Self::Music,
+            "PodcastSeries" | "PodcastSeason" | "RadioSeries" | "PodcastEpisode"
+            | "RadioEpisode" => Self::Podcast,
             "ImageGallery" | "PhotoAlbum" => Self::Gallery,
             "Place" => Self::Place,
             "BlogPosting" | "LiveBlogPosting" | "Report" => Self::Article,
@@ -58,7 +63,7 @@ impl Family {
         })
     }
 
-    /// The `kind` readers get. Each family has one.
+    /// The `kind` readers get. `media.rs` is more exact about the last ones.
     fn kind(self) -> &'static str {
         match self {
             Self::Article => "article",
@@ -69,7 +74,8 @@ impl Family {
             Self::Film => "movie",
             Self::Post => "socialmediaposting",
             Self::Video => "videoobject",
-            Self::Music => "musicrecording",
+            Self::Music => "song",
+            Self::Podcast => "episode",
             Self::Gallery => "photoalbum",
             Self::Place => "place",
         }
@@ -79,7 +85,7 @@ impl Family {
     fn secondary(self) -> bool {
         matches!(
             self,
-            Self::Video | Self::Music | Self::Gallery | Self::Place
+            Self::Video | Self::Music | Self::Podcast | Self::Gallery | Self::Place
         )
     }
 
@@ -93,6 +99,10 @@ impl Family {
 #[derive(Default)]
 pub(super) struct Structured {
     items: Vec<(Family, Value)>,
+    /// Names of the people and groups that others refer to by `@id`.
+    named: Vec<(String, String)>,
+    /// Name and description of the account a profile page is about.
+    pub(super) profile: Option<(String, Option<String>)>,
 }
 
 impl Structured {
@@ -127,6 +137,13 @@ impl Structured {
                 }
                 // `ItemPage` and `WebPage` wrap what the page is about.
                 if let Some(entity) = row.remove("mainEntity") {
+                    if row.get("@type").is_some_and(|kind| kind == "ProfilePage")
+                        && self.profile.is_none()
+                        && let Some(name) = clip(text(&entity, "name"), TITLE_CHARS)
+                    {
+                        let about = clip(text(&entity, "description"), TEXT_CHARS);
+                        self.profile = Some((name, about));
+                    }
                     self.collect(entity, depth + 1);
                 }
                 let row = Value::Object(row);
@@ -134,6 +151,11 @@ impl Structured {
                     && name(&row).is_some()
                 {
                     self.items.push((family, row));
+                } else if let Some(id) = row.get("@id").and_then(Value::as_str)
+                    && let Some(name) = text(&row, "name")
+                    && self.named.len() < MAX_ITEMS
+                {
+                    self.named.push((id.to_owned(), name));
                 }
             }
             _ => {}
@@ -183,7 +205,7 @@ impl Structured {
                 .unwrap_or(0)
         };
         let (family, row) = self.items.get(at)?;
-        Some(card(*family, row, page, title))
+        Some(card(*family, row, page, title, &self.named))
     }
 }
 
@@ -214,7 +236,7 @@ fn family(row: &Value) -> Option<Family> {
         .copied()
 }
 
-fn each(value: &Value) -> &[Value] {
+pub(super) fn each(value: &Value) -> &[Value] {
     value
         .as_array()
         .map_or_else(|| std::slice::from_ref(value), Vec::as_slice)
@@ -253,7 +275,13 @@ fn about(row: &Value, page: &Url) -> bool {
         .any(same)
 }
 
-fn card(family: Family, row: &Value, page: &Url, shown: Option<&str>) -> Card {
+fn card(
+    family: Family,
+    row: &Value,
+    page: &Url,
+    shown: Option<&str>,
+    named: &[(String, String)],
+) -> Card {
     let mut card = Card {
         title: clip(name(row), TITLE_CHARS),
         description: clip(
@@ -278,7 +306,14 @@ fn card(family: Family, row: &Value, page: &Url, shown: Option<&str>) -> Card {
         .into_iter()
         .find_map(|key| row.get(key))
         .map_or(&[][..], each);
-    details.author = authors(author);
+    details.author = authors(author).or_else(|| {
+        let id = author.first()?.get("@id")?.as_str()?;
+        let (_, name) = named.iter().find(|(known, _)| known == id)?;
+        byline(name)
+    });
+    if matches!(family, Family::Music | Family::Podcast | Family::Video) {
+        card.work = media::work(row, name(row), details.author.clone());
+    }
     if let Some(first) = author.first() {
         details.handle = clip(text(first, "alternateName"), NAME_CHARS);
         details.avatar = first.get("image").and_then(|image| picture(image, page));
@@ -571,7 +606,13 @@ pub(super) fn duration(value: &str) -> Option<u32> {
     if let Ok(seconds) = value.parse::<u32>() {
         return Some(seconds);
     }
-    let (days, time) = value.strip_prefix('P')?.split_once('T')?;
+    let value = value.strip_prefix('P')?;
+    let (days, time) = match value.split_once('T') {
+        Some(split) => split,
+        // Bandcamp writes `P00H03M35S`. `P3M` would be three months.
+        None if value.contains(['H', 'S']) => ("", value),
+        None => return None,
+    };
     let mut total = match days.strip_suffix('D') {
         Some(days) => days.parse::<u32>().ok()?.checked_mul(DAY)?,
         None if days.is_empty() => 0,

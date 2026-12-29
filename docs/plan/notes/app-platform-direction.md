@@ -9,8 +9,8 @@ SDK as everyone else, with no Krillion code in Sideband.
 **Decided.** No embedded web pages, because quality would vary. Developers
 program interfaces from elements that Sideband draws.
 
-**Update, 23 December.** Web pages may come later, as one more way to draw a room. See
-[the plan](../07-sideband-apps.md#web-pages-later) and [what we tested](app-platform-tests.md).
+**Update, 29 December.** An author can choose a web page to draw an app's room. See
+[the plan](../07-sideband-apps.md#web-pages) and [what we tested](app-platform-tests.md).
 
 The sources, measurements and unverified points behind this note are in
 [the evidence file](app-platform-evidence.md). "Judgement" marks our own

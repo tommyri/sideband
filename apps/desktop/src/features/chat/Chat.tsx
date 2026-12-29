@@ -15,7 +15,7 @@ import { TopicStrip } from '../topics/TopicStrip'
 import { useFollowed } from '../topics/follows'
 import { MessageFiles } from './MessageFiles'
 import { ViewerOpen } from './viewer-frame'
-import { RichMessage } from './RichMessage'
+import { MessageText } from './MessageText'
 import { canonicalId, messageLink } from './rich-model'
 import {
   draftKey,
@@ -726,7 +726,9 @@ export function Chat({
                     </>
                   ) : (
                     <div className="chat-body">
-                      <RichMessage
+                      <MessageText
+                        place={{ server, conversation: draftId, message: message.id }}
+                        previews={message.previews}
                         content={message.content}
                         members={members}
                         own={own}

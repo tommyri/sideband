@@ -24,12 +24,13 @@ pub struct PreviewCard {
     pub oembed: Option<String>,
 }
 
-/// Runs the link-preview HTML scanner on `html` as if fetched from `page`,
+/// Runs the link-preview feed reader or HTML scanner on `html` as if fetched from `page`,
 /// then merges `oembed` when it is present. `page` must be an absolute URL.
 #[must_use]
 pub fn preview_card(html: &str, oembed: Option<&str>, page: &str) -> Option<PreviewCard> {
     let page = reqwest::Url::parse(page).ok()?;
-    let mut card = crate::previews::parse_html(html, &page);
+    let mut card = crate::previews::read_feed(html, &page, &page)
+        .unwrap_or_else(|| crate::previews::parse_html(html, &page));
     if let Some(body) = oembed {
         crate::previews::merge_oembed(&mut card, body, &page);
     }

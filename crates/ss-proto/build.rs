@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protos = [
         "proto/socialspeak/v1/common.proto",
         "proto/socialspeak/v1/auth.proto",
+        "proto/socialspeak/v1/apps.proto",
         "proto/socialspeak/v1/bots.proto",
         "proto/socialspeak/v1/channels.proto",
         "proto/socialspeak/v1/emoji.proto",

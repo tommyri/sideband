@@ -6,11 +6,14 @@
 //! host lists (`*.example.com` matches a suffix).
 
 mod bluesky;
+mod disk;
 mod extract;
+mod feeds;
 mod fetch;
 mod files;
 mod guard;
 mod maps;
+mod media;
 mod parse;
 mod relay;
 mod structured;
@@ -50,6 +53,7 @@ fn relay_url(raw: &str) -> Option<reqwest::Url> {
 }
 
 pub(crate) use extract::preview_urls;
+pub(crate) use feeds::read as read_feed;
 pub(crate) use parse::{merge_oembed, parse_html};
 
 use std::sync::Arc;
@@ -258,5 +262,7 @@ fn split_hosts(value: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod tests;

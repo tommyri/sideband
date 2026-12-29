@@ -19,6 +19,7 @@ use reqwest::{Client, StatusCode, Url};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::{
+    feeds,
     files::{self, Content, LinkedFile},
     guard::{host_allowed, is_loopback, is_public},
 };
@@ -135,7 +136,11 @@ impl Fetcher {
             if !response.status().is_success() {
                 return Err(());
             }
-            let content = files::content(response.headers(), &current);
+            let content = if feeds::declared(response.headers()) {
+                Content::Page
+            } else {
+                files::content(response.headers(), &current)
+            };
             let json = content == Content::Json;
             let (file, body) = match content {
                 Content::File(file) => (Some(file), String::new()),
@@ -169,6 +174,11 @@ impl Fetcher {
                 .is_some_and(|host| host_allowed(host, &self.allow, &self.deny))
     }
 
+    /// Whether an image may be fetched from `url`, before its host is checked.
+    pub(super) fn image_url(&self, url: &Url) -> bool {
+        self.allow_loopback || super::thumbnail::valid_url(url)
+    }
+
     /// Only HTTPS thumbnails on the standard port, at every redirect. No
     /// proxies or credentials. The local test fixture has no TLS listener.
     pub(super) async fn image(
@@ -182,7 +192,7 @@ impl Fetcher {
         let mut current = url.clone();
         let mut redirects = 0;
         let (mut response, _permit) = loop {
-            if !self.allow_loopback && !super::thumbnail::valid_url(&current) {
+            if !self.image_url(&current) {
                 return Err(());
             }
             let (response, permit) = self.hop(&current, ACCEPT, deadline).await?;

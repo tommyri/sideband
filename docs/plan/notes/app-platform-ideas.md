@@ -68,7 +68,7 @@ trade above. It doesn't cover couples in Secret Santa, or a deadline for each ma
 - **Changing Sideband itself** (32, 33, 59) or drawing over other programs (60). An
   app that can redraw the client can also imitate it.
 - **Pages, players and large games from elsewhere** (11, 13, 15). Not in the first version.
-  [Web pages](../07-sideband-apps.md#web-pages-later) could open some of these later.
+  [Web pages](../07-sideband-apps.md#web-pages) could open some of these later.
 - **Live music between homes** (45). Distance alone adds too much delay.
 
 ## All sixty

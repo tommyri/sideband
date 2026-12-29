@@ -96,7 +96,7 @@ pub async fn run(data_dir: PathBuf) -> Result<(), Error> {
     let pool = Arc::new(Pool::open(data_dir.join("socialspeak.db")).await?);
     apply_settings(&pool, &config).await?;
     print_invite(&pool).await?;
-    let server = open_server(&pool, &config).await?;
+    let server = open_server(&pool, &config, &data_dir).await?;
     let identity = crate::tls::prepare(&config, &data_dir).await?;
     let fingerprint = identity.fingerprint_text();
     let https = identity.https_config();
@@ -160,7 +160,11 @@ pub async fn run(data_dir: PathBuf) -> Result<(), Error> {
     Ok(())
 }
 
-async fn open_server(pool: &Arc<Pool>, config: &Config) -> Result<Arc<connection::Server>, Error> {
+async fn open_server(
+    pool: &Arc<Pool>,
+    config: &Config,
+    data_dir: &std::path::Path,
+) -> Result<Arc<connection::Server>, Error> {
     let policy = UploadPolicy {
         max_bytes: config.limits.upload_max_bytes,
         emoji: config.limits.emoji_ceilings(),
@@ -170,7 +174,12 @@ async fn open_server(pool: &Arc<Pool>, config: &Config) -> Result<Arc<connection
     Ok(Arc::new(
         connection::Server::open_with(Arc::clone(pool), policy)
             .await?
-            .with_gifbox_key(std::env::var("SIDEBAND_GIFBOX_API_KEY").ok()),
+            .with_gifbox_key(std::env::var("SIDEBAND_GIFBOX_API_KEY").ok())
+            .with_thumbnail_cache(
+                data_dir.join("thumbnails"),
+                config.previews.image_cache_bytes,
+            )
+            .await,
     ))
 }
 
