@@ -179,6 +179,7 @@ Right-click Sideband and choose **Run as administrator**. Record the WebView2 ve
 | ADM1 · Every file field | Choose a profile photo, a server icon, a welcome cover and a custom emoji. Attach two files to a message. In the guided tests, attach a WAV. | A Windows file dialog opens over Sideband each time, and the field shows what you chose. |
 | ADM2 · Cancel and refuse | Cancel the dialog and open it again. Then attach a file over 25 MiB. | Cancel changes nothing. The large file is refused with the usual message. |
 | ADM3 · Run normally | Restart Sideband without administrator rights and repeat ADM1. | The same fields work. |
+| ADM4 · Start it again | With Sideband running as administrator, close its window to the tray. Start Sideband normally. Close the window again and open an invitation link. | The window comes back both times, without a second copy or tray icon. The link opens its invitation. |
 
 ### Profile photos seen by friends ([#203](https://github.com/tommyri/sideband/issues/203))
 
