@@ -58,10 +58,10 @@ bot to fetch the server's status and an app to show it.
 **Now,** decided on 29 December 2026:
 
 1. **The data rules Krillion needs,** on the server ([#243](https://github.com/tommyri/sideband/issues/243)).
-   Built on 29 December. Nothing installs an app yet.
+   Built on 29 December.
 2. **A simple [Apps page](#managing-apps):** try an app, install it from a file, configure,
    update and remove it ([#87](https://github.com/tommyri/sideband/issues/87)), with **Manage apps**.
-   Designed on 29 December, not built yet.
+   Designed and built on 29 December.
 3. **A small Krillion** that the group uses for a week
    ([#246](https://github.com/tommyri/sideband/issues/246)): type in the dive, keep it sealed, and see
    **Depth** and **Catch**, also for earlier days.
@@ -204,8 +204,8 @@ shared screen. Windows and Linux aren't tested yet.
 
 **Drawing, people and the places outside voice are built.** [What an app shows](notes/app-views.md)
 and the [scene format](notes/scene-format.md) are the reference for authors. Voice rooms come next.
-No app shows in Sideband until apps can be installed ([#87](https://github.com/tommyri/sideband/issues/87))
-and share data ([#243](https://github.com/tommyri/sideband/issues/243)). Until then, use the test pages. With the
+An [installed app](#managing-apps) shows in all of them except as a card in chat, which comes with
+[posts](notes/app-data.md#a-post-when-its-done). With the
 real drawing code, the largest scene allowed, changing all the time, held 57 to 60 pictures
 a second on the same Mac. Sideband took a new one from the app 3 to 5 times a second.
 
@@ -252,7 +252,7 @@ move app code from the hidden page to a separate helper program. Keep the contra
 
 The native part is in `apps/desktop/src-tauri/src/apps`, with the hidden page and the
 worker in `apps/desktop/public`. The window asks through
-`apps/desktop/src/features/apps`. `installed.ts` there is where installed apps go. An
+`apps/desktop/src/features/apps`. `live.ts` there follows the apps that are installed on each server. An
 app calls `app()` once. Its `view` gets data and returns parts in the
 [card format](notes/card-format.md), nested as it likes. A button names an action
 and can carry a value, and the action returns the changes the app wants:
@@ -324,7 +324,7 @@ The numbers are in `apps/desktop/src-tauri/src/apps/system.rs`.
 #### When an app is stopped
 
 Approved on 27 December 2026 and drawn in the [workspace](../design/README.md), under
-**App stopped · #239**. Built, and used as soon as apps can be installed.
+**App stopped · #239**. Built.
 
 - **The last picture stays.** It fades and can't be pressed. Sideband's own bar above it
   says why the app stopped and has **Start again**. A card in chat gets one row instead.
@@ -345,8 +345,8 @@ else, so that small trusted rules could move there later. A changed Sideband cou
 make a move that breaks a game's rules, and the others' devices can flag it. That
 suits friends. It doesn't suit prizes or strangers, and the guide must say so.
 
-Everyone in a round uses the same version of an app. An update waits for the
-next round.
+Everyone uses the same version of an app. An update reaches all of them at once,
+and [can't change](notes/app-data.md#when-the-rules-change) what they trusted when they added something.
 
 How an author describes the data, the rules, rounds, seals and forms is in
 [What an app remembers](notes/app-data.md). It was approved on 29 December 2026.
@@ -543,8 +543,11 @@ through the server ([#247](https://github.com/tommyri/sideband/issues/247)).
 ### Managing apps
 
 An **Apps** page in the server settings, for those with **Manage apps**. The
-[design](../design/README.md#desktop-prototypes) was approved on 29 December 2026, and isn't built
-yet.
+[design](../design/README.md#desktop-prototypes) was approved and built on
+29 December 2026. [An app's file](notes/app-file.md) says what an author puts in it.
+
+**Where it posts comes later,** together with [the post itself](notes/app-data.md#a-post-when-its-done).
+Until then no app can post, and the server refuses one that wants to. The page leaves the choice out.
 
 - **Look before installing.** Choosing a file shows the app's picture, what it can and can't do,
   who can use it and where it posts. Sideband writes the list from the app's own rules, so an

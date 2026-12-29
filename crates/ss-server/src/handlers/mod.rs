@@ -26,7 +26,7 @@ mod topics;
 mod waiting;
 mod webhooks;
 
-pub(crate) use apps::Apps;
+pub(crate) use apps::{Apps, Refusal};
 pub(crate) use bots::Bots;
 pub use channels::Channels;
 pub(crate) use dm::DirectMessages;

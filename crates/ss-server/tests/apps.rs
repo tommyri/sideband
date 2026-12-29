@@ -1,10 +1,13 @@
 //! What apps keep (#243, `docs/plan/notes/app-data.md`): the seal, rounds,
-//! limits, and updates that carry only what changed.
+//! limits, and updates that carry only what changed. `installing` has how they
+//! come and go (#87).
 //!
 //! Members here talk to a real server, and cheat by sending what an unchanged
 //! Sideband never would.
 
 mod common;
+#[path = "apps/installing.rs"]
+mod installing;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -63,6 +66,7 @@ struct World {
 struct Account {
     id: Id,
     login: v1::Hello,
+    bearer: String,
 }
 
 /// A signed-in device and what it has been told about apps.
@@ -73,6 +77,7 @@ struct Device {
     me: Id,
     updates: Vec<v1::AppUpdate>,
     ended: BTreeSet<u32>,
+    apps: Vec<v1::AppsUpdated>,
     shown: BTreeMap<u32, Shown>,
 }
 
@@ -125,6 +130,7 @@ impl World {
             owner: Account {
                 id: owner.user.id,
                 login: login(&owner.resume_token),
+                bearer: owner.resume_token,
             },
             _dir: dir,
         };
@@ -153,6 +159,7 @@ impl World {
         Account {
             id: member.user.id,
             login: login(&member.resume_token),
+            bearer: member.resume_token,
         }
     }
 
@@ -172,6 +179,7 @@ impl World {
             me: account.id,
             updates: Vec::new(),
             ended: BTreeSet::new(),
+            apps: Vec::new(),
             shown: BTreeMap::new(),
         };
         let hello = device.stream.signed(account.login.clone());
@@ -188,7 +196,7 @@ impl World {
 
     async fn install(&self, rules: &Value) -> Id {
         self.server
-            .install_app(self.owner.id, &rules.to_string(), None)
+            .install_app(self.owner.id, installing::file(rules), None)
             .await
             .unwrap()
     }
@@ -264,6 +272,10 @@ impl Device {
                 self.ended.insert(ended.watch_id);
                 None
             }
+            Event::AppsUpdated(updated) => {
+                self.apps.push(updated);
+                None
+            }
             msg if frame.request_id != 0 => Some((frame.request_id, msg)),
             _ => None,
         }
@@ -318,10 +330,13 @@ impl Device {
         round: Option<&str>,
         changes: Vec<Change>,
     ) -> Result<(), v1::Error> {
-        let answer = self
-            .command(Msg::ChangeApp(changing(app, round, changes)))
-            .await;
-        match answer {
+        self.manage(Msg::ChangeApp(changing(app, round, changes)))
+            .await
+    }
+
+    /// A command that only succeeds or fails.
+    async fn manage(&mut self, command: Msg) -> Result<(), v1::Error> {
+        match self.command(command).await {
             Event::Ack(_) => Ok(()),
             Event::Error(error) => Err(error),
             other => panic!("expected an answer, got {other:?}"),
@@ -399,6 +414,12 @@ fn who(members: Option<&v1::AppMembers>) -> Option<BTreeSet<Id>> {
 }
 
 /// Signs in with a saved session, which has no limit on how often.
+fn remove_app(app: Id) -> Msg {
+    Msg::RemoveApp(v1::RemoveApp {
+        app_id: id_to_bytes(app),
+    })
+}
+
 fn login(token: &str) -> v1::Hello {
     v1::Hello {
         auth: Some(v1::hello::Auth::SessionToken(token.to_owned())),
@@ -1109,10 +1130,13 @@ async fn an_app_for_some_roles_isnt_there_for_others() {
     let mut alex = world.sign_in(&world.owner).await;
     let mut mina = world.joins("mina").await;
     let role = world.role(&mut alex, mina.me, Permissions::empty()).await;
-    let rules = krillion().to_string();
     let app = world
         .server
-        .install_app(world.owner.id, &rules, Some(&[role]))
+        .install_app(
+            world.owner.id,
+            installing::file(&krillion()),
+            Some(vec![role]),
+        )
         .await
         .unwrap();
     // Also not for the one who installed it. It answers like no app at all.
@@ -1151,13 +1175,18 @@ async fn an_app_for_some_roles_isnt_there_for_others() {
     let owen = world.member("owen").await;
     for user in [owen.id, mina.me] {
         let may = user == mina.me;
-        let installed = world.server.install_app(user, &rules, None).await;
+        let file = installing::file(&krillion());
+        let installed = world.server.install_app(user, file, None).await;
         assert_eq!(installed.is_ok(), may);
     }
-    assert!(world.server.remove_app(owen.id, app).await.is_err());
+    let mut owen = world.sign_in(&owen).await;
+    assert_eq!(
+        code(owen.manage(remove_app(app)).await),
+        ErrorCode::Forbidden
+    );
     let other = world.install(&krillion()).await;
     mina.watch(other, 7, None).await;
-    world.server.remove_app(mina.me, other).await.unwrap();
+    mina.manage(remove_app(other)).await.unwrap();
     while !mina.ended.contains(&7) {
         mina.receive().await;
     }
@@ -1435,8 +1464,11 @@ async fn bots_cant_use_apps() {
         .sign_in(&Account {
             id: Id::nil(),
             login,
+            bearer: String::new(),
         })
         .await;
+    let apps = bot.manage(Msg::WatchApps(v1::WatchApps {})).await;
+    assert_eq!(code(apps), ErrorCode::Forbidden);
     assert_eq!(bot.watch(app, 1, None).await, Some(ErrorCode::NotFound));
     let add = bot.add(app, Some(TODAY), "dives", &dive(1)).await;
     assert_eq!(code(add), ErrorCode::NotFound);

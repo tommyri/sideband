@@ -45,7 +45,7 @@ use crate::limits::{HTTP_BURST, HTTP_PERIOD, KeyedLimiter, PeerSessions, quota};
 
 /// Deadline for a whole request, body included, on ordinary routes.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Deadline for an attachment upload or download.
+/// Deadline for sending or getting an attachment or an app's file.
 pub const TRANSFER_TIMEOUT: Duration = Duration::from_secs(300);
 /// Time a new connection gets to send its request line and headers.
 pub const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
@@ -94,7 +94,8 @@ impl Default for ServeLimits {
 /// top-level page runs sandboxed.
 pub const CSP: &str = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
-const ATTACHMENTS: &str = "/api/v1/attachments";
+/// Routes that send or bring files, which take a while on a slow line.
+const TRANSFERS: [&str; 2] = ["/api/v1/attachments", "/api/v1/apps"];
 
 /// Adds strict headers, the per-address quota, deadlines, and the default
 /// body cap to `router`. Routes that set their own `DefaultBodyLimit` keep it.
@@ -407,7 +408,8 @@ async fn per_address(
 }
 
 async fn deadline(request: Request, next: Next) -> Response {
-    let limit = if request.uri().path().starts_with(ATTACHMENTS) {
+    let path = request.uri().path();
+    let limit = if TRANSFERS.iter().any(|prefix| path.starts_with(prefix)) {
         TRANSFER_TIMEOUT
     } else {
         REQUEST_TIMEOUT

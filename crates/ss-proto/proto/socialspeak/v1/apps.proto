@@ -2,8 +2,10 @@ syntax = "proto3";
 
 package socialspeak.v1;
 
-// What an app keeps on the server, and who sees it.
-// Rules: docs/plan/notes/app-data.md.
+// Which apps a server has, what an app keeps there, and who sees it.
+// Rules: docs/plan/notes/app-data.md. The file: docs/plan/notes/app-file.md.
+//
+// Installing and updating an app sends its file, so they are HTTPS routes.
 //
 // A device watches an app and is sent what its member may see, then only what
 // changes in that. Nothing here tells that something is hidden.
@@ -155,4 +157,99 @@ message AppEntry {
 message AppWatchEnded {
   // From `WatchApp`.
   uint32 watch_id = 1;
+}
+
+// Follow which apps the server has. `AppsUpdated` brings them at once and
+// after each change, until the connection closes. Bots can't.
+message WatchApps {}
+
+// Choose who can use an app. Needs MANAGE_APPS.
+message SetAppAccess {
+  // The app.
+  bytes app_id = 1;
+  // `AppSettings.revision` of what the manager was looking at. Refused with
+  // `CONFLICT` if someone changed or updated the app since.
+  uint32 revision = 2;
+  // Everyone, or only those with one of `role_ids`.
+  bool everyone = 3;
+  // At least one, unless it is for everyone. Then none.
+  repeated bytes role_ids = 4;
+}
+
+// Take an app away from everyone. It is kept for 7 days. Needs MANAGE_APPS.
+message RemoveApp {
+  // The app.
+  bytes app_id = 1;
+}
+
+// Bring back a removed app with everything it keeps. Needs MANAGE_APPS.
+message RestoreApp {
+  // The app.
+  bytes app_id = 1;
+}
+
+// Delete a removed app and everything it keeps, for good. Needs MANAGE_APPS.
+message DeleteApp {
+  // The app.
+  bytes app_id = 1;
+}
+
+// All apps this member may know about, in the order they were installed.
+// Replaces the earlier ones.
+message AppsUpdated {
+  // Those the member can use and, for someone with MANAGE_APPS, all of them.
+  repeated InstalledApp apps = 1;
+}
+
+// A place an app can show in.
+enum AppPlace {
+  APP_PLACE_UNSPECIFIED = 0;
+  // Below its name in the channel list.
+  APP_PLACE_LINE = 1;
+  // In a message.
+  APP_PLACE_CARD = 2;
+  // Beside chat.
+  APP_PLACE_BESIDE = 3;
+  // Its own room.
+  APP_PLACE_ROOM = 4;
+}
+
+// An app on this server.
+message InstalledApp {
+  // 16-byte ULID. The same app on another server has another one.
+  bytes id = 1;
+  // What it is called.
+  string name = 2;
+  // The author's number for this version, such as "1.0".
+  string version = 3;
+  // What the author calls themselves. Nobody has checked it.
+  string author = 4;
+  // SHA-256 of its file. Another one means that the app was updated.
+  bytes file_hash = 5;
+  // Bytes in its file.
+  uint32 file_size = 6;
+  // Where it shows.
+  repeated AppPlace places = 7;
+  // Whether this member can use it. A manager also gets those they can't.
+  bool can_use = 8;
+  // Who installed it, for whoever wants to ask about it.
+  bytes installed_by = 9;
+  // Only for someone with MANAGE_APPS.
+  optional AppSettings settings = 10;
+}
+
+// What someone who manages an app sees of it.
+message AppSettings {
+  // Another one after each change and update.
+  uint32 revision = 1;
+  // Everyone can use it, or only those with one of `role_ids`.
+  bool everyone = 2;
+  // The roles that can, when it isn't for everyone. None is nobody.
+  repeated bytes role_ids = 3;
+  // When it was installed, in Unix milliseconds.
+  int64 installed_at = 4;
+  // When it was removed. Then nobody can use it.
+  optional int64 removed_at = 5;
+  // When it is deleted for good, if it was removed.
+  optional int64 deletes_at = 6;
 }

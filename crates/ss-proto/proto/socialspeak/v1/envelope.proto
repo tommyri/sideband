@@ -99,6 +99,11 @@ message ClientEnvelope {
     WatchApp watch_app = 68;
     UnwatchApp unwatch_app = 69;
     ChangeApp change_app = 70;
+    WatchApps watch_apps = 71;
+    SetAppAccess set_app_access = 72;
+    RemoveApp remove_app = 73;
+    RestoreApp restore_app = 74;
+    DeleteApp delete_app = 75;
   }
 }
 
@@ -156,6 +161,8 @@ message ServerEnvelope {
     // To one connection only, about its own `WatchApp`.
     AppUpdate app_update = 45;
     AppWatchEnded app_watch_ended = 46;
+    // To one connection only, after its own `WatchApps`.
+    AppsUpdated apps_updated = 47;
   }
 }
 

@@ -83,6 +83,16 @@ const CHANNEL_ADMIN: &[&str] = &["MANAGE_CHANNELS", "VIEW_CHANNEL"];
 const ROOM_COMMAND: Policy = perms_and(CHANNEL_ADMIN, &["ensure_visible(", "can_manage_room("]);
 const CHANNEL_COMMAND: Policy = perms_and(CHANNEL_ADMIN, &["ensure_visible("]);
 
+/// Checked before anything is read, and again under the writer lock.
+const MANAGE_APPS: Policy = perms(&["MANAGE_APPS"]);
+
+/// The manager check is in `handlers/apps.rs`, which the control commands use
+/// too.
+const APP_FILE: Policy = scoped(
+    &["manager(", "may_manage("],
+    "handlers/apps.rs checks MANAGE_APPS before the file is read, and again when it is saved",
+);
+
 /// Every `ClientEnvelope` variant, by message name.
 const COMMANDS: &[(&str, Command)] = &[
     (
@@ -211,6 +221,33 @@ const COMMANDS: &[(&str, Command)] = &[
             "handlers/apps.rs",
             perms_and(&["MANAGE_APPS"], &["may_use(", "require_no_timeout("]),
         )]),
+    ),
+    (
+        "WatchApps",
+        Command::Handled(&[(
+            "handlers/apps.rs",
+            scoped(
+                &["is_bot("],
+                "each member is told of the apps they can use; apps/watch.rs checks MANAGE_APPS \
+                 for the rest",
+            ),
+        )]),
+    ),
+    (
+        "SetAppAccess",
+        Command::Handled(&[("handlers/apps.rs", MANAGE_APPS)]),
+    ),
+    (
+        "RemoveApp",
+        Command::Handled(&[("handlers/apps.rs", MANAGE_APPS)]),
+    ),
+    (
+        "RestoreApp",
+        Command::Handled(&[("handlers/apps.rs", MANAGE_APPS)]),
+    ),
+    (
+        "DeleteApp",
+        Command::Handled(&[("handlers/apps.rs", MANAGE_APPS)]),
     ),
     (
         "CreateDm",
@@ -674,6 +711,29 @@ const STORAGE_MANAGER: Policy = perms_and(
 
 /// Every HTTP route, by `(file, method, path)`.
 const ROUTES: &[(&str, &str, &str, Policy)] = &[
+    ("http/apps.rs", "post", "/api/v1/apps", APP_FILE),
+    ("http/apps.rs", "post", "/api/v1/apps/check", APP_FILE),
+    (
+        "http/apps.rs",
+        "post",
+        "/api/v1/apps/{app_id}/check",
+        APP_FILE,
+    ),
+    (
+        "http/apps.rs",
+        "put",
+        "/api/v1/apps/{app_id}/file",
+        APP_FILE,
+    ),
+    (
+        "http/apps.rs",
+        "get",
+        "/api/v1/apps/{app_id}/file",
+        scoped(
+            &["caller(", ".file(user, app)"],
+            "handlers/apps.rs gives it to those who can use the app or manage apps",
+        ),
+    ),
     (
         "http/server_settings/uploads.rs",
         "get",

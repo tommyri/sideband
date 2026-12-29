@@ -4,8 +4,8 @@ The parts an app can show, and where they show, for [#244](https://github.com/to
 The app describes its parts, and Sideband draws them. The [design](../../design/README.md#desktop-prototypes)
 shows how they look.
 
-**Built, but no app shows in Sideband yet.** Apps can't be installed so far. Until then, try the places on the
-[test page](#try-it).
+**Built.** Someone with **Manage apps** installs [an app's file](app-file.md). To try the places without one, use
+the [test page](#try-it).
 
 ## One app, several places
 
@@ -127,3 +127,4 @@ If a view has a mistake, the app is stopped. The reason is in the console, such 
 
 `pnpm dev` in `apps/desktop`, then open `http://localhost:1420/e2e/places.html`. It is all of Sideband with
 made-up members and the three apps from `apps/desktop/e2e/apps`: a pet, power prices and a day of Krillion.
+`http://localhost:1420/e2e/install.html` is the Apps page with a made-up server.

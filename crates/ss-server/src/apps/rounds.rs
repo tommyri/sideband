@@ -10,7 +10,7 @@ use jiff::{
 };
 
 /// How often rounds start, and when.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Rounds {
     /// Only on this day of the week. `None` starts one every day.
     pub weekday: Option<Weekday>,

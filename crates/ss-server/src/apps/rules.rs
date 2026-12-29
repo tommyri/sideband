@@ -22,6 +22,8 @@ const MAX_FIELDS: usize = 20;
 const MAX_EACH: u64 = 1000;
 const MAX_LABEL: usize = 100;
 const MAX_CHOICES: usize = 50;
+/// In the message about a part this version doesn't have. A newer one may.
+pub(super) const UNKNOWN_PART: &str = "isn't known here.";
 /// Rows in one field.
 pub(crate) const MAX_ROWS: usize = 50;
 /// Names the view gives something else.
@@ -58,14 +60,15 @@ pub(crate) struct List {
 pub(crate) type Fields = BTreeMap<String, Field>;
 
 /// Who sees an entry somebody else added.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The later ones hide more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum See {
     Everyone,
-    Owner,
     /// Those who have added theirs, until the round closes.
     Added,
     /// Nobody, until the round closes.
     Closed,
+    Owner,
 }
 
 impl See {
@@ -84,8 +87,8 @@ pub(crate) enum By {
     Manager,
 }
 
-/// What a list tells about entries it hides.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a list tells about entries it hides. The later ones tell more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Shows {
     Nothing,
     Count,
@@ -472,7 +475,7 @@ impl<'a> Part<'a> {
     fn only(&self, known: &[&str]) -> Checked<()> {
         match self.map.keys().find(|name| !known.contains(&name.as_str())) {
             Some(name) => {
-                Err(self.wrong(name, &format!("isn't known here. Use {}", known.join(", "))))
+                Err(self.wrong(name, &format!("{UNKNOWN_PART} Use {}", known.join(", "))))
             }
             None => Ok(()),
         }

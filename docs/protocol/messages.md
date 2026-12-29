@@ -10,7 +10,7 @@ connection lifecycle, limits and REST are in the
 
 ## Contents
 
-- [apps.proto](#appsproto): [`WatchApp`](#watchapp), [`UnwatchApp`](#unwatchapp), [`ChangeApp`](#changeapp), [`AppChange`](#appchange), [`AppAdd`](#appadd), [`AppEdit`](#appedit), [`AppRemove`](#appremove), [`AppUpdate`](#appupdate), [`AppRound`](#appround), [`AppListUpdate`](#applistupdate), [`AppListFacts`](#applistfacts), [`AppMembers`](#appmembers), [`AppEntry`](#appentry), [`AppWatchEnded`](#appwatchended)
+- [apps.proto](#appsproto): [`WatchApp`](#watchapp), [`UnwatchApp`](#unwatchapp), [`ChangeApp`](#changeapp), [`AppChange`](#appchange), [`AppAdd`](#appadd), [`AppEdit`](#appedit), [`AppRemove`](#appremove), [`AppUpdate`](#appupdate), [`AppRound`](#appround), [`AppListUpdate`](#applistupdate), [`AppListFacts`](#applistfacts), [`AppMembers`](#appmembers), [`AppEntry`](#appentry), [`AppWatchEnded`](#appwatchended), [`WatchApps`](#watchapps), [`SetAppAccess`](#setappaccess), [`RemoveApp`](#removeapp), [`RestoreApp`](#restoreapp), [`DeleteApp`](#deleteapp), [`AppsUpdated`](#appsupdated), [`AppPlace`](#appplace), [`InstalledApp`](#installedapp), [`AppSettings`](#appsettings)
 - [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
@@ -25,8 +25,10 @@ connection lifecycle, limits and REST are in the
 
 ## apps.proto
 
-What an app keeps on the server, and who sees it.
-Rules: docs/plan/notes/app-data.md.
+Which apps a server has, what an app keeps there, and who sees it.
+Rules: docs/plan/notes/app-data.md. The file: docs/plan/notes/app-file.md.
+
+Installing and updating an app sends its file, so they are HTTPS routes.
 
 A device watches an app and is sent what its member may see, then only what
 changes in that. Nothing here tells that something is hidden.
@@ -177,6 +179,101 @@ The app is gone, or this member can't use it any more.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `watch_id` | 1 | `uint32` |  | From `WatchApp`. |
+
+### `WatchApps`
+
+Follow which apps the server has. `AppsUpdated` brings them at once and
+after each change, until the connection closes. Bots can't.
+
+No fields.
+
+### `SetAppAccess`
+
+Choose who can use an app. Needs MANAGE_APPS.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+| `revision` | 2 | `uint32` |  | `AppSettings.revision` of what the manager was looking at. Refused with `CONFLICT` if someone changed or updated the app since. |
+| `everyone` | 3 | `bool` |  | Everyone, or only those with one of `role_ids`. |
+| `role_ids` | 4 | `bytes` | `repeated` | At least one, unless it is for everyone. Then none. |
+
+### `RemoveApp`
+
+Take an app away from everyone. It is kept for 7 days. Needs MANAGE_APPS.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+
+### `RestoreApp`
+
+Bring back a removed app with everything it keeps. Needs MANAGE_APPS.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+
+### `DeleteApp`
+
+Delete a removed app and everything it keeps, for good. Needs MANAGE_APPS.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+
+### `AppsUpdated`
+
+All apps this member may know about, in the order they were installed.
+Replaces the earlier ones.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `apps` | 1 | [`InstalledApp`](#installedapp) | `repeated` | Those the member can use and, for someone with MANAGE_APPS, all of them. |
+
+### `AppPlace`
+
+Enum.
+
+A place an app can show in.
+
+| Value | Number | Description |
+|---|---|---|
+| `APP_PLACE_UNSPECIFIED` | 0 |  |
+| `APP_PLACE_LINE` | 1 | Below its name in the channel list. |
+| `APP_PLACE_CARD` | 2 | In a message. |
+| `APP_PLACE_BESIDE` | 3 | Beside chat. |
+| `APP_PLACE_ROOM` | 4 | Its own room. |
+
+### `InstalledApp`
+
+An app on this server.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `id` | 1 | `bytes` |  | 16-byte ULID. The same app on another server has another one. |
+| `name` | 2 | `string` |  | What it is called. |
+| `version` | 3 | `string` |  | The author's number for this version, such as "1.0". |
+| `author` | 4 | `string` |  | What the author calls themselves. Nobody has checked it. |
+| `file_hash` | 5 | `bytes` |  | SHA-256 of its file. Another one means that the app was updated. |
+| `file_size` | 6 | `uint32` |  | Bytes in its file. |
+| `places` | 7 | [`AppPlace`](#appplace) | `repeated` | Where it shows. |
+| `can_use` | 8 | `bool` |  | Whether this member can use it. A manager also gets those they can't. |
+| `installed_by` | 9 | `bytes` |  | Who installed it, for whoever wants to ask about it. |
+| `settings` | 10 | [`AppSettings`](#appsettings) | `optional` | Only for someone with MANAGE_APPS. |
+
+### `AppSettings`
+
+What someone who manages an app sees of it.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `revision` | 1 | `uint32` |  | Another one after each change and update. |
+| `everyone` | 2 | `bool` |  | Everyone can use it, or only those with one of `role_ids`. |
+| `role_ids` | 3 | `bytes` | `repeated` | The roles that can, when it isn't for everyone. None is nobody. |
+| `installed_at` | 4 | `int64` |  | When it was installed, in Unix milliseconds. |
+| `removed_at` | 5 | `int64` | `optional` | When it was removed. Then nobody can use it. |
+| `deletes_at` | 6 | `int64` | `optional` | When it is deleted for good, if it was removed. |
 
 ## auth.proto
 
@@ -1099,6 +1196,11 @@ One client control message.
 | `watch_app` | 68 | [`WatchApp`](#watchapp) | `oneof msg` |  |
 | `unwatch_app` | 69 | [`UnwatchApp`](#unwatchapp) | `oneof msg` |  |
 | `change_app` | 70 | [`ChangeApp`](#changeapp) | `oneof msg` |  |
+| `watch_apps` | 71 | [`WatchApps`](#watchapps) | `oneof msg` |  |
+| `set_app_access` | 72 | [`SetAppAccess`](#setappaccess) | `oneof msg` |  |
+| `remove_app` | 73 | [`RemoveApp`](#removeapp) | `oneof msg` |  |
+| `restore_app` | 74 | [`RestoreApp`](#restoreapp) | `oneof msg` |  |
+| `delete_app` | 75 | [`DeleteApp`](#deleteapp) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -1154,6 +1256,7 @@ One server control message.
 | `topic_follow_changed` | 44 | [`TopicFollowChanged`](#topicfollowchanged) | `oneof msg` |  |
 | `app_update` | 45 | [`AppUpdate`](#appupdate) | `oneof msg` | To one connection only, about its own `WatchApp`. |
 | `app_watch_ended` | 46 | [`AppWatchEnded`](#appwatchended) | `oneof msg` |  |
+| `apps_updated` | 47 | [`AppsUpdated`](#appsupdated) | `oneof msg` | To one connection only, after its own `WatchApps`. |
 
 ### `Ack`
 

@@ -413,7 +413,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 57;
+    let which = selector % 62;
     if which == 0 {
         return None;
     }
@@ -686,6 +686,22 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             watch_id: sample.pick,
         }),
         56 => client_envelope::Msg::ChangeApp(app_change(sample)),
+        57 => client_envelope::Msg::WatchApps(ss_proto::v1::WatchApps {}),
+        58 => client_envelope::Msg::SetAppAccess(ss_proto::v1::SetAppAccess {
+            app_id: sample.blob.clone(),
+            revision: sample.pick,
+            everyone: sample.flag,
+            role_ids: vec![sample.blob2.clone()],
+        }),
+        59 => client_envelope::Msg::RemoveApp(ss_proto::v1::RemoveApp {
+            app_id: sample.blob.clone(),
+        }),
+        60 => client_envelope::Msg::RestoreApp(ss_proto::v1::RestoreApp {
+            app_id: sample.blob.clone(),
+        }),
+        61 => client_envelope::Msg::DeleteApp(ss_proto::v1::DeleteApp {
+            app_id: sample.blob.clone(),
+        }),
         50 => client_envelope::Msg::GetPostingStatus(ss_proto::v1::GetPostingStatus {
             user_id: opt_blob(sample),
             channel_id: opt_blob(sample),
@@ -724,6 +740,31 @@ fn app_change(sample: &Sample) -> ss_proto::v1::ChangeApp {
                 change: Some(change),
             })
             .into(),
+    }
+}
+
+fn apps_updated(sample: &Sample) -> ss_proto::v1::AppsUpdated {
+    use ss_proto::v1::{AppPlace, AppSettings, AppsUpdated, InstalledApp};
+    AppsUpdated {
+        apps: vec![InstalledApp {
+            id: sample.blob.clone(),
+            name: sample.text.clone(),
+            version: sample.text2.clone(),
+            author: sample.text.clone(),
+            file_hash: sample.blob2.clone(),
+            file_size: sample.pick,
+            places: vec![AppPlace::Line.into(), AppPlace::Room.into()],
+            can_use: sample.flag,
+            installed_by: sample.blob.clone(),
+            settings: sample.flag.then(|| AppSettings {
+                revision: sample.extra,
+                everyone: !sample.flag,
+                role_ids: vec![sample.blob2.clone()],
+                installed_at: i64::from(sample.pick),
+                removed_at: sample.flag.then_some(0),
+                deletes_at: Some(i64::from(sample.extra)),
+            }),
+        }],
     }
 }
 
@@ -789,11 +830,13 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 39;
+    let which = selector % 40;
     if which == 0 {
         return None;
     }
-    let msg = if which == 38 {
+    let msg = if which == 39 {
+        server_envelope::Msg::AppsUpdated(apps_updated(sample))
+    } else if which == 38 {
         server_envelope::Msg::AppWatchEnded(ss_proto::v1::AppWatchEnded {
             watch_id: sample.pick,
         })
