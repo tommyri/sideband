@@ -42,7 +42,17 @@ import { elementScroll, useVirtualizer } from '@tanstack/react-virtual'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
-import { afterTrim, atBottom, canEdit, day, dayLabel, grouped, iconTone, scrolledUp } from './model'
+import {
+  afterTrim,
+  atBottom,
+  canEdit,
+  day,
+  dayLabel,
+  grouped,
+  iconTone,
+  keptTop,
+  scrolledUp,
+} from './model'
 import { Composer } from './Composer'
 import { copyWithEmojiNames } from './copy'
 import { useEmojiSet } from '../emoji/useEmojiSet'
@@ -132,13 +142,15 @@ export function Chat({
   // following still is, until they scroll up from `top`.
   //
   // Being away from the bottom does not mean they scrolled up. A card can make
-  // the list taller before the browser reports the list's own last move.
+  // the list taller before the browser reports the list's own last move. That
+  // can be a move the browser made because the list's `height` changed.
   const reading = useRef({
     messages: empty,
     latest: true,
     row: null as string | null,
     end: true,
     top: 0,
+    height: 0,
   })
   const getItemKey = useCallback((index: number) => messages[index]!.id, [messages])
   // This app does not enable React Compiler; keep the mutable virtualizer local.
@@ -160,10 +172,21 @@ export function Chat({
     // noted: that one must still count.
     scrollToFn: (offset, options, instance) => {
       const element = scroll.current
-      const left = element && scrolledUp(element, reading.current.top) && !atBottom(element)
+      const left = element && scrolledUp(element, reading.current) && !atBottom(element)
       elementScroll(offset, options, instance)
-      if (element && !left) reading.current.top = element.scrollTop
+      if (element && !left) {
+        reading.current.top = element.scrollTop
+        reading.current.height = element.clientHeight
+      }
     },
+  })
+  // Every measured row draws the list again. Note a shorter list here, before
+  // the next card makes it longer and hides why the browser moved it.
+  useLayoutEffect(() => {
+    const element = scroll.current
+    if (!element) return
+    reading.current.top = keptTop(element, reading.current)
+    reading.current.height = element.clientHeight
   })
   const posted = usePosted(server)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
@@ -208,16 +231,24 @@ export function Chat({
     (end: boolean, top: number) => {
       const item = virtual.getVirtualItemForOffset(virtual.scrollOffset ?? 0)
       const row = item ? String(item.key) : null
-      reading.current = { messages, latest, row, end, top }
+      reading.current = {
+        messages,
+        latest,
+        row,
+        end,
+        top,
+        height: scroll.current?.clientHeight ?? 0,
+      }
       held.current = end ? null : row
     },
     [messages, latest, virtual],
   )
   const scrollToRow = useCallback(
     (index: number, options: Parameters<typeof virtual.scrollToIndex>[1]) => {
-      const from = scroll.current?.scrollTop ?? 0
+      const element = scroll.current
+      const from = { top: element?.scrollTop ?? 0, height: element?.clientHeight ?? 0 }
       virtual.scrollToIndex(index, options)
-      if (scroll.current && scrolledUp(scroll.current, from)) reading.current.end = false
+      if (element && scrolledUp(element, from)) reading.current.end = false
     },
     [virtual],
   )
@@ -238,7 +269,7 @@ export function Chat({
         following &&
         scroll.current &&
         before.messages.at(-1)?.id !== messages.at(-1)?.id &&
-        !scrolledUp(scroll.current, before.top) &&
+        !scrolledUp(scroll.current, before) &&
         !atBottom(scroll.current)
       )
         move = 'end'
@@ -254,9 +285,7 @@ export function Chat({
     noteReading(
       move === 'end' ||
         (latest
-          ? !element ||
-            atBottom(element) ||
-            (following && !viewing && !scrolledUp(element, before.top))
+          ? !element || atBottom(element) || (following && !viewing && !scrolledUp(element, before))
           : following),
       element?.scrollTop ?? 0,
     )
@@ -285,10 +314,12 @@ export function Chat({
     const observer = new ResizeObserver(() => {
       // The message box takes room from the list as it grows, for example to
       // edit a message. Whoever follows the newest messages still does.
-      const { end, top, latest } = reading.current
+      const { end, latest } = reading.current
       if (end && latest) {
-        if (atBottom(element)) reading.current.top = element.scrollTop
-        else if (!scrolledUp(element, top)) virtual.scrollToEnd()
+        if (atBottom(element)) {
+          reading.current.top = element.scrollTop
+          reading.current.height = element.clientHeight
+        } else if (!scrolledUp(element, reading.current)) virtual.scrollToEnd()
       }
       setBottom(atBottom(element))
     })
@@ -521,9 +552,10 @@ export function Chat({
           const element = scroll.current
           if (element) {
             const end = atBottom(element)
-            const { end: following, top } = reading.current
+            const following = reading.current.end
+            const top = keptTop(element, reading.current)
             if (latest) {
-              const follows = end || (following && !scrolledUp(element, top))
+              const follows = end || (following && !scrolledUp(element, reading.current))
               setBottom(follows)
               // Keep the lowest place, or a slow scroll up would go unnoticed.
               noteReading(
