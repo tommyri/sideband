@@ -48,7 +48,7 @@ work. Promote these only after a concrete need.
   authors.
 
 Web pages as a way to draw an app's room were first rejected, then
-[put off until they can be made safe on every system](../07-sideband-apps.md#web-pages-later).
+[planned right after the small Krillion](../07-sideband-apps.md#web-pages).
 
 ## Moderation
 
