@@ -31,6 +31,12 @@ use crate::{
 /// delay before a held key repeats (about 1 second).
 const STATE_LAG: Duration = Duration::from_millis(1200);
 
+/// Whether this process runs as administrator.
+#[must_use]
+pub fn elevated() -> bool {
+    native::elevated()
+}
+
 /// Native Windows Raw Input listener. Clones share one running/capture lease.
 #[derive(Clone, Default)]
 pub struct WinListener {

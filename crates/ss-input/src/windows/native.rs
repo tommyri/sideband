@@ -142,9 +142,13 @@ pub(super) fn key_down(virtual_key: i32) -> bool {
     unsafe { GetAsyncKeyState(virtual_key) < 0 }
 }
 
-pub(super) fn elevated_foreground() -> Option<String> {
+pub(super) fn elevated() -> bool {
     // SAFETY: pseudo-handle is valid for this process and must not be closed.
-    if process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false) {
+    process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false)
+}
+
+pub(super) fn elevated_foreground() -> Option<String> {
+    if elevated() {
         return None;
     }
     // SAFETY: read-only foreground query.

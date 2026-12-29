@@ -58,6 +58,7 @@ import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
+import { checkNativePicker } from './native-picker.mjs'
 import { checkLinkDetails, checkLinkImages, checkMediaLinks } from './link-images.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
 import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
@@ -599,6 +600,17 @@ for (const viewport of [
     )
   })
 }
+test('File fields open the native dialog when Sideband runs as administrator', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkNativePicker(
+    page,
+    'http://127.0.0.1:' + server.httpServer.address().port,
+    openGeneral,
+    openAudioSettings,
+  )
+})
 
 // A locator click can scroll a clipped control into view. Check the original viewport first.
 async function assertReachable(control) {

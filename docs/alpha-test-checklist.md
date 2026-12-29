@@ -170,6 +170,16 @@ For P1–P3, connect using the device profile and choose a test membership whose
 | P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, check the preview, confirm **Remove photo** and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
 | P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
 
+### Windows · choose files as administrator
+
+Right-click Sideband and choose **Run as administrator**. Record the WebView2 version, since version 159 stopped opening file dialogs for apps that run this way.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| ADM1 · Every file field | Choose a profile photo, a server icon, a welcome cover and a custom emoji. Attach two files to a message. In the guided tests, attach a WAV. | A Windows file dialog opens over Sideband each time, and the field shows what you chose. |
+| ADM2 · Cancel and refuse | Cancel the dialog and open it again. Then attach a file over 25 MiB. | Cancel changes nothing. The large file is refused with the usual message. |
+| ADM3 · Run normally | Restart Sideband without administrator rights and repeat ADM1. | The same fields work. |
+
 ### Profile photos seen by friends ([#203](https://github.com/tommyri/sideband/issues/203))
 
 Use matched desktop and server builds, two installed clients with different members and two test servers. Repeat with two profiles on one computer that both belong to the first server.
