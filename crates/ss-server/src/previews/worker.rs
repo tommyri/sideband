@@ -25,6 +25,8 @@ use super::{
 const DAY: Duration = Duration::from_hours(24);
 const HOUR: Duration = Duration::from_hours(1);
 const MAX_ALTERNATES: usize = 2;
+const MAX_FACTS: usize = 3;
+const FACT_CHARS: usize = 100;
 /// The kind of a link to a file the app cannot show.
 const FILE: &str = "file";
 
@@ -146,24 +148,52 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     if url.starts_with("https://nostrudel.ninja/u/") && super::relay::web_reference(url).is_some() {
         return None;
     }
-    let page = fetcher
-        .load(url, "text/html,application/xhtml+xml", deadline)
-        .await;
     let shared = reqwest::Url::parse(url).ok()?;
+    if let Some(card) = super::events::offered(&shared) {
+        return fetcher.allows(url).then_some(card);
+    }
+    if super::papers::is_doi(&shared) {
+        let (page, paper) = tokio::join!(
+            page_card(fetcher, &shared, deadline),
+            fetcher.load(
+                url,
+                super::papers::CITATION,
+                Instant::now() + super::papers::PATIENCE,
+            ),
+        );
+        let paper = paper.ok().filter(json_body);
+        return match paper.and_then(|paper| super::papers::cited(&paper.body)) {
+            Some(paper) => Some(super::papers::combined(paper, page)),
+            None => page,
+        };
+    }
+    page_card(fetcher, &shared, deadline).await
+}
+
+/// A card from the page itself, or from the site's oEmbed endpoint.
+async fn page_card(fetcher: &Fetcher, shared: &reqwest::Url, deadline: Instant) -> Option<Card> {
+    let about = super::papers::about(shared);
+    let page = fetcher
+        .load(
+            about.as_deref().unwrap_or(shared.as_str()),
+            "text/html,application/xhtml+xml",
+            deadline,
+        )
+        .await;
     let page = match page {
-        Ok(page) if !login_wall(&shared, &page.url) => page,
+        Ok(page) if !login_wall(shared, &page.url) => page,
         // Some sites turn servers away and still describe a public page to them.
         _ => {
-            let endpoint = fallback(fetcher, &shared)?;
+            let endpoint = fallback(fetcher, shared)?;
             let mut card = described(fetcher, &endpoint, deadline).await?;
-            super::media::apply(&mut card, &shared);
+            super::media::apply(&mut card, shared);
             return Some(card);
         }
     };
     if page.json {
         return None;
     }
-    let landed = landed(&shared, &page.url);
+    let landed = landed(shared, &page.url);
     if let Some(file) = page.file {
         return Some(Card {
             title: Some(file.name),
@@ -182,7 +212,7 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
             ..Card::default()
         });
     }
-    if let Some(mut card) = super::feeds::read(&page.body, &page.url, &shared) {
+    if let Some(mut card) = super::feeds::read(&page.body, &page.url, shared) {
         card.details.landed = landed;
         return Some(card);
     }
@@ -197,6 +227,7 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
         parse::merge_oembed(&mut card, &doc.body, &doc.url);
     }
     provider_labels(&mut card, &page.url, &page.body);
+    super::papers::apply(&mut card, &page.url, shared);
     card.details.landed = landed;
     card.oembed = None;
     Some(card)
@@ -211,7 +242,8 @@ fn landed(shared: &reqwest::Url, page: &reqwest::Url) -> Option<String> {
         a.strip_suffix(b)
             .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     };
-    (!within(&from, &to) && !within(&to, &from)).then_some(to)
+    let same = within(&from, &to) || within(&to, &from) || super::documents::stores(&from, &to);
+    (!same).then_some(to)
 }
 
 /// Who else to ask about a page. A site the owner blocked is not asked about,
@@ -244,6 +276,10 @@ fn login_wall(shared: &reqwest::Url, page: &reqwest::Url) -> bool {
         let path = url.path().trim_end_matches('/').to_ascii_lowercase();
         path.rsplit('/').next().unwrap_or_default().to_owned()
     };
+    let sign_in = |url: &reqwest::Url| url.host_str().is_some_and(super::documents::signs_in);
+    if sign_in(page) && !sign_in(shared) {
+        return true;
+    }
     let end = last(page);
     end != last(shared)
         && matches!(
@@ -254,7 +290,11 @@ fn login_wall(shared: &reqwest::Url, page: &reqwest::Url) -> bool {
 
 fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::bluesky::apply(card, url, body);
-    super::maps::apply(card, url);
+    super::maps::apply(card, url, body);
+    super::documents::apply(card, url);
+    super::code::apply(card, url, body);
+    super::events::apply(card, url, body);
+    // Last, because it reads the kind that the others have settled.
     super::media::apply(card, url);
     match url.host_str() {
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
@@ -377,7 +417,10 @@ fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
             "https://open.spotify.com/oembed",
             format!("https://open.spotify.com/{kind}/{id}"),
         ),
-        _ => return None,
+        _ => (
+            "https://www.figma.com/api/oembed",
+            super::documents::figma_design(host, &segments)?,
+        ),
     };
     let mut target = reqwest::Url::parse(endpoint).ok()?;
     target
@@ -394,6 +437,15 @@ fn json_body(doc: &Document) -> bool {
 fn stored(url: &str, mut card: Card) -> NewLinkPreview {
     if !parse::shows(card.title.as_deref(), Some(&card.details)) {
         return failed(url);
+    }
+    // Providers also read names from the address, which a redirect can make
+    // very long.
+    let short = |text: &str, max: usize| text.chars().take(max).collect::<String>();
+    card.title = card.title.map(|s| short(&s, parse::TITLE_CHARS));
+    card.description = card.description.map(|s| short(&s, parse::TEXT_CHARS));
+    card.details.facts.truncate(MAX_FACTS);
+    for fact in &mut card.details.facts {
+        *fact = short(fact, FACT_CHARS);
     }
     let allowed = |s: &str| reqwest::Url::parse(s).is_ok_and(|u| super::thumbnail::valid_url(&u));
     card.details.avatar = card.details.avatar.filter(|s| allowed(s));
@@ -478,6 +530,7 @@ mod tests {
             "https://vimeo.com/76979871",
             "https://soundcloud.com/liv/low-tide",
             "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+            "https://www.figma.com/design/CIiz6Y4z6ZBFEwwB0RprCm/recipe-app",
         ] {
             let url = reqwest::Url::parse(&format!("{input}?private=yes#secret")).unwrap();
             let endpoint = super::provider_endpoint(&url).unwrap();
@@ -492,6 +545,7 @@ mod tests {
             "https://soundcloud.com/liv/low-tide/s-AbCdEf",
             "https://www.tiktok.com/@liv/live",
             "https://open.spotify.com/user/liv",
+            "https://www.figma.com/community/file/1442445746225155617",
         ] {
             assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
         }
@@ -528,6 +582,12 @@ mod tests {
         assert!(wall("in/liv", "authwall"));
         assert!(!wall("docs/cli/login", "docs/cli/login/"));
         assert!(!wall("old", "blog/login-pages-done-right"));
+        let url = |s: &str| reqwest::Url::parse(s).unwrap();
+        let google = url("https://accounts.google.com/v3/signin/identifier");
+        assert!(super::login_wall(
+            &url("https://docs.google.com/document/d/1/edit"),
+            &google
+        ));
     }
 
     #[test]
@@ -541,6 +601,13 @@ mod tests {
             Some("visitbergen.com")
         );
         assert_eq!(landed("notbbc.com", "bbc.com").as_deref(), Some("bbc.com"));
+        // A name made for one download says nothing.
+        assert_eq!(
+            landed("www.dropbox.com", "uc0ba3.dl.dropboxusercontent.com"),
+            None
+        );
+        let elsewhere = landed("site.test", "uc0ba3.dl.dropboxusercontent.com");
+        assert!(elsewhere.is_some());
         for (shared, page) in [
             ("nrk.no", "www.nrk.no"),
             ("www.nrk.no", "nrk.no"),
@@ -585,6 +652,28 @@ mod tests {
             assert_eq!(row.alternates, alternates);
             assert_eq!(row.details.unwrap_or_default().images, images);
         }
+    }
+
+    #[test]
+    fn stored_text_is_short_whatever_a_provider_read() {
+        let long = "å".repeat(9_000);
+        let row = super::stored(
+            "https://example.com/",
+            super::Card {
+                title: Some(long.clone()),
+                description: Some(long.clone()),
+                details: ss_proto::v1::LinkDetails {
+                    facts: vec![long; 9],
+                    ..Default::default()
+                },
+                ..super::Card::default()
+            },
+        );
+        assert_eq!(row.title.unwrap().chars().count(), 300);
+        assert_eq!(row.description.unwrap().chars().count(), 500);
+        let facts = row.details.unwrap().facts;
+        assert_eq!(facts.len(), 3);
+        assert!(facts.iter().all(|fact| fact.chars().count() == 100));
     }
 
     #[tokio::test]
@@ -672,3 +761,7 @@ mod tests {
 #[cfg(test)]
 #[path = "provider_tests.rs"]
 mod provider_tests;
+
+#[cfg(test)]
+#[path = "resource_tests.rs"]
+mod resource_tests;

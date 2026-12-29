@@ -187,6 +187,7 @@ function reconnecting(first: BridgeMessage[]) {
         100 *
         (within(list).queryAllByRole('listitem').length +
           within(list).queryAllByText('Newer messages are not loaded yet.').length),
+      configurable: true,
     },
     clientHeight: { get: () => 200, configurable: true },
   })
@@ -400,6 +401,46 @@ it('keeps the newest message in view when the message box takes room from the li
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+// The browser moves the list when there is less left to scroll, and reports it
+// only later. Until then the reader seems to be above where they were.
+it.each([
+  {
+    change: 'the list gets taller and a card grows',
+    steps: [
+      { rows: 400, height: 300, top: 100 },
+      { rows: 550, height: 300, top: 100 },
+    ],
+  },
+  {
+    change: 'a row turns out shorter and a notice takes room',
+    steps: [
+      { rows: 340, height: 200, top: 140 },
+      { rows: 340, height: 120, top: 140 },
+    ],
+  },
+])('keeps following the newest message when $change', async ({ steps }) => {
+  const chat = reconnecting(today(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(chat.end())
+  const measure = ({ rows, height }: { rows: number; height: number }) =>
+    Object.defineProperties(chat.list, {
+      scrollHeight: { get: () => rows, configurable: true },
+      clientHeight: { get: () => height, configurable: true },
+    })
+  const [moved, changed] = steps
+  measure(moved!)
+  chat.list.scrollTop = moved!.top
+  // The chat is drawn again, as it is after a row is measured.
+  const row = screen.getByText('message 02').closest<HTMLElement>('[role="listitem"]')!
+  fireEvent.focus(row)
+  measure(changed!)
+  chat.scrollTo(changed!.top)
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
+  // They can still scroll up from there.
+  chat.scrollTo(changed!.top - 40)
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
 })
 
 it('updates the quoted author and excerpt with the original and hides them when unavailable', async () => {

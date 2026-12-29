@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './features/display/display.css'
 import App from './App'
 import { installDisplay } from './features/display/preferences'
+import { applyClosing } from './features/startup/closing'
 import { installFilePicker } from './lib/filePicker'
 import './styles.css'
 
@@ -14,6 +15,7 @@ if (import.meta.hot)
     uninstallDisplay()
     uninstallFilePicker()
   })
+applyClosing()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

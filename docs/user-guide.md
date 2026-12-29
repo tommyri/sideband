@@ -171,7 +171,7 @@ automatically. On a connected server’s **Welcome**
 page, check **Connect to … when Sideband starts** to open that server’s
 Welcome page as the current profile the next time you launch Sideband.
 
-In **Settings → Startup**, choose another saved server and profile,
+In **Settings → Startup and closing**, choose another saved server and profile,
 or select **Choose manually** to turn this off. The choice applies only on
 this device. It’s separate from which profile you remember for a server.
 Changing it leaves your current conversation and call alone.
@@ -486,8 +486,11 @@ shared sound or what anyone else hears. Sideband remembers the volume for
 your profile, server and friend on this computer. If an older setting could
 belong to several profiles, each starts at 100%.
 
-Closing the window hides Sideband to the tray. Choose **Quit** in the tray menu to
-stop it. The tray menu also has **Mute microphone** and **Deafen**.
+Closing the window keeps Sideband running in the tray, or in the menu bar on a
+Mac, and you stay in voice. Choose **Quit** in the tray menu to stop it. To quit
+when you close the window instead, open **Settings → Startup and closing** and
+select **Quit Sideband**. You then leave voice and disconnect without being asked
+first. The tray menu also has **Mute microphone** and **Deafen**.
 
 ### Share a screen or window
 
@@ -929,6 +932,30 @@ Tidal, Deezer, Mixcloud, Apple Podcasts, Twitch, Kick, Dailymotion and PeerTube
 sites, and for public podcast and news feeds. A card never says that a channel
 is live now, because that can change after the link was shared. Nothing plays
 in Sideband from these cards.
+
+Links to places, shared documents, code, research papers and events say what
+they lead to:
+
+- **Maps.** Google Maps, Apple Maps and OpenStreetMap links show the place or
+  route. A map appears when the link itself points at the place.
+- **Documents.** Google Docs, Sheets, Slides and Drive, Dropbox and Figma links
+  show the title, the type and a cover when the document is open to everyone
+  with the link. One that needs an account has no card, and nobody is asked
+  for access. OneDrive and Notion don't describe their pages to a server, so
+  those stay plain links.
+- **Code.** Issues, merge requests, Gists and pastes from GitLab, Codeberg,
+  GitHub and Pastebin show a short part of the text. Whether an issue is open
+  isn't shown, because a card isn't updated later. A Gist or paste keeps its
+  lines, up to eight of them.
+- **Papers.** arXiv and DOI links show the title, authors and journal, and an
+  abstract when it is public.
+- **Events.** A public event shows its start and place. The time is the one at
+  the venue, with its zone when the site gives it, such as **20:00 UTC+2**. An
+  online event is shown in your own time. Sideband never answers an
+  invitation, and a link to a calendar feed gets no card.
+
+Everyone who can read a message can use a share link in it. Don't post one that
+only you should have.
 
 A link to a PDF, a sound file, an archive or another file shows its name, type
 and size. Nothing is downloaded until you open the link in your browser. A

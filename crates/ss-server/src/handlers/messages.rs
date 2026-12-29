@@ -614,7 +614,7 @@ fn wire_preview(preview: db::LinkPreview) -> v1::LinkPreview {
         url: preview.url,
         title: preview.title,
         description: preview.description,
-        image_url: preview.image_url,
+        image_url: preview.image_url.map(crate::previews::without_key),
         site_name: preview.site_name,
         details: preview.details,
     }

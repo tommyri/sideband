@@ -63,7 +63,7 @@ export async function checkPreferredServer(page, url) {
   await page.getByRole('heading', { name: 'Your servers' }).waitFor()
   assert.deepEqual(await requests('connect'), [])
   await button('Settings').click()
-  await button('Startup').click()
+  await button('Startup and closing').click()
   const manual = button(/Show Home/)
   const friday = button(/Friday Games Start on Welcome as Tommy/)
   const night = button(/Night Shift Start on Welcome as Tommy/)

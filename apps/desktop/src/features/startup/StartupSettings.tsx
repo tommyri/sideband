@@ -1,6 +1,6 @@
-import { Check } from 'lucide-react'
 import { useAppStore } from '../../store/app-store'
 import { serverName } from '../../lib/serverName'
+import { Choice } from './Choice'
 import { sameTarget, useStartupPreference } from './preference'
 import './startup.css'
 
@@ -30,18 +30,13 @@ export function StartupSettings() {
       <h3 id="startup-options">When Sideband opens</h3>
       <div role="group" aria-labelledby="startup-options">
         {[manual, ...choices].map(({ title, detail, target, selected }) => (
-          <button
+          <Choice
             key={target ? target.serverId + '/' + target.profileId : 'manual'}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => select(target)}
-          >
-            <span>
-              <strong>{title}</strong>
-              <small>{detail}</small>
-            </span>
-            {selected && <Check size={16} aria-hidden="true" />}
-          </button>
+            title={title}
+            detail={detail}
+            selected={selected}
+            choose={() => select(target)}
+          />
         ))}
       </div>
       <p>Changes apply on the next launch, on this device only.</p>
