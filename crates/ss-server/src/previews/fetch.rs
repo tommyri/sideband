@@ -19,6 +19,7 @@ use reqwest::{Client, StatusCode, Url};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::{
+    feeds,
     files::{self, Content, LinkedFile},
     guard::{host_allowed, is_loopback, is_public},
 };
@@ -135,7 +136,11 @@ impl Fetcher {
             if !response.status().is_success() {
                 return Err(());
             }
-            let content = files::content(response.headers(), &current);
+            let content = if feeds::declared(response.headers()) {
+                Content::Page
+            } else {
+                files::content(response.headers(), &current)
+            };
             let json = content == Content::Json;
             let (file, body) = match content {
                 Content::File(file) => (Some(file), String::new()),

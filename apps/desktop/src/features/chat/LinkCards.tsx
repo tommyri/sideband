@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   ArrowUpRight,
+  Check,
   Cloud,
+  Copy as CopyIcon,
   Gamepad2,
   Globe,
   MapPin,
@@ -24,6 +26,7 @@ import {
   cardFace,
   factLine,
   isMusic,
+  kindLabel,
   messageCards,
   previewLinks,
   publishedLabel,
@@ -31,6 +34,7 @@ import {
   timeLabel,
   youtube,
 } from './link-model'
+import { cardIdentity, hideCard, useHiddenCards } from './link-visibility'
 import './link-cards.css'
 
 function Mark({ site }: { site: string }) {
@@ -286,9 +290,44 @@ function Published({ value }: { value?: string | null }) {
   )
 }
 
-const hidden = new Set<string>()
+/** Copies the link as it was shared, with its timestamp and fragment. */
+function CopyLink({ link, fail }: { link: string; fail: (error: unknown) => void }) {
+  const [copied, setCopied] = useState(0)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(0), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return (
+    <>
+      <button
+        type="button"
+        className="link-copy"
+        aria-label="Copy link"
+        title="Copy link"
+        data-copied={copied ? '' : undefined}
+        onClick={() =>
+          void navigator.clipboard.writeText(link).then(() => setCopied((n) => n + 1), fail)
+        }
+      >
+        {copied ? (
+          <>
+            <Check size={16} aria-hidden /> Copied
+          </>
+        ) : (
+          <CopyIcon size={16} aria-hidden />
+        )}
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? 'Link copied' : ''}
+      </span>
+    </>
+  )
+}
+
 function Card({
   source,
+  link,
   face,
   invite,
   dense,
@@ -297,6 +336,8 @@ function Card({
   enlarge,
 }: {
   source: CardSource
+  /** The link as it was shared. */
+  link: string
   face: NonNullable<ReturnType<typeof cardFace>>
   invite?: Invitation
   dense: boolean
@@ -330,15 +371,19 @@ function Card({
 
   const { preview } = source
   const { details: d, description, imageUrl } = preview
-  const { url, parsed, site, via, format, post, map, album, short, layout, name, count } = face
+  const { url, parsed, site, via, format, post, map, album, short, square, layout, name, count } =
+    face
   const video = youtube(parsed)
   const profile =
     post &&
     (d?.kind === 'profile' || (site === 'Nostr' && /\/(npub1|nprofile1|p\/)/.test(parsed.pathname)))
   const author = d?.author || name
+  const label = kindLabel(d?.kind)
   const extra = [
     short && 'Shorts',
     d?.author,
+    label,
+    d?.count && label && !album ? `${d.count} ${d.count === 1 ? 'track' : 'tracks'}` : null,
     d?.duration && layout !== 'video' ? timeLabel(d.duration) : null,
     video?.start ? 'Starts at ' + timeLabel(video.start) : null,
     album &&
@@ -419,7 +464,7 @@ function Card({
     <aside
       className="chat-link-card"
       data-layout={layout}
-      data-art={isMusic(site) ? 'square' : short || site === 'IMDb' ? 'portrait' : 'landscape'}
+      data-art={square ? 'square' : short || site === 'IMDb' ? 'portrait' : 'landscape'}
       aria-label="Link preview"
     >
       <button
@@ -524,17 +569,21 @@ function Card({
           </div>
         </>
       )}
-      <button
-        className="link-hide"
-        aria-label="Hide link preview"
-        onClick={() => {
-          moveFocus.current = true
-          setPlay(false)
-          setHide(true)
-        }}
-      >
-        <X size={16} aria-hidden />
-      </button>
+      <div className="link-tools">
+        <CopyLink link={link} fail={(e) => setError(errorText(e))} />
+        <button
+          className="link-hide"
+          aria-label="Hide link preview"
+          title="Hide link preview"
+          onClick={() => {
+            moveFocus.current = true
+            setPlay(false)
+            setHide(true)
+          }}
+        >
+          <X size={16} aria-hidden />
+        </button>
+      </div>
       {error && <p role="alert">{error}</p>}
     </aside>
   )
@@ -588,7 +637,7 @@ function CardList({
 }) {
   const small = useSyncExternalStore(compactWindow.observe, compactWindow.matches)
   const dense = useSyncExternalStore(denseScreen.observe, denseScreen.matches)
-  const [, refresh] = useState(0)
+  const hidden = useHiddenCards()
   const list = useRef<HTMLDivElement>(null)
   const [buttons] = useState(() => new Map<string, HTMLButtonElement>())
   const [copies, setCopies] = useState<Record<string, Copy | undefined>>({})
@@ -606,10 +655,11 @@ function CardList({
     [buttons],
   )
 
-  const rows = cards.flatMap(({ preview, href, invite }, i) => {
-    const identity = JSON.stringify([server, conversation, message, invite ? i : preview.url])
+  const rows = cards.flatMap((card, i) => {
+    const { preview, href, invite } = card
+    const identity = cardIdentity({ server, conversation, message }, card, i)
     const face = cardFace(preview, href, !!invite, i > 0 || (small && cards.length === 3))
-    return face ? [{ preview, invite, identity, face, hide: hidden.has(identity) }] : []
+    return face ? [{ preview, href, invite, identity, face, hide: hidden.has(identity) }] : []
   })
   // Every image the viewer can show, in the order of the cards.
   const images = rows.flatMap(({ preview, identity, face, hide }) =>
@@ -647,19 +697,16 @@ function CardList({
   return (
     <>
       <div className="chat-links" ref={list}>
-        {rows.map(({ preview, invite, identity, face, hide }) => (
+        {rows.map(({ preview, href, invite, identity, face, hide }) => (
           <Card
             key={identity}
             source={{ server, message, preview }}
+            link={href}
             face={face}
             invite={invite}
             dense={dense}
             hide={hide}
-            setHide={(hide) => {
-              if (hide) hidden.add(identity)
-              else hidden.delete(identity)
-              refresh((n) => n + 1)
-            }}
+            setHide={(hide) => hideCard(identity, hide)}
             enlarge={(slot) => {
               const key = `${slot} ${identity}`
               const at = images.findIndex((image) => image.key === key)

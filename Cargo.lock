@@ -7910,6 +7910,7 @@ dependencies = [
  "proc-macro2",
  "prost",
  "pulldown-cmark",
+ "quick-xml",
  "quinn",
  "rcgen 0.14.12",
  "reqwest",

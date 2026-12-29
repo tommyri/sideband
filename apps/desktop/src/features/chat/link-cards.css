@@ -44,24 +44,44 @@
   height: 100%;
   border-radius: inherit;
 }
-.chat-link-card .link-hide {
+.link-tools {
   position: absolute;
   right: 4px;
   top: 4px;
   z-index: 3;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  background: var(--panel-raised);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  display: flex;
+  gap: 4px;
   opacity: 0;
   pointer-events: none;
 }
-.chat-link-card:is(:hover, :focus-within) .link-hide {
+.chat-link-card .link-tools button {
+  min-width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.chat-link-card .link-copy[data-copied] {
+  width: 88px;
+  padding: 0;
+}
+.link-copy[data-copied] svg {
+  color: var(--mint);
+}
+.chat-link-card:is(:hover, :focus-within) .link-tools,
+.link-tools:has([data-copied]) {
   opacity: 1;
   pointer-events: auto;
+}
+/* What is in the corner makes room for the buttons. */
+.chat-link-card:is(:hover, :focus-within, :has([data-copied]))
+  :is(.link-site, .link-source > svg:last-child) {
+  visibility: hidden;
 }
 .chat-link-card :is(button, iframe):focus-visible,
 .draft-links button:focus-visible {
@@ -477,8 +497,13 @@
   padding: 2px;
   min-width: 0;
 }
+/* High enough for the buttons in the corner and View invite below them. */
+.chat-link-card[data-layout='invite'] {
+  min-height: 102px;
+}
 .chat-link-card[data-layout='invite'] > span {
   margin-left: auto;
+  align-self: flex-end;
   flex: none;
   padding: 8px 14px;
   background: var(--panel-raised);
