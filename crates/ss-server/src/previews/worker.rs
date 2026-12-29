@@ -202,7 +202,8 @@ fn landed(shared: &reqwest::Url, page: &reqwest::Url) -> Option<String> {
         a.strip_suffix(b)
             .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     };
-    (!within(&from, &to) && !within(&to, &from)).then_some(to)
+    let same = within(&from, &to) || within(&to, &from) || super::documents::stores(&from, &to);
+    (!same).then_some(to)
 }
 
 /// Who else to ask about a page. A site the owner blocked is not asked about,
@@ -235,6 +236,10 @@ fn login_wall(shared: &reqwest::Url, page: &reqwest::Url) -> bool {
         let path = url.path().trim_end_matches('/').to_ascii_lowercase();
         path.rsplit('/').next().unwrap_or_default().to_owned()
     };
+    let sign_in = |url: &reqwest::Url| url.host_str().is_some_and(super::documents::signs_in);
+    if sign_in(page) && !sign_in(shared) {
+        return true;
+    }
     let end = last(page);
     end != last(shared)
         && matches!(
@@ -246,6 +251,7 @@ fn login_wall(shared: &reqwest::Url, page: &reqwest::Url) -> bool {
 fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::bluesky::apply(card, url, body);
     super::maps::apply(card, url, body);
+    super::documents::apply(card, url);
     match url.host_str() {
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
             if card.title.as_deref() == Some("Reddit") =>
@@ -364,7 +370,10 @@ fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
             "https://open.spotify.com/oembed",
             format!("https://open.spotify.com/{kind}/{id}"),
         ),
-        _ => return None,
+        _ => (
+            "https://www.figma.com/api/oembed",
+            super::documents::figma_design(host, &segments)?,
+        ),
     };
     let mut target = reqwest::Url::parse(endpoint).ok()?;
     target
@@ -465,6 +474,7 @@ mod tests {
             "https://vimeo.com/76979871",
             "https://soundcloud.com/liv/low-tide",
             "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+            "https://www.figma.com/design/CIiz6Y4z6ZBFEwwB0RprCm/recipe-app",
         ] {
             let url = reqwest::Url::parse(&format!("{input}?private=yes#secret")).unwrap();
             let endpoint = super::provider_endpoint(&url).unwrap();
@@ -479,6 +489,7 @@ mod tests {
             "https://soundcloud.com/liv/low-tide/s-AbCdEf",
             "https://www.tiktok.com/@liv/live",
             "https://open.spotify.com/user/liv",
+            "https://www.figma.com/community/file/1442445746225155617",
         ] {
             assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
         }
@@ -515,6 +526,12 @@ mod tests {
         assert!(wall("in/liv", "authwall"));
         assert!(!wall("docs/cli/login", "docs/cli/login/"));
         assert!(!wall("old", "blog/login-pages-done-right"));
+        let url = |s: &str| reqwest::Url::parse(s).unwrap();
+        let google = url("https://accounts.google.com/v3/signin/identifier");
+        assert!(super::login_wall(
+            &url("https://docs.google.com/document/d/1/edit"),
+            &google
+        ));
     }
 
     #[test]
@@ -528,6 +545,13 @@ mod tests {
             Some("visitbergen.com")
         );
         assert_eq!(landed("notbbc.com", "bbc.com").as_deref(), Some("bbc.com"));
+        // A name made for one download says nothing.
+        assert_eq!(
+            landed("www.dropbox.com", "uc0ba3.dl.dropboxusercontent.com"),
+            None
+        );
+        let elsewhere = landed("site.test", "uc0ba3.dl.dropboxusercontent.com");
+        assert!(elsewhere.is_some());
         for (shared, page) in [
             ("nrk.no", "www.nrk.no"),
             ("www.nrk.no", "nrk.no"),

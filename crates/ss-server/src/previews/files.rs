@@ -129,6 +129,7 @@ pub(super) fn content(headers: &HeaderMap, url: &Url) -> Content {
         mime.as_str(),
         "" | "text/plain"
             | "application/octet-stream"
+            | "application/binary"
             | "binary/octet-stream"
             | "application/download"
             | "application/force-download"
@@ -176,6 +177,15 @@ pub(super) fn content(headers: &HeaderMap, url: &Url) -> Content {
         about,
         size,
     })
+}
+
+/// The format of a file and what it is, from its name alone.
+pub(super) fn named(name: &str) -> Option<(&'static str, &'static str)> {
+    let ending = ending(name)?;
+    KNOWN
+        .iter()
+        .find(|(.., endings)| endings.contains(&ending.as_str()))
+        .map(|(format, about, ..)| (*format, *about))
 }
 
 /// The name in a `Content-Disposition`. The encoded form wins, since the other

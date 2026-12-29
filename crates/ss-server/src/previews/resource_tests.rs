@@ -213,3 +213,199 @@ fn openstreetmap_gives_names_and_positions_but_no_picture() {
     // The front page is about the site, whose logo is right.
     assert!(osm("", site, "").image_url.is_some());
 }
+
+fn facts(row: &NewLinkPreview) -> Vec<String> {
+    let details = row.details.clone().unwrap_or_default();
+    details.facts.into_iter().chain(details.format).collect()
+}
+
+fn document(url: &str, title: &str, about: &str, image: &str) -> NewLinkPreview {
+    let page = format!(
+        r#"<meta property="og:title" content="{title}"><meta property="og:type" content="article">
+        <meta property="og:description" content="{about}">
+        <meta property="og:image" content="{image}">"#
+    );
+    card(url, &page, None)
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "one row for each kind of document")]
+fn a_public_document_says_what_it_is() {
+    let cover = "https://lh7-us.googleusercontent.com/docs/cover=w1200";
+    let share = "?resourcekey=0-SECRET&usp=sharing&rlkey=SECRET&t=SECRET";
+    let kept = "Sample doc";
+    for (address, title, image, name, about, says) in [
+        (
+            "docs.google.com/document/d/1/edit",
+            "Plan",
+            cover,
+            "Plan",
+            kept,
+            vec!["Document"],
+        ),
+        (
+            "docs.google.com/a/site.test/spreadsheets/d/1/edit",
+            "Budget",
+            cover,
+            "Budget",
+            kept,
+            vec!["Spreadsheet"],
+        ),
+        (
+            "docs.google.com/presentation/d/1/edit",
+            "Album",
+            cover,
+            "Album",
+            kept,
+            vec!["Presentation"],
+        ),
+        (
+            "drive.google.com/drive/folders/1",
+            "Photos – Google Disk",
+            "",
+            "Photos",
+            kept,
+            vec!["Folder"],
+        ),
+        // Without a cover it looks like any other linked file.
+        (
+            "drive.google.com/file/d/1/view",
+            "talk.pdf",
+            "",
+            "talk.pdf",
+            kept,
+            vec!["PDF document", "PDF"],
+        ),
+        (
+            "drive.google.com/file/d/1/view",
+            "talk.pdf",
+            cover,
+            "talk.pdf",
+            kept,
+            vec!["PDF document"],
+        ),
+        (
+            "drive.google.com/file/d/1/view",
+            "PE Format v1.2",
+            "",
+            "PE Format v1.2",
+            kept,
+            vec!["File"],
+        ),
+        (
+            "www.dropbox.com/scl/fi/1/data.csv",
+            "data.csv",
+            cover,
+            "data.csv",
+            "",
+            vec!["Spreadsheet"],
+        ),
+        (
+            "www.dropbox.com/scl/fo/1/h",
+            "Faces",
+            cover,
+            "Faces",
+            "",
+            vec!["Folder"],
+        ),
+        (
+            "www.figma.com/design/CIiz6Y4z6ZBFEwwB0RprCm/recipe-app",
+            "recipe app",
+            cover,
+            "recipe app",
+            "",
+            vec!["Design"],
+        ),
+        (
+            "www.figma.com/board/CIiz6Y4z6ZBFEwwB0RprCm/ideas",
+            "ideas",
+            cover,
+            "ideas",
+            "",
+            vec!["Whiteboard"],
+        ),
+        (
+            "liv.notion.site/Plan-1",
+            "Plan",
+            cover,
+            "Plan",
+            kept,
+            vec![],
+        ),
+    ] {
+        let row = document(&format!("https://{address}{share}"), title, kept, image);
+        let about = Some(about).filter(|text| !text.is_empty());
+        assert_eq!(shown(&row), (Some(name), about), "{address}");
+        assert_eq!(facts(&row), says, "{address}");
+        let text = format!("{:?} {:?} {:?}", row.title, row.description, row.details);
+        assert!(!text.contains("SECRET"), "{address}");
+        let picture = !image.is_empty() && !address.contains("/fo/");
+        assert_eq!(row.image_url.is_some(), picture, "{address}");
+    }
+}
+
+#[test]
+fn a_document_that_is_private_or_gone_has_no_card() {
+    for (address, title) in [
+        (
+            "www.dropbox.com/scl/fi/1/plan.pdf",
+            "Dropbox - File Deleted - Simplify your life",
+        ),
+        ("www.dropbox.com/scl/fi/1/plan.pdf", "Log in to Dropbox"),
+        ("www.dropbox.com/scl/fo/1/h", "Dropbox"),
+        (
+            "www.figma.com/design/AAAAAAAAAAAAAAAAAAAAAA/secret",
+            "Figma",
+        ),
+        (
+            "liv.notion.site/Private-1",
+            "Notion | Where teams and agents work together",
+        ),
+        ("app.notion.com/p/Private-1", "Notion"),
+        (
+            "docs.google.com/document/d/1/edit",
+            "Sign in - Google Accounts",
+        ),
+        ("drive.google.com/drive/folders/1", "Sign in – Google Drive"),
+    ] {
+        let row = document(
+            &format!("https://{address}"),
+            title,
+            "Words",
+            "https://a.test/logo.png",
+        );
+        assert_eq!(row.status, crate::db::PreviewStatus::Failed, "{address}");
+        assert_eq!(
+            (shown(&row), &row.details),
+            ((None, None), &None),
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn a_design_with_a_vague_title_is_named_by_the_public_endpoint() {
+    let answer = r#"{"title":"Road","provider_name":"Figma","thumbnail_url":"https://api-cdn.figma.com/road"}"#;
+    let row = card(
+        "https://www.figma.com/design/8uJxLwz0GgxPbsqGhGFCjo/Road?t=SECRET",
+        r#"<meta property="og:title" content="Figma"><meta property="og:description" content="Created with Figma">
+        <meta property="og:image" content="https://www.figma.com/file/8uJ/thumbnail">"#,
+        Some(("https://www.figma.com/api/oembed", answer)),
+    );
+    assert_eq!(shown(&row), (Some("Road"), None));
+    assert_eq!(
+        row.image_url.as_deref(),
+        Some("https://www.figma.com/file/8uJ/thumbnail")
+    );
+}
+
+#[test]
+fn readers_never_get_the_key_of_a_share() {
+    let clean = |s: &str| crate::previews::without_key(s.into());
+    assert_eq!(
+        clean("https://www.dropbox.com/temp_thumb_from_token/c/1?rlkey=SECRET&size=1200x1200"),
+        "https://www.dropbox.com/temp_thumb_from_token/c/1"
+    );
+    let other = "https://site.test/a?width=1200";
+    assert_eq!(clean(other), other);
+}

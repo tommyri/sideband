@@ -7,6 +7,7 @@
 
 mod apple_maps;
 mod bluesky;
+mod documents;
 mod extract;
 mod fetch;
 mod files;
@@ -51,6 +52,7 @@ fn relay_url(raw: &str) -> Option<reqwest::Url> {
     .then_some(url)
 }
 
+pub(crate) use documents::without_key;
 pub(crate) use extract::preview_urls;
 pub(crate) use parse::{merge_oembed, parse_html};
 
