@@ -5,6 +5,8 @@
 //! the attachment cleanup that `Store` runs in this process. The cleanup needs
 //! a thread of its own to finish.
 
+mod cli;
+
 use ss_core::{Id, UserKind};
 use ss_server::{connection::Server, db, storage::Store};
 use std::{
@@ -78,7 +80,7 @@ impl Site {
     }
 
     fn backup(&self, target: &Path) -> Output {
-        backup(self.data.path(), target).output().unwrap()
+        cli::output(&mut backup(self.data.path(), target))
     }
 
     /// Every name in the target's folder.
@@ -210,7 +212,7 @@ async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
         .await
         .unwrap();
     let again = site.out.path().join("restored.tar");
-    succeeded(&backup(restored.path(), &again).output().unwrap());
+    succeeded(&cli::output(&mut backup(restored.path(), &again)));
     assert_eq!(entries(&again)[&lost], b"lost");
 }
 

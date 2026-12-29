@@ -1,4 +1,7 @@
 //! Operator cleanup through the real binary on a disposable server.
+
+mod cli;
+
 use serde_json::Value;
 use ss_core::{ChannelKind, Id, UserKind};
 use ss_server::{db, storage::Store};
@@ -85,13 +88,13 @@ impl Site {
     }
 
     fn cli(&self, args: &[&str]) -> Result<Value, String> {
-        let output = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-            .arg("uploads")
-            .args(args)
-            .arg("--data-dir")
-            .arg(self.dir.path())
-            .output()
-            .unwrap();
+        let output = cli::output(
+            Command::new(env!("CARGO_BIN_EXE_ss-server"))
+                .arg("uploads")
+                .args(args)
+                .arg("--data-dir")
+                .arg(self.dir.path()),
+        );
         if !output.status.success() {
             return Err(String::from_utf8(output.stderr).unwrap());
         }

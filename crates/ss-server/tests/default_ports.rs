@@ -1,6 +1,7 @@
 //! A server on the ports `ss-server init` writes and a client given only the
 //! host name reach each other over QUIC and HTTPS.
 
+mod cli;
 mod common;
 
 use std::{
@@ -157,10 +158,7 @@ fn text_channel(client: &Client) -> ss_core::Id {
 }
 
 fn succeed(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-        .args(args)
-        .output()
-        .unwrap();
+    let output = cli::output(Command::new(env!("CARGO_BIN_EXE_ss-server")).args(args));
     assert!(
         output.status.success(),
         "{}",

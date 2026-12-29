@@ -1,6 +1,7 @@
 //! Profile registration, sign-in, sessions, and the authenticated control
 //! stream. These tests drive `Auth` and `ss-net` directly.
 
+mod cli;
 mod common;
 
 use ss_core::{Id, Permissions, Timestamp};
@@ -774,10 +775,8 @@ struct CommandOutput {
 
 impl CommandOutput {
     fn run(args: &[&str]) -> Self {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_ss-server"))
-            .args(args)
-            .output()
-            .unwrap();
+        let output =
+            cli::output(std::process::Command::new(env!("CARGO_BIN_EXE_ss-server")).args(args));
         Self { output }
     }
 }

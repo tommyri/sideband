@@ -1,5 +1,6 @@
 //! Kick, ban, move, invites, and the audit log.
 
+mod cli;
 mod common;
 #[path = "moderation/posting.rs"]
 mod posting;
@@ -851,10 +852,8 @@ fn error_message(envelope: &v1::ServerEnvelope) -> &str {
 }
 
 fn succeed(args: &[&str]) -> String {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ss-server"))
-        .args(args)
-        .output()
-        .unwrap();
+    let output =
+        cli::output(std::process::Command::new(env!("CARGO_BIN_EXE_ss-server")).args(args));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),

@@ -66,6 +66,10 @@ tower.workspace = true
 unicode-security.workspace = true
 zeroize.workspace = true
 
+# Ends the process without the DLL exit code that can hang (`main.rs`).
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true
+
 [dev-dependencies]
 proc-macro2.workspace = true
 syn.workspace = true

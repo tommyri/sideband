@@ -7927,6 +7927,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "unicode-security",
+ "windows",
  "zeroize",
 ]
 

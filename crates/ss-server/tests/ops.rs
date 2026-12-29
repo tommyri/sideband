@@ -1,5 +1,6 @@
 //! Config, backup, metrics, and shutdown of the authenticated process.
 
+mod cli;
 mod common;
 
 use std::{
@@ -24,10 +25,11 @@ fn init_prints_the_invite_and_check_config_rejects_a_typo() {
         .unwrap()
         .replace("name =", "nme =");
     std::fs::write(&config, text).unwrap();
-    let failed = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-        .args(["check-config", "--data-dir", path])
-        .output()
-        .unwrap();
+    let failed = cli::output(Command::new(env!("CARGO_BIN_EXE_ss-server")).args([
+        "check-config",
+        "--data-dir",
+        path,
+    ]));
     assert!(!failed.status.success());
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(stderr.contains("server.nme"), "{stderr}");
@@ -86,10 +88,7 @@ fn no_subcommand_prints_usage_and_exits_non_zero() {
 }
 
 fn succeed(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-        .args(args)
-        .output()
-        .unwrap();
+    let output = cli::output(Command::new(env!("CARGO_BIN_EXE_ss-server")).args(args));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
@@ -115,7 +114,7 @@ mod running_server {
     };
     use ss_proto::v1::{self, client_envelope::Msg};
 
-    use super::succeed;
+    use super::{cli, succeed};
 
     #[tokio::test]
     async fn run_serves_metrics_and_shuts_down_with_a_client() {
@@ -288,21 +287,21 @@ mod running_server {
             path,
         ];
         let preview: serde_json::Value = serde_json::from_str(&succeed(&args)).unwrap();
-        let denied = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-            .args(args)
-            .args(["--confirm", preview["token"].as_str().unwrap()])
-            .output()
-            .unwrap();
+        let denied = cli::output(
+            Command::new(env!("CARGO_BIN_EXE_ss-server"))
+                .args(args)
+                .args(["--confirm", preview["token"].as_str().unwrap()]),
+        );
         assert!(!denied.status.success());
         assert!(String::from_utf8_lossy(&denied.stderr).contains("Stop the server"));
     }
 
     fn check_connections(path: &str, internal: SocketAddr) {
-        let inspected = Command::new(env!("CARGO_BIN_EXE_ss-server"))
-            .args(["conn", "list", "--data-dir", path])
-            .env("SS_INTERNAL_BIND", internal.to_string())
-            .output()
-            .unwrap();
+        let inspected = cli::output(
+            Command::new(env!("CARGO_BIN_EXE_ss-server"))
+                .args(["conn", "list", "--data-dir", path])
+                .env("SS_INTERNAL_BIND", internal.to_string()),
+        );
         assert!(
             inspected.status.success(),
             "{}",
