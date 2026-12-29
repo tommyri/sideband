@@ -409,3 +409,176 @@ fn readers_never_get_the_key_of_a_share() {
     let other = "https://site.test/a?width=1200";
     assert_eq!(clean(other), other);
 }
+
+fn author(row: &NewLinkPreview) -> Option<&str> {
+    row.details.as_ref()?.author.as_deref()
+}
+
+#[test]
+fn gitlab_pages_are_named_after_the_issue_and_not_the_project() {
+    let page = |title: &str, about: &str| {
+        format!(
+            r#"<meta content="GitLab" property="og:site_name">
+            <meta content="{title} · GitLab" property="og:title">
+            <meta content="{about}" property="og:description">
+            <meta content="https://gitlab.com/uploads/-/system/project/avatar/1/logo.png" property="og:image">
+            <meta property="twitter:label1" content="Author"><meta property="twitter:data1" content="Liv Berg">"#
+        )
+    };
+    let host = "https://gitlab.com";
+    let about = "Seen in &amp;lt;b&amp;gt; production.";
+    let seen = Some("Seen in <b> production.");
+    for (path, title, name, text, says, by) in [
+        (
+            "group/sub/app/-/work_items/1",
+            "500 error (again) (#1) · Issues · Group / App",
+            "500 error (again)",
+            seen,
+            vec!["Issue #1", "group/sub/app"],
+            Some("Liv Berg"),
+        ),
+        (
+            "group/app/-/merge_requests/22/diffs",
+            "Fix it (!22) · Merge requests · Group / App",
+            "Fix it",
+            seen,
+            vec!["Merge request !22", "group/app"],
+            Some("Liv Berg"),
+        ),
+        (
+            "-/snippets/7",
+            "Jump ($7) · Snippets",
+            "Jump",
+            seen,
+            vec!["Snippet"],
+            Some("Liv Berg"),
+        ),
+        (
+            "group/app/-/blob/main/README.md",
+            "README.md · main · Group / App",
+            "README.md",
+            None,
+            vec!["group/app"],
+            None,
+        ),
+    ] {
+        let row = card(&format!("{host}/{path}"), &page(title, about), None);
+        assert_eq!(shown(&row), (Some(name), text), "{path}");
+        assert_eq!(facts(&row), says, "{path}");
+        assert_eq!((author(&row), &row.image_url), (by, &None), "{path}");
+    }
+    // A project keeps its own logo and words.
+    let row = card(
+        &format!("{host}/group/app"),
+        &page("Group / App", about),
+        None,
+    );
+    assert_eq!(shown(&row), (Some("Group / App"), seen));
+    assert!(row.image_url.is_some());
+    // Nothing on the page says what this is, and it isn't GitLab's picture.
+    let bare = r#"<meta content="GitLab" property="og:site_name"><meta content="Jump" property="og:title">
+        <meta content="GitLab.com" property="og:description">
+        <meta content="https://gitlab.com/assets/twitter_card-a.jpg" property="og:image">"#;
+    let row = card("https://gitlab.com/-/snippets/7", bare, None);
+    assert_eq!((shown(&row), &row.image_url), ((Some("Jump"), None), &None));
+}
+
+#[test]
+fn codeberg_issues_are_plain_words_from_the_right_person() {
+    let page = |title: &str, about: &str| {
+        format!(
+            r#"<meta name="author" content="forge"><meta name="description" content="forge - We forge.">
+            <meta property="og:title" content="{title}">{about}
+            <meta property="og:image" content="https://codeberg.org/forge/app/summary-card">
+            <meta property="og:site_name" content="Codeberg.org">"#
+        )
+    };
+    let text = r##"<meta property="og:description" content="# Goal
+        * See [the report](https://site.test/a) or `run` it, &lt;i&gt;really&lt;/i&gt; &amp;lt;b&amp;gt; **now** [WIP] [x](y)
+        | a | `b` |
+        |---|---|
+        ![chart](https://site.test/chart.png)
+        ```rust
+        See [this](https://site.te">"##;
+    for (path, title, about, name, words, says) in [
+        (
+            "forge/app/issues/59",
+            "[FEAT] it",
+            text,
+            "[FEAT] it",
+            Some("Goal See the report or run it, really <b> now [WIP] x See this"),
+            vec!["Issue #59", "forge/app"],
+        ),
+        (
+            "forge/app/pulls/7/files",
+            "Bump",
+            "",
+            "Bump",
+            None,
+            vec!["Pull request #7", "forge/app"],
+        ),
+        ("forge/app", "app", text, "forge/app", None, vec![]),
+    ] {
+        let row = card(
+            &format!("https://codeberg.org/{path}"),
+            &page(title, about),
+            None,
+        );
+        assert_eq!(row.title.as_deref(), Some(name), "{path}");
+        if path != "forge/app" {
+            assert_eq!(row.description.as_deref(), words, "{path}");
+        }
+        assert_eq!(facts(&row), says, "{path}");
+        assert_eq!(author(&row), None, "{path}");
+    }
+}
+
+#[test]
+fn snippets_show_their_first_lines_as_plain_text() {
+    let head = r#"<meta property="og:title" content="Hello world!"><meta property="og:site_name" content="Gist">
+        <meta property="og:description" content="Hello world! GitHub Gist: instantly share code.">
+        <meta property="og:image" content="https://github.githubassets.com/assets/gist-og-image.png">"#;
+    let line = |code: &str| format!(r#"<td class="blob-code js-file-line">{code}</td>"#);
+    let long = "x".repeat(400);
+    let file = [
+        "",
+        "<span class=pl-k>class</span> <span>Hi</span>",
+        "\t@a = &quot;&lt;script&gt;&quot;\u{202e}",
+        &long,
+    ]
+    .map(line)
+    .concat();
+    let first = r#"<div data-tagsearch-path="hi.rb">"#;
+    let second = format!(r#"<div data-tagsearch-path="b.rb">{}"#, line("second file"));
+    let url = "https://gist.github.com/octocat/6cad";
+    let row = card(url, &format!("{head}{first}{file}{second}"), None);
+    let code = format!("class Hi\n    @a = \"<script>\"\n{}", "x".repeat(120));
+    assert_eq!(shown(&row), (Some("Hello world!"), Some(code.as_str())));
+    assert_eq!(facts(&row), ["hi.rb", "2 files"]);
+    assert_eq!(
+        (author(&row), kind(&row)),
+        (Some("octocat"), Some("snippet"))
+    );
+    assert_eq!(row.image_url, None);
+    let notes = r#"<div data-tagsearch-path="n.md"><article class="markdown-body x"><h1>Notes</h1><p>One</p></article>"#;
+    let row = card(url, &format!("{head}{notes}"), None);
+    assert_eq!(row.description.as_deref(), Some("Notes One"));
+    // An oversized file is cut, not stored.
+    let many = format!("{head}{first}{}", line("a").repeat(5000));
+    let row = card(url, &many, None);
+    assert_eq!(row.description.unwrap().lines().count(), 8);
+
+    let paste = r#"<meta property="og:title" content="solution.py - Pastebin.com"><meta property="og:site_name" content="Pastebin">
+        <meta property="og:description" content="Pastebin.com is the number one paste tool since 2002.">
+        <meta property="og:image" content="https://pastebin.com/i/facebook.png">
+        <a href="/archive/python" class="btn -small h_800">Python</a> 2.47 KB
+        <ol class="python"><li class="li1"><div class="de1"><span class="co1">#!/usr/bin/python</span></div></li>
+        <li class="li1"><div class="de1">&nbsp;</div></li><li><div class="de1">import os</div></li></ol>"#;
+    let row = card("https://pastebin.com/DCbJ0qzi", paste, None);
+    assert_eq!(
+        shown(&row),
+        (Some("solution.py"), Some("#!/usr/bin/python\n\nimport os"))
+    );
+    assert_eq!(facts(&row), ["Python"]);
+    assert_eq!(row.image_url, None);
+}

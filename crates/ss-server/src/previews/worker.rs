@@ -252,6 +252,7 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::bluesky::apply(card, url, body);
     super::maps::apply(card, url, body);
     super::documents::apply(card, url);
+    super::code::apply(card, url, body);
     match url.host_str() {
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
             if card.title.as_deref() == Some("Reddit") =>
