@@ -741,11 +741,24 @@ expires after 24 hours and failed lookups after one hour. Each page and
 oEmbed document is limited to 1 MiB, except that Google Photos share
 pages can use up to 2 MiB. They share a five-second
 deadline and each may follow up to three redirects. When a page omits
-oEmbed discovery, the server can query a known endpoint for YouTube, X or
-Bluesky using the public resource identifier. Host restrictions apply to
+oEmbed discovery or refuses the request, the server can query a known
+endpoint for YouTube, X, Bluesky, TikTok, Flickr, Vimeo, SoundCloud or
+Spotify using the public resource identifier. Host restrictions apply to
 these requests too. The server reads selected fields from Open Graph,
-Twitter cards and JSON-LD. It sends post excerpts and a single level of
-quoted text as plain text.
+Twitter cards and JSON-LD, in the order given in
+[Link metadata](plan/notes/link-metadata.md). It sends post excerpts and a
+single level of quoted text as plain text. Control characters and marks that
+reorder text are removed. Publisher scripts never run, and publisher HTML is
+never sent to the app.
+
+A link to a file gets a card from the headers of the response: the type, the
+name and the size the site gives. The server closes the connection without
+downloading the file. The app never downloads one either, and opening the
+card opens the link in the browser. The type on the card is the one the site
+declares, so a name ending in `.pdf` can't make a program look like a document.
+When a link redirects to another site, the card names both.
+A site the owner blocked isn't asked about through its provider's oEmbed
+endpoint either.
 
 The server rejects credentials in URLs and checks host policy and DNS at
 each hop. Any non-public answer blocks the entire lookup. The connection is
@@ -800,7 +813,8 @@ the signed-in Sideband server. The server checks the session, conversation
 access and current message links before lookup and again before returning
 the image. The page URL only selects an existing card. The server chooses
 the image address from stored metadata. The requested slot can only
-select the main image, two additional images or the author portrait. The preview switch and host rules
+select the main image, two additional images, the author portrait or the
+site icon. The preview switch and host rules
 on the server apply to this request as well.
 
 When the main image fails, the server tries other addresses the page gives
@@ -815,13 +829,13 @@ three times, and every hop passes the same HTTPS, port, credential, host rule
 and DNS checks as the first. The server
 accepts PNG, JPEG, GIF and WebP images of at most 12 million pixels and
 8,192 pixels on each axis. It re-encodes a single frame, discarding metadata
-and trailing data. The app asks for one of four fixed sizes and can't ask for
-any other. Cards use at most 320 × 480, 640 × 960 or 1040 × 1560 pixels, and
+and trailing data. The app asks for one of five fixed sizes and can't ask for
+any other. A site icon is at most 64 × 64 pixels and 32 KiB. Cards use at most 320 × 480, 640 × 960 or 1040 × 1560 pixels, and
 the image viewer at most 1600 × 1200. The
 result is a JPEG, or a lossless WebP when the image is transparent in places.
 One over 512 KiB, or 1 MiB for the viewer, is made smaller until it fits.
-Readers share a bounded in-memory cache of 96 entries for cards and 16 for
-the viewer, so at most 64 MiB. An entry holds the result
+Readers share a bounded in-memory cache of 96 entries for cards, 16 for
+the viewer and 96 for site icons, so at most 67 MiB. An entry holds the result
 for one size of a picture and its alternatives, so a broken main image isn't
 requested again for each reader. Another size is downloaded separately.
 Successful images expire after 24 hours,

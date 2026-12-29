@@ -8,7 +8,7 @@ export const previewLimits = { image: 5, video: 10 } as const
 export type AutoPreview = keyof typeof previewLimits
 // How much room a picture has, in the pixels of the screen. The first three are
 // for cards, and `viewer` for a picture the reader opened.
-export type ThumbnailSize = 'small' | 'medium' | 'large' | 'viewer'
+export type ThumbnailSize = 'icon' | 'small' | 'medium' | 'large' | 'viewer'
 // Chosen among the pictures the server knows the message has.
 export type PreviewImage =
   | { message: string; url: string; slot?: number; alone?: boolean; size: ThumbnailSize }

@@ -22,6 +22,12 @@ const details = {
   kind: null as string | null,
   quote: null,
   quoteAuthor: null,
+  facts: [],
+  starts: null,
+  icon: false,
+  landed: null,
+  format: null,
+  size: null,
 }
 const card = (url: string, more: Partial<typeof details> = {}): BridgePreview => ({
   url,

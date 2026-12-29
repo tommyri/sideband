@@ -1146,6 +1146,12 @@ Structured metadata. All images are fetched by slot through the server.
 | `kind` | 8 | `string` | `optional` | Image, video, article, profile or other publisher type. |
 | `quote` | 9 | `string` | `optional` | One quoted post, as plain text. |
 | `quote_author` | 10 | `string` | `optional` | Display name on the quoted post. |
+| `facts` | 11 | `string` | `repeated` | Short facts in reading order, such as "40 min" and "Serves 4". |
+| `starts` | 12 | `string` | `optional` | When an event starts, as an ISO 8601 date or time. |
+| `icon` | 13 | `string` | `optional` | The site's own icon, slot 4. Never fetch it directly. |
+| `landed` | 14 | `string` | `optional` | Host the link ends on, when a redirect left the site that was shared. |
+| `format` | 15 | `string` | `optional` | Short name of a linked file's format, such as "PDF". |
+| `size` | 16 | `uint64` | `optional` | Size of a linked file in bytes, when the site gives it. |
 
 ### `EmojiRef`
 

@@ -12,6 +12,8 @@ pub type AttachmentSession = crate::http::HttpSession;
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ThumbnailSize {
+    /// The site's icon beside its name.
+    Icon,
     /// A portrait or a compact card.
     Small,
     /// A full card on an ordinary screen.
@@ -34,6 +36,7 @@ impl ThumbnailSize {
 impl std::fmt::Display for ThumbnailSize {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Icon => "icon",
             Self::Small => "small",
             Self::Medium => "medium",
             Self::Large => "large",

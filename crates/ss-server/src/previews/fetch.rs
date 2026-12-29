@@ -18,7 +18,10 @@ use parking_lot::Mutex;
 use reqwest::{Client, StatusCode, Url};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::guard::{host_allowed, is_loopback, is_public};
+use super::{
+    files::{self, Content, LinkedFile},
+    guard::{host_allowed, is_loopback, is_public},
+};
 
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_REDIRECTS: u8 = 3;
@@ -41,8 +44,8 @@ pub(crate) struct Document {
     pub body: String,
     /// Whether the response said it was JSON.
     pub json: bool,
-    /// A supported direct media response. Never parse its bytes as HTML.
-    pub media: Option<&'static str>,
+    /// The file at the address. Its bytes were not read.
+    pub file: Option<LinkedFile>,
 }
 
 /// Shared client, address policy, and per-host gate.
@@ -132,31 +135,18 @@ impl Fetcher {
             if !response.status().is_success() {
                 return Err(());
             }
-            let mime = response
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.split(';').next())
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            let json = mime.contains("json");
-            let media = match mime.as_str() {
-                "image/jpeg" | "image/png" | "image/webp" | "image/gif" => Some("image"),
-                "video/mp4" | "video/webm" => Some("video"),
-                _ if mime.starts_with("image/") || mime.starts_with("video/") => return Err(()),
-                _ => None,
-            };
-            let body = if media.is_some() {
-                String::new()
-            } else {
-                read_capped(response).await?
+            let content = files::content(response.headers(), &current);
+            let json = content == Content::Json;
+            let (file, body) = match content {
+                Content::File(file) => (Some(file), String::new()),
+                Content::Page | Content::Json => (None, read_capped(response).await?),
+                Content::Other => return Err(()),
             };
             return Ok(Document {
                 url: current,
                 body,
                 json,
-                media,
+                file,
             });
         }
         Err(())
