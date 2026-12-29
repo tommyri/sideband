@@ -5,12 +5,13 @@
 //! direct messages. [`bots`] answers bot account commands. `emoji` answers
 //! the custom emoji list, removal and limits. `reactions` answers message
 //! reactions and their limits, and publishes its own events. `topics` answers
-//! what a member follows, and `waiting` sends webhook posts that waited as a
+//! what a member follows, `apps` what an app keeps, and `waiting` sends webhook posts that waited as a
 //! group. The connection sends
 //! the ack, then the event, and publishes the event for other sessions.
 //! Changes to voice seats and presence publish themselves instead
 //! ([`crate::events`]).
 
+mod apps;
 pub mod bots;
 mod channels;
 mod dm;
@@ -25,6 +26,7 @@ mod topics;
 mod waiting;
 mod webhooks;
 
+pub(crate) use apps::Apps;
 pub(crate) use bots::Bots;
 pub use channels::Channels;
 pub(crate) use dm::DirectMessages;

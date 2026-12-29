@@ -469,6 +469,13 @@ channels) closed every other session. Each has a test in
 | Attachments per message | ≤ 10, each listed once, uploaded by the sender, unused |
 | `SendMessage.nonce` | ≤ 128 |
 | Presence activity | ≤ 128 |
+| App rules | ≤ 64 KB, ≤ 20 lists of ≤ 20 fields |
+| Entry in an app | ≤ 16 KB saved; a text ≤ 2,000, ≤ 50 rows |
+| Changes in one `ChangeApp` | ≤ 50 |
+| What an app keeps | ≤ 50 MB, of which one member ≤ 5 MB; ≤ 1,000 entries for each member in a list and round, 100 unless the app says otherwise |
+| Apps followed at once | ≤ 64 for each connection |
+| Sent of an app | A member's own entries, and of others' the newest 500 in each list, ≤ 4 MB shared evenly between the lists |
+| Entries and members one `ChangeApp` points at | ≤ 500 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
 | Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves or has their account deleted |
@@ -730,6 +737,43 @@ What this does not protect against:
   the limit before the process ends: 1.4 GB was the most we measured. Nothing
   limits how often an app sends a large view, which uses memory in Sideband's
   own window (section 12).
+
+### 8.4 What apps keep
+
+Apps can keep data that members share (issue #243). **Nothing installs an app yet.** The rules an
+author can write are in [What an app remembers](plan/notes/app-data.md). The server reads them as
+plain data, checks them when the app is installed, and refuses anything it doesn't know.
+
+**The seal.** An entry can be hidden until a member has added theirs, or until the round closes.
+Nobody gets around it in Sideband, also not administrators and the owner:
+
+- One function, `sees_others`, decides whether a member sees what others added. It never asks which
+  permissions they have.
+- A device gets the difference between what it was sent and what its member may see now. A hidden
+  change makes no difference, so nothing is sent. Tests compare what is sent about two apps that
+  differ only in what is hidden.
+- Asking for a hidden entry by its id answers like one that doesn't exist.
+- An entry can't point at something that others who see it may not know about. Pairs of lists where
+  that would always happen are refused when the app is installed.
+- Adding yours opens the seal once it is saved, not for the rest of the same command. That could
+  still be refused, and then you would have looked without adding.
+- Entries have random ids made by the device. The server refuses an id with the present time in it.
+- The server's clock decides, in the transaction that saves. An entry in a closed round is refused,
+  and a clock set back by less than an hour doesn't open the round again while the server runs.
+
+What the seal can't do:
+
+- **Whoever runs the server can read its database,** also what is sealed. Backups hold it too.
+- **Someone can add nonsense to look,** when a list opens for those who have added. A later change
+  is marked for everyone, and nothing sealed can be removed.
+- Two accounts are two members. One can add nonsense for the other to look.
+- When an app is full, everyone is told, whatever fills it. Close to the limit, someone who changes
+  the size of their own entries can work out how much others have added, also what is sealed.
+- An account deleted with the operator's command stays on screens that are open until something in
+  that app changes, because the command runs outside the server.
+
+The limits are in section 7. A deleted account takes everything it added with it. Members can't
+export or delete it themselves yet.
 
 ## 9. Link previews (SSRF)
 

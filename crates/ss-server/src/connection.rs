@@ -26,8 +26,8 @@ use crate::{
     auth::{self, Auth},
     events::{Cause, EventBus, ServerEvent},
     handlers::{
-        Bots, Channels, DirectMessages, EmojiCommands, Messages, Moderation, Presence, Profiles,
-        Roles, Topics, Webhooks,
+        Apps, Bots, Channels, DirectMessages, EmojiCommands, Messages, Moderation, Presence,
+        Profiles, Roles, Topics, Webhooks,
     },
     limits::{self, KeyedLimiter, PeerSessions, quota},
     media::{self, ForwardOutcome, Forwarder},
@@ -113,6 +113,7 @@ pub struct Server {
     messages: Messages,
     webhooks: Arc<Webhooks>,
     topics: Topics,
+    apps: Apps,
     bots: Arc<Bots>,
     profiles: Profiles,
     emoji: EmojiCommands,
@@ -214,6 +215,7 @@ impl Server {
             messages,
             webhooks,
             topics: Topics::new(Arc::clone(&perms)),
+            apps: Apps::start(Arc::clone(&perms), Arc::clone(&registry), stop.subscribe()),
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
             emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
             reactions: crate::handlers::Reactions::new(
@@ -251,6 +253,22 @@ impl Server {
             #[cfg(test)]
             room_gate: crate::handlers::bots::Gate::default(),
         })
+    }
+
+    /// Installs an app that only these roles may use, or everyone, and returns
+    /// its id. `rules` is the plain part of its file, as JSON.
+    pub async fn install_app(
+        &self,
+        actor: Id,
+        rules: &str,
+        only_for: Option<&[Id]>,
+    ) -> Result<Id, crate::handlers::Error> {
+        self.apps.install(actor, rules, only_for).await
+    }
+
+    /// Removes an app and everything it keeps.
+    pub async fn remove_app(&self, actor: Id, app: Id) -> Result<(), crate::handlers::Error> {
+        self.apps.remove(actor, app).await
     }
 
     /// Caps concurrent sessions, pending handshakes included, per address.
@@ -973,6 +991,7 @@ pub fn welcome_envelope(
                     "emoji-ids-v2".into(),
                     "reactions".into(),
                     "topics".into(),
+                    "apps".into(),
                 ],
             }),
             resume_token: authed.resume_token.clone(),
@@ -2092,6 +2111,11 @@ async fn handle(
         return Some(result);
     }
     if let Some(result) = server.moderation.dispatch(user, cause, msg).await {
+        if let Msg::BanUser(_) | Msg::UnbanUser(_) = msg
+            && result.is_ok()
+        {
+            server.apps.members_changed().await;
+        }
         return Some(result);
     }
     if let Some(result) = server.roles.dispatch(user, msg).await {
@@ -2110,6 +2134,9 @@ async fn handle(
         return Some(result);
     }
     if let Some(result) = server.topics.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.apps.dispatch(user, context.conn_id, msg).await {
         return Some(result);
     }
     if let Some(result) = server.bots.dispatch(user, msg).await {

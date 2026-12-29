@@ -398,6 +398,15 @@ impl ConnectionRegistry {
         }
     }
 
+    /// Whether so much waits to be sent to `conn` that what can wait should.
+    pub(crate) fn is_behind(&self, conn: Id) -> bool {
+        self.inner
+            .lock()
+            .peers
+            .get(&conn)
+            .is_some_and(|peer| peer.direct.len() >= OUTBOUND_CAPACITY / 4)
+    }
+
     /// Disconnects `conn` for falling behind the event bus.
     pub(crate) fn kick_slow(&self, conn: Id) {
         let Some((kicks, connection)) = self.kick_pair(conn) else {
