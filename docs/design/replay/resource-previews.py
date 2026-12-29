@@ -154,8 +154,8 @@ def code(frame):
     grow(chat, message, by)
 
 
-def small(frame):
-    _, message, (first, second, third) = message_of(frame, "Jules", "Compact")
+def several(frame):
+    chat, message, (first, second, third) = message_of(frame, "Jules", "Compact")
     retitle(
         frame,
         {
@@ -178,6 +178,17 @@ def small(frame):
     pin["name"] = "Map mark"
     pin["transform"] = globe["transform"][:]
     remove(globe)
+    if frame["width"] > 900:
+        # On a wide window the first link has the full card, as in #204.
+        full = message_of(source["Facts on a large card · desktop"], "Mina", "Event")[2][0]
+        large = clone(message, full)
+        large["transform"] = first["transform"][:]
+        event(large)
+        by = large["height"] - first["height"]
+        remove(first)
+        for card in (second, third):
+            card["transform"][5] += by
+        grow(chat, message, by)
 
 
 # The approved small Google Maps cards, for their pin.
@@ -191,7 +202,7 @@ rows = [
     ("OpenStreetMap route", "Directions without a map", openstreetmap),
     ("Event with its time zone", "Facts on a large card", event),
     ("Code keeps its lines", "Facts on a large card", code),
-    ("Three small cards", "Event, recipe and product", small),
+    ("Three links in one message", "Event, recipe and product", several),
 ]
 for s, theme in enumerate(("dark", "light")):
     section = clone(page, node(8816), True)
