@@ -25,6 +25,7 @@ import { LinkViewer, type Copy, type LinkImage } from './LinkViewer'
 import {
   cardFace,
   factLine,
+  isGameSite,
   isMap,
   isMusic,
   kindLabel,
@@ -70,7 +71,7 @@ function Mark({ site }: { site: string }) {
   if (site === 'Sideband')
     return <img src="/brand/sideband-mark.svg" width="24" height="24" alt="" />
   const Icon =
-    site === 'SoundCloud' ? Cloud : isMusic(site) ? Music : site === 'Steam' ? Gamepad2 : Globe
+    site === 'SoundCloud' ? Cloud : isMusic(site) ? Music : isGameSite(site) ? Gamepad2 : Globe
   return <Icon size={16} aria-hidden />
 }
 
@@ -543,8 +544,10 @@ function Card({
           {gallery}
           <footer>
             {d?.kind === 'direct-video' && <Play size={16} aria-hidden />}
+            {d?.kind === 'game-picture' && <SiteMark source={source} site={site} />}
             {site}
-            {via && ' · via ' + via} · {name}
+            {via && ' · via ' + via}
+            {d?.kind === 'game-picture' && ' · ' + d.facts[0]} · {name}
             <ArrowUpRight size={14} aria-hidden />
           </footer>
         </>

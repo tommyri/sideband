@@ -59,7 +59,12 @@ import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkNativePicker } from './native-picker.mjs'
-import { checkLinkDetails, checkLinkImages, checkMediaLinks } from './link-images.mjs'
+import {
+  checkGameLinks,
+  checkLinkDetails,
+  checkLinkImages,
+  checkMediaLinks,
+} from './link-images.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
 import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -578,6 +583,12 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkMediaLinks(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
+  })
+  test(`Games, items and mods have cards of their own at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkGameLinks(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
   })
   test(`Link cards show icons, dates, facts and files at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

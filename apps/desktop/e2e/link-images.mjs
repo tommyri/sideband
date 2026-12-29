@@ -166,6 +166,103 @@ function withLinkImages() {
         card(url, title, 'From the page', {}, { icon: true, kind, ...details }),
       ]),
     ),
+    ...Object.fromEntries(
+      [
+        [
+          'fjord',
+          'https://store.steampowered.com/app/620/?l=norwegian',
+          'The Silent Fjord',
+          'game',
+          'North Pier Games',
+          'Windows, Linux',
+        ],
+        [
+          'quay',
+          'https://www.gog.com/en/game/keeper_of_the_quay',
+          'Keeper of the Quay',
+          'game',
+          'Lantern Studio',
+          'Windows, macOS',
+        ],
+        [
+          'kart',
+          'https://www.nintendo.com/us/store/products/harbour-kart/',
+          'Harbour Kart',
+          'game',
+          null,
+          'Nintendo Switch',
+        ],
+        [
+          'boats',
+          'https://steamcommunity.com/sharedfiles/filedetails/?id=104',
+          'Wooden boats',
+          'game-item',
+          'fjordwalks',
+          'Workshop',
+          'The Silent Fjord',
+        ],
+        [
+          'guide',
+          'https://steamcommunity.com/sharedfiles/filedetails/?id=105',
+          'Every lamp in chapter six',
+          'game-item',
+          'owencole',
+          'Guide',
+          'The Silent Fjord',
+        ],
+        [
+          'player',
+          'https://steamcommunity.com/id/julesplays',
+          'julesplays',
+          'game-profile',
+          null,
+          'Profile',
+        ],
+        [
+          'water',
+          'https://modrinth.com/mod/clear-water',
+          'Clear Water',
+          'game-mod',
+          null,
+          'Minecraft mod',
+          'Fabric, NeoForge',
+        ],
+        [
+          'seas',
+          'https://modrinth.com/modpack/calm-seas',
+          'Calm Seas',
+          'game-mod',
+          null,
+          'Minecraft modpack',
+          'Fabric',
+        ],
+        [
+          'lamps',
+          'https://liv-makes.itch.io/lamp-editor',
+          'Lamp Editor',
+          'game',
+          'liv-makes',
+          'Windows, macOS, Linux',
+        ],
+        [
+          'screenshot',
+          'https://steamcommunity.com/sharedfiles/filedetails/?id=106',
+          'The Silent Fjord',
+          'game-picture',
+          'Alex',
+          'Screenshot',
+        ],
+      ].map(([name, url, title, kind, author, ...facts]) => [
+        name,
+        card(
+          url,
+          title,
+          'Sail between the islands and find out who lit the last lamp.',
+          {},
+          { icon: /modrinth|nintendo/.test(url), kind, author, facts },
+        ),
+      ]),
+    ),
     feed: card(
       'https://visitbergen.com/news.rss',
       'News from Bergen',
@@ -475,6 +572,99 @@ export async function checkLinkDetails(page, url, openGeneral) {
   await card.locator('.link-thumbnail img').waitFor()
   await card.locator('.link-icon svg').waitFor()
   assert.equal(await icon.count(), 0)
+  assert.deepEqual(errors, [])
+}
+
+/** Games from stores, and what players make and share around them. */
+export async function checkGameLinks(page, url, openGeneral) {
+  const { width } = page.viewportSize()
+  const compact = width <= 900
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(url + '/')) errors.push(r.url())
+  })
+  const theme = process.env.LINK_THEME ?? 'dark'
+  await page.addInitScript((theme) => {
+    localStorage.setItem('sideband.display.v1', JSON.stringify({ theme, linkPreviews: true }))
+  }, theme)
+  await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: compact })
+  await page.addInitScript(withLinkImages)
+  const cards = page.locator('.chat-link-card')
+  const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
+  const start = async (links) => {
+    await page.goto(`${url}/?${new URLSearchParams({ links })}`)
+    await openGeneral(page)
+    const last = cards.nth(links.split(' ').length - 1)
+    await last.locator('.link-art img').waitFor()
+  }
+  const shot = async (name) => {
+    await page.mouse.move(0, 0)
+    if (process.env.LINK_SHOTS)
+      await page.screenshot({ path: `${process.env.LINK_SHOTS}/${name}-${theme}-${width}.png` })
+  }
+
+  // A single game has room for its artwork at both sizes.
+  await start('fjord')
+  assert.equal(await cards.getAttribute('data-layout'), 'article')
+  assert.equal(
+    await text(cards),
+    'Steam · North Pier Games The Silent Fjord Windows, Linux Sail between the islands and find out who lit the last lamp.',
+  )
+  await shot('games-one')
+  await cards.locator('.link-headline').click({ force: true })
+  assert.deepEqual(await page.evaluate(() => window.opened), [
+    'https://store.steampowered.com/app/620/?l=norwegian',
+  ])
+
+  for (const [name, links, lines, wide] of [
+    [
+      'games-several',
+      'fjord quay kart',
+      ['North Pier Games · Windows, Linux', 'Lantern Studio · Windows, macOS', 'Nintendo Switch'],
+      [104, 104, 104],
+    ],
+    [
+      'games-community',
+      'boats guide player',
+      [
+        'fjordwalks · Workshop · The Silent Fjord',
+        'owencole · Guide · The Silent Fjord',
+        'Profile',
+      ],
+      [104, 104, 70],
+    ],
+    [
+      'games-mods',
+      'water seas lamps',
+      [
+        'Minecraft mod · Fabric, NeoForge',
+        'Minecraft modpack · Fabric',
+        'liv-makes · Windows, macOS, Linux',
+      ],
+      [70, 70, 104],
+    ],
+  ]) {
+    await start(links)
+    for (const [i, line] of lines.entries()) {
+      const card = cards.nth(i)
+      if (!i && links.startsWith('fjord') && !compact) {
+        assert.equal(await card.getAttribute('data-layout'), 'article')
+        continue
+      }
+      assert.equal(await text(card.locator('.link-caption p')), line)
+      assert.equal((await card.boundingBox()).height, 92)
+      assert.equal((await card.locator('.link-art').boundingBox()).width, wide[i])
+    }
+    await shot(name)
+  }
+
+  await start('screenshot')
+  assert.equal(await cards.getAttribute('data-layout'), 'direct')
+  assert.equal(await text(cards.locator('footer')), 'Steam · Screenshot · The Silent Fjord')
+  await shot('games-screenshot')
+  await cards.locator('.link-enlarge').click()
+  await page.locator('.chat-lightbox').waitFor()
   assert.deepEqual(errors, [])
 }
 

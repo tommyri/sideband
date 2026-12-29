@@ -37,6 +37,15 @@ const hosts: Record<string, string> = {
   'soundcloud.com': 'SoundCloud',
   'music.apple.com': 'Apple Music',
   'store.steampowered.com': 'Steam',
+  'steamcommunity.com': 'Steam',
+  's.team': 'Steam',
+  'gog.com': 'GOG',
+  'itch.io': 'itch.io',
+  'xbox.com': 'Xbox',
+  'playstation.com': 'PlayStation',
+  'store.playstation.com': 'PlayStation',
+  'nintendo.com': 'Nintendo',
+  'modrinth.com': 'Modrinth',
   'imdb.com': 'IMDb',
   'reddit.com': 'Reddit',
   'old.reddit.com': 'Reddit',
@@ -61,6 +70,7 @@ export function provider(url: URL) {
   if (host === 'google.com' && /^\/maps(?:\/|$)/.test(url.pathname)) return 'Google Maps'
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) return 'Wikipedia'
   if (host === 'bandcamp.com' || host.endsWith('.bandcamp.com')) return 'Bandcamp'
+  if (host.endsWith('.itch.io')) return 'itch.io'
   return Object.hasOwn(hosts, host) ? hosts[host]! : host
 }
 
@@ -123,13 +133,17 @@ export function factLine(
   const { facts, starts, kind, author, size } = details
   return [
     starts && startLabel(starts, facts.includes('Online'), time),
-    kind === 'book' && !full && author,
+    (kind === 'book' || games.has(kind ?? '')) && !full && author,
     ...facts,
     size && sizeLabel(size),
   ]
     .filter(Boolean)
     .join('   ·   ')
 }
+// Games, and what players make and share around them.
+const games = new Set(['game', 'game-item', 'game-picture', 'game-profile', 'game-mod'])
+// These are small cards everywhere. A game has room for its artwork.
+const smallGames = new Set(['game-item', 'game-profile', 'game-mod'])
 // These have dates of their own, which are not when the page was written.
 const undated = new Set(['book', 'event', 'movie', 'product'])
 /** The day a page was published: “12 Jun 2026”. */
@@ -292,7 +306,6 @@ const maps = new Set(['Google Maps', 'Apple Maps', 'OpenStreetMap'])
 const compact = new Set([
   ...music,
   'Twitch',
-  'Steam',
   'IMDb',
   'GitHub',
   'Wikipedia',
@@ -300,6 +313,15 @@ const compact = new Set([
   'Vimeo',
   'Kick',
   'Dailymotion',
+])
+const gameSites = new Set([
+  'Steam',
+  'GOG',
+  'itch.io',
+  'Xbox',
+  'PlayStation',
+  'Nintendo',
+  'Modrinth',
 ])
 const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch', 'Kick', 'Dailymotion'])
 const videoKinds = new Set([
@@ -313,6 +335,7 @@ const videoKinds = new Set([
   'clip',
 ])
 export const isMusic = (site: string) => music.has(site)
+export const isGameSite = (site: string) => gameSites.has(site)
 export const isMap = (site: string) => maps.has(site)
 
 function host(value?: string | null) {
@@ -340,7 +363,10 @@ export function cardFace(
   const post = social.has(site) || d?.kind === 'socialmediaposting'
   const map = isMap(site)
   const album = site === 'Google Photos'
-  const direct = d?.kind === 'direct-image' || d?.kind === 'direct-video'
+  const direct =
+    d?.kind === 'direct-image' ||
+    d?.kind === 'direct-video' ||
+    (d?.kind === 'game-picture' && !!imageUrl)
   const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')
   // A channel or a list has nothing to play. Behind a short link, only the
   // server knows what it is.
@@ -353,6 +379,8 @@ export function cardFace(
     : file ||
         secondary ||
         compact.has(site) ||
+        smallGames.has(d?.kind ?? '') ||
+        (d?.kind === 'game-picture' && !imageUrl) ||
         short ||
         ((site === 'YouTube' || work) && !playable) ||
         ((map || album) && !imageUrl) ||
@@ -387,8 +415,12 @@ export function cardFace(
     album,
     short,
     layout,
-    /** Whether its picture is a square cover. */
-    square: music.has(site) || (work && covers.has(d?.kind ?? '')),
+    /** Whether its picture is a square cover, icon or portrait. */
+    square:
+      music.has(site) ||
+      (work && covers.has(d?.kind ?? '')) ||
+      d?.kind === 'game-profile' ||
+      d?.kind === 'game-mod',
     /** The shared site, when the link leads to another one. */
     via: landed ? shared : null,
     /** The format of a linked file, in place of a picture. */
