@@ -146,19 +146,44 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     if url.starts_with("https://nostrudel.ninja/u/") && super::relay::web_reference(url).is_some() {
         return None;
     }
-    let page = fetcher
-        .load(url, "text/html,application/xhtml+xml", deadline)
-        .await;
     let shared = reqwest::Url::parse(url).ok()?;
+    if super::papers::is_doi(&shared) {
+        let (page, paper) = tokio::join!(
+            page_card(fetcher, &shared, deadline),
+            fetcher.load(
+                url,
+                super::papers::CITATION,
+                Instant::now() + super::papers::PATIENCE,
+            ),
+        );
+        let paper = paper.ok().filter(json_body);
+        return match paper.and_then(|paper| super::papers::cited(&paper.body)) {
+            Some(paper) => Some(super::papers::combined(paper, page)),
+            None => page,
+        };
+    }
+    page_card(fetcher, &shared, deadline).await
+}
+
+/// A card from the page itself, or from the site's oEmbed endpoint.
+async fn page_card(fetcher: &Fetcher, shared: &reqwest::Url, deadline: Instant) -> Option<Card> {
+    let about = super::papers::about(shared);
+    let page = fetcher
+        .load(
+            about.as_deref().unwrap_or(shared.as_str()),
+            "text/html,application/xhtml+xml",
+            deadline,
+        )
+        .await;
     let page = match page {
-        Ok(page) if !login_wall(&shared, &page.url) => page,
+        Ok(page) if !login_wall(shared, &page.url) => page,
         // Some sites turn servers away and still describe a public page to them.
-        _ => return described(fetcher, &fallback(fetcher, &shared)?, deadline).await,
+        _ => return described(fetcher, &fallback(fetcher, shared)?, deadline).await,
     };
     if page.json {
         return None;
     }
-    let landed = landed(&shared, &page.url);
+    let landed = landed(shared, &page.url);
     if let Some(file) = page.file {
         return Some(Card {
             title: Some(file.name),
@@ -188,6 +213,7 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
         parse::merge_oembed(&mut card, &doc.body, &doc.url);
     }
     provider_labels(&mut card, &page.url, &page.body);
+    super::papers::apply(&mut card, &page.url, shared);
     card.details.landed = landed;
     card.oembed = None;
     Some(card)

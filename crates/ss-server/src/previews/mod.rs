@@ -15,6 +15,7 @@ mod files;
 mod guard;
 mod maps;
 mod openstreetmap;
+mod papers;
 mod parse;
 mod relay;
 mod structured;

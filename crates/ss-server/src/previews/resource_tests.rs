@@ -582,3 +582,83 @@ fn snippets_show_their_first_lines_as_plain_text() {
     assert_eq!(facts(&row), ["Python"]);
     assert_eq!(row.image_url, None);
 }
+
+fn url(address: &str) -> reqwest::Url {
+    reqwest::Url::parse(address).unwrap()
+}
+
+#[test]
+fn arxiv_files_are_described_by_their_page() {
+    use super::super::papers;
+    let about = |path: &str| papers::about(&url(&format!("https://arxiv.org/{path}?download=1")));
+    for (path, id) in [
+        ("pdf/1706.03762", "1706.03762"),
+        ("pdf/1706.03762v7.pdf", "1706.03762v7"),
+        ("pdf/hep-th/9711200", "hep-th/9711200"),
+        ("html/2312.00752", "2312.00752"),
+    ] {
+        let expected = format!("https://arxiv.org/abs/{id}");
+        assert_eq!(about(path), Some(expected), "{path}");
+    }
+    for path in ["abs/1706.03762", "pdf/", "pdf/a%20b", "list/cs/new"] {
+        assert_eq!(about(path), None, "{path}");
+    }
+    let page = r#"<meta property="og:title" content="Attention"><meta property="og:image" content="https://arxiv.org/static/browse/logo.png">
+        <meta name="twitter:image" content="https://static.arxiv.org/icons/square.png"><meta name="citation_author" content="Vaswani, Ashish"><meta name="citation_date" content="2017/06/12">"#;
+    let link = url("https://arxiv.org/abs/1706.03762");
+    let mut card = super::parse::parse_html(page, &link);
+    papers::apply(&mut card, &link, &url("https://arxiv.org/pdf/1706.03762"));
+    assert_eq!((&card.image, card.alternates.len()), (&None, 0));
+    assert_eq!(card.details.kind.as_deref(), Some("paper"));
+    assert_eq!(card.details.facts, ["PDF document"]);
+    assert_eq!(card.details.author.as_deref(), Some("Ashish Vaswani"));
+}
+
+#[test]
+fn citation_data_is_read_as_plain_text() {
+    use super::super::papers::{cited, combined};
+    let paper = cited(
+        r#"{"title":["CO<sub>2</sub> in <i>E. coli</i> &amp; more"],"abstract":"<jats:title>Abstract</jats:title><jats:p>It <script>x</script> grows.</jats:p>",
+        "author":[{"given":"Liv","family":"Berg"},{"family":"The team"},{"literal":"Sam"}],
+        "container-title":"Cell","publisher":"Elsevier","issued":{"date-parts":[[2020,4]]}}"#,
+    )
+    .unwrap();
+    assert_eq!(paper.title.as_deref(), Some("CO2 in E. coli & more"));
+    assert_eq!(paper.description.as_deref(), Some("It x grows."));
+    assert_eq!(
+        paper.details.author.as_deref(),
+        Some("Liv Berg and 2 others")
+    );
+    assert_eq!(paper.details.facts, ["Cell", "2020"]);
+    assert_eq!(paper.details.published, None);
+    let dated = cited(
+        r#"{"title":"A","issued":{"date-parts":[[2020]]},"published":{"date-parts":[[2020,4,9]]}}"#,
+    )
+    .unwrap();
+    assert_eq!(dated.details.published.as_deref(), Some("2020-04-09"));
+    for body in [
+        "",
+        "[]",
+        r#"{"title":""}"#,
+        r#"{"title":[]}"#,
+        r#"{"author":[]}"#,
+    ] {
+        assert!(cited(body).is_none(), "{body}");
+    }
+    let page = |title: &str| super::Card {
+        title: Some(title.into()),
+        image: Some("https://a.test/fig.png".into()),
+        ..super::Card::default()
+    };
+    assert!(
+        combined(dated.clone(), Some(page("Cookies")))
+            .image
+            .is_none()
+    );
+    let long = cited(r#"{"title":"Low tide at night"}"#).unwrap();
+    assert!(
+        combined(long, Some(page("Low tide at night | Sea")))
+            .image
+            .is_some()
+    );
+}

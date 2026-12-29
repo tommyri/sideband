@@ -59,8 +59,11 @@ async fn mock() -> Mock {
             let n = sock.read(&mut buf).await.unwrap_or(0);
             let request = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
             remember_agent(&request, &agent_task);
-            let path = request.split_whitespace().nth(1).unwrap_or("/");
-            let (status, kind, extra, body) = routed(path, port);
+            let mut path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            if request.contains("citationstyles") {
+                path.insert_str(0, "/cite");
+            }
+            let (status, kind, extra, body) = routed(&path, port);
             let head = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
                 body.len()
@@ -160,6 +163,38 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
             br#"{"title":"Clip","provider_name":"Tube","thumbnail_url":"https://i.example/t.jpg"}"#
                 .to_vec(),
         ),
+        _ => resource(path),
+    }
+}
+
+fn resource(path: &str) -> (u16, &'static str, String, Vec<u8>) {
+    match path {
+        // A publisher that turns servers away, one that shows a notice, and one
+        // that describes the paper.
+        "/cite/10.1/closed" | "/cite/10.1/notice" | "/cite/10.1/open" => (
+            200,
+            "application/vnd.citationstyles.csl+json",
+            String::new(),
+            br#"{"title":"Low tide","author":[{"given":"Liv","family":"Berg"}],"container-title":"Sea",
+                "issued":{"date-parts":[[2026,4,2]]}}"#
+                .to_vec(),
+        ),
+        "/10.1/closed" => (403, "text/html", String::new(), b"<title>Low tide</title>".to_vec()),
+        "/10.1/notice" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<title>Redirecting</title><meta property="og:image" content="https://cdn.example/x.png">"#
+                .to_vec(),
+        ),
+        "/10.1/open" | "/10.1/unregistered" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<title>Low tide | Sea</title><meta name="description" content="On tides.">
+                <meta property="og:image" content="https://cdn.example/tide.png">"#
+                .to_vec(),
+        ),
         _ => (404, "text/plain", String::new(), Vec::new()),
     }
 }
@@ -193,7 +228,7 @@ fn remember_agent(request: &str, agent: &Mutex<String>) {
 
 fn fetcher(allow_loopback: bool, deny: &[&str]) -> Fetcher {
     let mut map = std::collections::HashMap::new();
-    for host in ["preview.test", "landed.test"] {
+    for host in ["preview.test", "landed.test", "doi.org"] {
         map.insert(host.into(), vec![IpAddr::from([127, 0, 0, 1])]);
     }
     Fetcher::new(
@@ -849,6 +884,46 @@ async fn a_known_endpoint_describes_a_page_that_turns_the_server_away() {
     // A page, a block and a private address are not answers.
     for path in ["/og", "/missing", "/go"] {
         assert!(ask(path).await.is_none(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_paper_is_described_even_when_its_publisher_refuses() {
+    let mock = mock().await;
+    let world = World::new().await;
+    let client = fetcher(true, &[]);
+    for (paper, image, about, author) in [
+        ("closed", None, None, Some("Liv Berg")),
+        ("notice", None, None, Some("Liv Berg")),
+        (
+            "open",
+            Some("https://cdn.example/tide.png"),
+            Some("On tides."),
+            Some("Liv Berg"),
+        ),
+        // No agency knows it, so the page is all there is.
+        (
+            "unregistered",
+            Some("https://cdn.example/tide.png"),
+            Some("On tides."),
+            None,
+        ),
+    ] {
+        let url = format!("http://doi.org:{}/10.1/{paper}", mock.port);
+        let id = world.say(&url).await;
+        enrich(&world.pool, &EventBus::new(), &client, &job(id, &url))
+            .await
+            .unwrap();
+        let mut conn = world.pool.read().await.unwrap();
+        let row = link_previews::get(&mut conn, &url).await.unwrap().unwrap();
+        assert!(row.title.unwrap().starts_with("Low tide"), "{paper}");
+        assert_eq!(row.image_url.as_deref(), image, "{paper}");
+        assert_eq!(row.description.as_deref(), about, "{paper}");
+        assert_eq!(
+            row.details.unwrap_or_default().author.as_deref(),
+            author,
+            "{paper}"
+        );
     }
 }
 
