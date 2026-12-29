@@ -111,7 +111,7 @@ async fn listed(world: &LoopbackRelay, dev: &AppState) -> usize {
     panic!("not a sync server")
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn every_computer_and_server_ends_up_with_all_stats() {
     let studio = Studio::new().await;
     let Studio {
@@ -156,7 +156,7 @@ async fn every_computer_and_server_ends_up_with_all_stats() {
     assert_eq!(month(pc, mac), month(mac, mac));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn deleted_stats_go_everywhere_and_never_come_back() {
     let studio = Studio::new().await;
     let Studio {
@@ -218,7 +218,7 @@ async fn deleted_stats_go_everywhere_and_never_come_back() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn deleting_everything_leaves_nothing_on_the_servers() {
     let studio = Studio::new().await;
     let Studio {
@@ -247,7 +247,7 @@ async fn deleting_everything_leaves_nothing_on_the_servers() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_backup_brings_back_every_computers_stats() {
     let studio = Studio::new().await;
     let Studio {
@@ -315,7 +315,7 @@ fn counted(dev: &AppState) -> Vec<(String, u32, u32, Vec<String>)> {
     months
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_counts_text_from_before_stats_and_only_one_computer_asks() {
     let studio = Studio::new().await;
     let Studio {

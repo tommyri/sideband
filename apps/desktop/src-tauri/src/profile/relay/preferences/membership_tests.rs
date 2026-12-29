@@ -123,7 +123,7 @@ fn own_id(client: &Client) -> Vec<u8> {
     client.state().read().own_user.as_ref().unwrap().id.to_vec()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn startup_cancellation_only_closes_its_own_session() {
     let world = LoopbackRelay::new().await;
     let pair = Pair::on(&world).await;
@@ -151,7 +151,7 @@ async fn startup_cancellation_only_closes_its_own_session() {
     crate::state::close(manual).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_synced_default_change_leaves_the_connected_account_in_place() {
     let world = LoopbackRelay::new().await;
     let pair = Pair::on(&world).await;
@@ -182,7 +182,7 @@ async fn a_synced_default_change_leaves_the_connected_account_in_place() {
     crate::state::close(client).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_joined_on_windows_reaches_the_mac_after_windows_closes() {
     let relay = LoopbackRelay::new().await;
     let tape = LoopbackRelay::new().await;
@@ -236,7 +236,7 @@ async fn a_server_joined_on_windows_reaches_the_mac_after_windows_closes() {
     entered.close().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unsent_join_survives_failed_retries_and_a_restart() {
     let relay = LoopbackRelay::new().await;
     let pair = Pair::on(&relay).await;
@@ -312,7 +312,7 @@ async fn an_unsent_join_survives_failed_retries_and_a_restart() {
     assert_eq!(member_of(&pair.mac, &tape_id), Some(tape));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn concurrent_joins_merge_and_a_replayed_copy_cannot_restore_a_removal() {
     let relay = LoopbackRelay::new().await;
     let pair = Pair::on(&relay).await;
@@ -363,7 +363,7 @@ async fn concurrent_joins_merge_and_a_replayed_copy_cannot_restore_a_removal() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_removed_on_the_mac_loses_its_saved_password_on_windows() {
     let relay = LoopbackRelay::new().await;
     let pair = Pair::on(&relay).await;
@@ -409,7 +409,7 @@ async fn a_server_removed_on_the_mac_loses_its_saved_password_on_windows() {
     assert_eq!(&**pair.vault.read(&kept_item).unwrap(), b"windows only");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_computer_offline_during_a_removal_joins_with_the_reissued_grant() {
     let relay = LoopbackRelay::new().await;
     let tape = LoopbackRelay::new().await;
@@ -515,7 +515,7 @@ async fn a_computer_offline_during_a_removal_joins_with_the_reissued_grant() {
     assert_eq!(rec.profile.grant_generations[tape_id.as_str()], 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it_returns() {
     let relay = LoopbackRelay::new().await;
     let mut tape = LoopbackRelay::new().await;
@@ -603,7 +603,7 @@ async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it
     assert!(refused.is_err(), "Tape Loop now refuses the Mac");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn protected_relay_uses_live_member_grant_and_pauses_after_disconnect() {
     let world = LoopbackRelay::new().await;
     let pair = Pair::on(&world).await;
@@ -639,7 +639,7 @@ async fn protected_relay_uses_live_member_grant_and_pauses_after_disconnect() {
     assert_eq!(relay_failure(rejected).code, "relay_sign_in");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn photo_updates_follow_linked_profiles_and_do_not_overwrite_a_newer_removal() {
     use crate::profile::photos::{Action, apply, deliver};
     let world = LoopbackRelay::new().await;

@@ -270,7 +270,7 @@ impl Studio {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn north_studio_carries_a_join_to_the_mac_while_friday_games_is_offline() {
     let studio = Studio::new().await;
     let Studio {
@@ -326,7 +326,7 @@ async fn north_studio_carries_a_join_to_the_mac_while_friday_games_is_offline() 
     assert!(copy_hosts(friday, mac, vault).await.contains(&host(&tape)));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn with_both_servers_offline_a_join_waits_on_this_device_and_catches_up() {
     let studio = Studio::new().await;
     let Studio {
@@ -410,7 +410,7 @@ async fn with_both_servers_offline_a_join_waits_on_this_device_and_catches_up() 
     assert_eq!(heading(&reopened).await, "Synced to 2 of 2 servers");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stale_or_forged_replica_cannot_undo_a_newer_join_or_removal() {
     let studio = Studio::new().await;
     let Studio {
@@ -495,7 +495,7 @@ async fn a_stale_or_forged_replica_cannot_undo_a_newer_join_or_removal() {
     assert_eq!(heading(pc).await, "Synced to 1 of 2 servers");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_offline_server_is_replaced_without_contacting_it() {
     let Studio {
         folder: _folder,
@@ -566,7 +566,7 @@ async fn an_offline_server_is_replaced_without_contacting_it() {
     assert_eq!(heading(&mac).await, "Synced to 2 of 2 servers");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_replacement_completes_only_after_a_confirmed_copy_even_across_loss_and_restart() {
     let Studio {
         folder,
@@ -679,7 +679,7 @@ fn discover_sound(world: &LoopbackRelay) -> super::super::SyncServer {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn removing_an_offline_relay_reaches_a_stale_peer_and_last_stop_survives_restart() {
     use super::super::removal::remove;
     let Studio {
@@ -755,7 +755,7 @@ fn member_count(dev: &AppState) -> usize {
         .len()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn losing_the_retained_server_keeps_both_choices() {
     use super::super::removal::remove;
     let studio = Studio::new().await;
