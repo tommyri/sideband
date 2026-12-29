@@ -1,14 +1,18 @@
 """Draft cards for music, podcasts, channels and feeds on their own page (#223).
 
 Run with python3 -B. Each frame is a copy of an approved scene (#204, #219). Only
-the message with the links and its cards change. Creators, titles and icons are samples.
+the messages with links and their cards change. Creators, titles and icons are samples.
+A link on a line of its own gives way to its card, which has a button to copy it.
 """
+
+from copy import deepcopy
 
 from display_settings import LIGHT, rgb
 from voice_figcraft import (
     box,
     clone,
     colors,
+    ink,
     kids,
     label,
     link,
@@ -77,6 +81,8 @@ def light(item):
         if token and item.get(field + "s"):
             del item["bound"][field]
             item[field + "s"][0]["color"] = rgb(LIGHT[token])
+    for run in item.get("runs", []):
+        run["style"]["fills"][0]["color"] = rgb(LIGHT["Mint"])
     for child in kids(item):
         light(child)
 
@@ -160,12 +166,115 @@ def feed(frame):
     say(about, "Concerts, markets and boat trips in Bergen.")
     fewer = card["height"] - 99
     card["height"] -= fewer
-    message["height"] -= fewer
-    # The chat stays at its newest message.
+    shorten(chat, message, fewer)
+
+
+def shorten(chat, message, by):
+    """The chat stays at its newest message."""
+    message["height"] -= by
     end = message["transform"][5]
     for other in kids(chat):
         if other["transform"][5] <= end:
-            other["transform"][5] += fewer
+            other["transform"][5] += by
+
+
+def address_line(message):
+    """The line with nothing but links."""
+    return next(
+        (k for k in kids(message) if k["type"] == "text" and k["transform"][5] == 47), None
+    )
+
+
+def tidy(frame):
+    """Links on a line of their own go away when they have a card."""
+    chat = chat_of(frame)
+    for message in kids(chat):
+        cards = [k for k in kids(message) if k["type"] == "frame" and k["transform"][5] > 40]
+        line = address_line(message)
+        if cards and line:
+            remove(line)
+            for card in cards:
+                card["transform"][5] -= 21
+            shorten(chat, message, 21)
+
+
+def article(frame):
+    message = part(chat_of(frame), "Message from Mina")
+    return next(k for k in kids(message) if k["name"].startswith("Article"))
+
+
+def tools(frame, copied=False, focus=False):
+    """The buttons on a card under the pointer. The arrow makes room for them."""
+    card = article(frame)
+    remove(part(card, "↗"))
+    ink(card, "Muted", "stroke")
+    x = card["width"] - 40
+    for name, icon, left in (("Copy link", 33639, x - 40), ("Hide link preview", 665919, x)):
+        done = copied and name == "Copy link"
+        wide = 88 if done else 36
+        b = box(card, name, left + 36 - wide, 4, wide, 36, "Raised", 8)
+        ring = focus and name == "Copy link"
+        ink(b, "Focus" if ring else "Edge", "stroke")
+        b["stroke"] = {"weight": 2 if ring else 1, "align": "inside"}
+        mark = clone(b, node(32858 if done else icon))
+        mark["transform"][4:] = [
+            12 if done else (36 - mark["width"]) / 2,
+            (36 - mark["height"]) / 2,
+        ]
+        if done:
+            label(b, "Copied", 30, 8, 54, 6, "Ink")
+    if not copied and not focus:
+        # The words that show when the pointer rests on the button.
+        tip = box(card, "Tooltip · Copy link", x - 58, 44, 72, 28, "Raised", 6)
+        ink(tip, "Edge", "stroke")
+        tip["stroke"] = {"weight": 1, "align": "inside"}
+        label(tip, "Copy link", 0, 5, 72, 7, "Ink", 1, "center")
+
+
+def stays(frame):
+    """Links that are still written out, and a message that is only a link."""
+    chat = chat_of(frame)
+    compact = frame["width"] == 760
+    mina = part(chat, "Message from Mina")
+    if compact:
+        # The compact scene has room for one more message.
+        source = part(chat_of(approved[f"{ARTICLE} · desktop"]), "Message from Jules")
+        jules = clone(chat, source)
+        jules["width"] = chat["width"]
+        jules["transform"][5] = mina["transform"][5] - 66
+        for item in kids(jules):
+            item["transform"][4] -= 4
+        # In reading order.
+        chat["children"].remove(jules["id"])
+        chat["children"].insert(chat["children"].index(mina["id"]), jules["id"])
+    else:
+        jules = part(chat, "Message from Jules")
+        alex = part(chat, "Message from Alex")
+        text = next(k for k in kids(alex) if k.get("characters") == "We’ll start here.")
+        remove(text)
+        card = next(k for k in kids(alex) if k["name"].startswith("Compact · "))
+        card["transform"][5] -= 26
+        shorten(chat, alex, 26)
+    text = [k for k in kids(jules) if k["type"] == "text"][2]
+    say(text, "The ferry times are on our own page.")
+    line = clone(jules, node(address_id))
+    say(line, "https://ferry.example/times")
+    line["transform"][4:] = [text["transform"][4], 47]
+    shorten(chat, jules, -21)
+    words = [k for k in kids(mina) if k["type"] == "text"][2]
+    before, url = "I found ", "https://visitbergen.com/bryggen"
+    say(words, before + url + " for before lunch.")
+    style = deepcopy(words["style"])
+    style["fills"] = [
+        {
+            "type": "solid",
+            "color": colors["Mint"][1],
+            "opacity": 1,
+            "visible": True,
+            "blend": "normal",
+        }
+    ]
+    words["runs"] = [{"start": len(before), "end": len(before + url), "style": style}]
 
 
 MUSIC, VIDEO, ARTICLE = (
@@ -174,6 +283,10 @@ MUSIC, VIDEO, ARTICLE = (
     "Author, date and site icon",
 )
 dot = "   ·   "
+# A line with a link, before the scenes that use it lose theirs.
+address_id = address_line(
+    part(chat_of(approved[f"{ARTICLE} · desktop"]), "Message from Mina")
+)["id"]
 rows = [
     (
         "Albums, songs and mixes",
@@ -235,7 +348,11 @@ rows = [
         ),
         "Saved all three. Thanks!",
     ),
-    ("News feed", ARTICLE),
+    ("News feed", ARTICLE, feed),
+    ("Copy link · Pointer over card", ARTICLE, tools),
+    ("Copy link · Copied", ARTICLE, lambda f: tools(f, copied=True)),
+    ("Copy link · Keyboard focus", ARTICLE, lambda f: tools(f, focus=True)),
+    ("Links that stay written out", ARTICLE, stays),
 ]
 
 made = {}
@@ -251,11 +368,12 @@ for t, theme in enumerate(("dark", "light")):
         for c, size in enumerate(("desktop", "compact")):
             if theme == "dark":
                 f = clone(section, approved[f"{base} · {size}"])
-                if content:
+                if len(content) > 1:
                     words, links, cards, reply = content
                     three(f, words, links, base == MUSIC, cards, reply)
                 else:
-                    feed(f)
+                    content[0](f)
+                tidy(f)
             else:
                 f = clone(section, made["dark", i, c])
                 light(f)
