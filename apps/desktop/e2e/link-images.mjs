@@ -49,6 +49,34 @@ function withLinkImages() {
         facts: ['Bergenhus Fortress'],
       },
     ),
+    apple: card(
+      'https://maps.apple.com/place?name=Bryggen',
+      'Bryggen',
+      'Bryggen 5, Bergen, Norway',
+    ),
+    osm: card(
+      'https://www.openstreetmap.org/node/1',
+      'Bryggen',
+      '60.3975, 5.3245',
+      { imageUrl: null },
+      { icon: true, kind: 'website' },
+    ),
+    code: card(
+      'https://gist.github.com/livstrand/6cad3268',
+      'Tide table for the harbour',
+      [
+        'import csv',
+        'from datetime import datetime',
+        '',
+        'def tides(path):',
+        '    """High and low water, in metres."""',
+        '    with open(path) as rows:',
+        '        for day, clock, metres in csv.reader(rows):',
+        '            yield datetime.fromisoformat(day + clock), float(metres), "<b>" * 20',
+      ].join('\n'),
+      { imageUrl: null },
+      { icon: true, kind: 'snippet', author: 'livstrand', facts: ['tides.py', '2 files'] },
+    ),
     short: card(
       'https://tinyurl.com/old-wharf',
       'A walk along the old wharf',
@@ -300,6 +328,10 @@ export async function checkLinkDetails(page, url, openGeneral) {
   await page.addInitScript((theme) => {
     const display = { theme, linkPreviews: true, clock: '24-hour' }
     localStorage.setItem('sideband.display.v1', JSON.stringify(display))
+    window.copied = []
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => void window.copied.push(text) },
+    })
   }, theme)
   await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: compact })
   await page.addInitScript(withLinkImages)
@@ -337,9 +369,89 @@ export async function checkLinkDetails(page, url, openGeneral) {
   await card.locator('.link-thumbnail img').waitFor()
   assert.match(
     await text(card.locator('strong').nth(1)),
-    /^Sat,? 12 Jun(e)? .*20:00 · Bergenhus Fortress$/,
+    /^Sat,? 12 Jun(e)? .*20:00 UTC\+2 · Bergenhus Fortress$/,
   )
   await shot('details-event')
+
+  // Eight lines, cut at the edge of the card instead of wrapped.
+  await start({ links: 'code' })
+  await icon.waitFor()
+  const code = card.locator('.link-code')
+  const block = await code.boundingBox()
+  const outer = await card.boundingBox()
+  assert.equal(block.height, 8 * 18 + 24)
+  assert.ok(block.x + block.width <= outer.x + outer.width - 14)
+  assert.match(await code.innerText(), /^def tides\(path\):\n {4}"""High/m)
+  assert.equal(await code.locator('*').count(), 0)
+  await shot('details-code')
+
+  // A map opens in Maps, so its picture is no button.
+  await start({ links: 'apple' })
+  await card.locator('.link-thumbnail img').waitFor()
+  assert.equal(await card.getAttribute('data-layout'), 'map')
+  assert.equal(await card.locator('.link-enlarge').count(), 0)
+  assert.equal(
+    await text(card.locator('footer')),
+    'Bryggen Bryggen 5, Bergen, Norway Open in Maps ↗',
+  )
+  await shot('details-apple-maps')
+
+  await start({ links: 'event code osm' })
+  await card.nth(2).waitFor()
+  // Beside others the first card is small too, but only in a compact window.
+  const when = card.nth(0).locator(compact ? 'p' : 'strong + strong')
+  assert.match(await text(when), /20:00 UTC\+2 · Bergenhus Fortress$/)
+  assert.equal(await text(card.nth(1).locator('p')), 'tides.py · 2 files')
+  assert.equal(await text(card.nth(2)), 'OpenStreetMap Bryggen 60.3975, 5.3245 · Open in Maps')
+  for (let i = compact ? 0 : 1; i < 3; i++)
+    assert.equal((await card.nth(i).boundingBox()).height, 92)
+  await shot('details-three')
+
+  // The links give way to these cards too, and every card can copy its own.
+  const words = page.locator('.chat-message').filter({ has: card }).locator('.chat-rich')
+  const urls = {
+    apple: 'https://maps.apple.com/place?name=Bryggen',
+    osm: 'https://www.openstreetmap.org/node/1',
+    event: 'https://bergenfest.no/wharf',
+    code: 'https://gist.github.com/livstrand/6cad3268',
+  }
+  for (const links of ['apple', 'osm', 'event', 'code', 'apple code osm', 'event osm apple']) {
+    await start({ links })
+    const names = links.split(' ')
+    await card.nth(names.length - 1).waitFor()
+    assert.equal(await words.innerText(), 'We can do this.')
+    for (const [i, name] of names.entries()) {
+      const one = card.nth(i)
+      await page.mouse.move(0, 0)
+      const before = await one.boundingBox()
+      await one.hover()
+      const tools = await one.locator('.link-tools').boundingBox()
+      assert.deepEqual(await one.boundingBox(), before, name + ' keeps its size')
+      // Clear of the title, the code and Open in Maps, and inside the card.
+      for (const part of await one
+        .locator('strong, p, .link-code, footer > :last-child')
+        .filter({ visible: true })
+        .all()) {
+        const box = await part.evaluate((node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const { left, right, top, bottom } = range.getBoundingClientRect()
+          return { left, right, top, bottom }
+        })
+        const clear = box.right <= tools.x || box.top >= tools.y + tools.height - 4
+        assert.ok(clear, `${name}: the buttons cover ${await part.innerText()}`)
+      }
+      if (names.length === 1 || i === 0) await shot(`tools-${names.join('-')}`)
+      const copy = one.getByRole('button', { name: 'Copy link', exact: true })
+      await copy.click()
+      await copy.getByText('Copied').waitFor()
+      assert.equal(await page.evaluate(() => window.copied.at(-1)), urls[name])
+    }
+    await card.first().hover()
+    await card.first().getByRole('button', { name: 'Hide link preview' }).click()
+    await page.locator('.chat-rich a', { hasText: urls[names[0]] }).waitFor()
+    assert.equal(await page.locator('.chat-rich a').count(), 1)
+  }
 
   await start({ links: 'short' })
   await icon.waitFor()
