@@ -472,7 +472,7 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP12 · Files and short links | Share links to a PDF, an MP3 and a ZIP file, and a short link to an article. Open each. | Files show name, type and size, and open in the browser. The short link's card names the site it leads to and “via” the short one. |
 
 For a wider check of what public sites return, run the opt-in report on the
-80 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+115 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set

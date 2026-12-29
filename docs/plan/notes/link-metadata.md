@@ -2,7 +2,8 @@
 
 What the server reads to fill a link card, and which source wins. The code is
 in `crates/ss-server/src/previews/`: `parse.rs` for the page, `structured.rs`
-for JSON-LD, `worker.rs` for oEmbed and known providers. Limits, address checks
+for JSON-LD, `media.rs` for music, podcasts and video, `feeds.rs` for RSS and
+Atom, `worker.rs` for oEmbed and known providers. Limits, address checks
 and privacy are in [Security](../../security.md#9-link-previews-ssrf).
 
 ## Order
@@ -79,13 +80,63 @@ different currencies are left out. A start time with an offset is shown as
 written, since doors open at the venue's time. Online events and times in UTC
 are shown in the reader's time.
 
+## Music, podcasts and video
+
+`media.rs` runs last and decides what a link is. The address of a known service
+comes first, then a PeerTube address on a page that PeerTube made, JSON-LD and
+`og:type`.
+
+| Kind                                 | What it is                                                            |
+| ------------------------------------ | --------------------------------------------------------------------- |
+| `song`, `album`, `playlist`, `mix`   | Music. A mix is one long recording, as on Mixcloud                    |
+| `show`, `episode`                    | A podcast and one episode of it. The author of an episode is its show |
+| `artist`, `channel`                  | Somebody's own page. The title is their name and there is no author   |
+| `video`, `clip`, `recording`         | Something with an end. A recording was a live broadcast               |
+| `stream`                             | The page of a live broadcast, which may be over by now                |
+| `feed`                               | An RSS or Atom feed that isn't a podcast                              |
+
+A card is kept for a day, so nothing says that a channel is live now. Kick's
+own texts that invite to watch live are left out.
+
+PeerTube has no list of servers. Its pages say `og:platform` is PeerTube, and
+only then does the address count. PeerTube gives the length of everything but a
+live broadcast, so a video without one is a stream.
+
+The page's own title comes before the one in oEmbed, and a title that is only
+the name of the service is dropped. Only albums and playlists have a number of
+tracks, and only single things have a length: on the page of an album, the
+length is that of its first track. The card opens the address as it was shared,
+with its timestamp.
+
+| Service        | Missing                                                               |
+| -------------- | --------------------------------------------------------------------- |
+| YouTube Music  | Length of a song                                                      |
+| Tidal          | Number of tracks                                                      |
+| Deezer         | Length of an episode                                                  |
+| Dailymotion    | At times the picture of a playlist. Its public API is asked instead   |
+|                | of the page, which is empty without scripts                           |
+| Feeds          | Often a picture. Podcasts have one                                    |
+
+## Feeds
+
+A response is read as a feed when it starts like one, whatever its type says.
+The reader keeps the title, description, author and picture of the feed. It
+looks at three items at most, only to see whether they have sound, and stops
+there. A long feed is cut off at the page limit, which is enough. Nothing that
+an item links to is requested.
+
+The address of a private feed is often its key. A value in the feed that repeats
+a part of the address that could be one is left out, and so are names with an
+email address. A podcast that asks not to be listed gets no description.
+
 ## No card
 
 A page that only asks the visitor to sign in, or checks whether they are a
 person, gets no card. That is judged by its title, and by being sent to an
 address that ends in a login page. When the page refuses the server or is such
-a page, a known oEmbed endpoint is asked instead: YouTube, X, Bluesky, TikTok,
-Flickr, Vimeo, SoundCloud and Spotify. Only the public identifier is sent, so a
+a page, a known oEmbed endpoint is asked instead: YouTube, YouTube Music, X,
+Bluesky, TikTok, Flickr, Vimeo, SoundCloud, Spotify, Deezer and Mixcloud, or
+Dailymotion's public API. Only the public identifier is sent, so a
 private share key never is.
 
 To add a provider, check that its endpoint answers without a key, accept only

@@ -742,8 +742,9 @@ oEmbed document is limited to 1 MiB, except that Google Photos share
 pages can use up to 2 MiB. They share a five-second
 deadline and each may follow up to three redirects. When a page omits
 oEmbed discovery or refuses the request, the server can query a known
-endpoint for YouTube, X, Bluesky, TikTok, Flickr, Vimeo, SoundCloud or
-Spotify using the public resource identifier. Host restrictions apply to
+endpoint for YouTube, YouTube Music, X, Bluesky, TikTok, Flickr, Vimeo,
+SoundCloud, Spotify, Deezer, Mixcloud or Dailymotion using the public resource
+identifier. Host restrictions apply to
 these requests too. The server reads selected fields from Open Graph,
 Twitter cards and JSON-LD, in the order given in
 [Link metadata](plan/notes/link-metadata.md). It sends post excerpts and a
@@ -759,6 +760,17 @@ declares, so a name ending in `.pdf` can't make a program look like a document.
 When a link redirects to another site, the card names both.
 A site the owner blocked isn't asked about through its provider's oEmbed
 endpoint either.
+
+An RSS or Atom feed is one more page under the same limits. The parser never
+loads external entities and never expands the ones a feed declares. It stops
+after three items, 20,000 parts or 24 levels, and keeps at most 4 KiB of a
+value. Episodes and links in a feed are never requested. The picture of the
+feed follows the rules for other preview images.
+
+The address of a private feed often contains the subscriber's key. The server
+leaves out any value from the feed that repeats such a part of the address, and
+its logs name the message and never the address. The message itself has the
+address as it was written, so everyone who can read the message can use the key.
 
 The server rejects credentials in URLs and checks host policy and DNS at
 each hop. Any non-public answer blocks the entire lookup. The connection is
@@ -938,7 +950,7 @@ leave a message without playable media.
 | `video_group` | a video group stream in arbitrary chunks | `ss_net::media::stream::GroupParser` (behind `read_header` and `GroupReader`): same items as one whole-stream feed, items re-encode to exactly the bytes consumed, frame limits hold, errors sticky |
 | `media_headers` | datagram and video stream headers | byte-exact re-encode |
 | `mentions` | message bodies | mention parser and preview URL extractor invariants |
-| `preview_html` | fetched HTML plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
+| `preview_html` | fetched HTML or a feed, plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
 | `multipart_upload` | upload request bodies | size cap, file-name normalization |
 | `emoji_image` | a custom emoji upload | `ss_server::emoji::image::prepare`: no panic; whatever passes is PNG, JPEG or GIF within the size box and frame limit, and passes again unchanged |
 | `card` | the card of a bot or webhook post | `cards::check`: no panic; whatever passes keeps every limit, has only https addresses, and passes again unchanged |
