@@ -1,0 +1,46 @@
+// The apps on a server, through native code (#87, #243).
+import type { AppChangeInput } from '../../lib/generated/AppChangeInput'
+import type { AppFoundView } from '../../lib/generated/AppFoundView'
+import type { AppsPayload } from '../../lib/generated/AppsPayload'
+import type { AppRole } from '../../lib/generated/AppRole'
+import { invokeBridge, isTauri } from '../../lib/tauri'
+
+export async function onAppsEvent(heard: (payload: AppsPayload) => void): Promise<() => void> {
+  if (!isTauri()) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<AppsPayload>('ss://apps', ({ payload }) => heard(payload))
+}
+
+/** Those an app can be for, the highest first. */
+export const appRoles = (serverId: string) => invokeBridge<AppRole[]>('app_roles', { serverId })
+export const watchApps = (serverId: string) => invokeBridge<void>('watch_apps', { serverId })
+export const watchApp = (serverId: string, appId: string, watchId: number) =>
+  invokeBridge<void>('watch_app', { serverId, appId, watchId })
+export const unwatchApp = (serverId: string, watchId: number) =>
+  invokeBridge<void>('unwatch_app', { serverId, watchId })
+export const changeApp = (
+  serverId: string,
+  appId: string,
+  round: string | null,
+  changes: AppChangeInput[],
+) => invokeBridge<void>('change_app', { serverId, appId, round, changes })
+export const appFile = (serverId: string, appId: string, hash: string) =>
+  invokeBridge<string>('app_file', { serverId, appId, hash })
+
+/** `null` is everyone. */
+export type Roles = string[] | null
+export const setAppAccess = (serverId: string, appId: string, revision: number, roles: Roles) =>
+  invokeBridge<void>('set_app_access', { serverId, appId, revision, roles })
+export const removeApp = (serverId: string, appId: string) =>
+  invokeBridge<void>('remove_app', { serverId, appId })
+export const restoreApp = (serverId: string, appId: string) =>
+  invokeBridge<void>('restore_app', { serverId, appId })
+export const deleteApp = (serverId: string, appId: string) =>
+  invokeBridge<void>('delete_app', { serverId, appId })
+/** With `appId`, whether the file can update that app. */
+export const checkAppFile = (serverId: string, appId: string | null, file: string) =>
+  invokeBridge<AppFoundView>('check_app_file', { serverId, appId, file })
+export const installApp = (serverId: string, file: string, roles: Roles) =>
+  invokeBridge<string>('install_app', { serverId, file, roles })
+export const updateApp = (serverId: string, appId: string, revision: number, file: string) =>
+  invokeBridge<void>('update_app', { serverId, appId, revision, file })

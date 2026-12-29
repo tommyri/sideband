@@ -1,5 +1,6 @@
 // The people an app names (#244). Sideband adds who they are. The app never hears.
-import { useMemo } from 'react'
+import { createContext, useContext, useMemo } from 'react'
+import type { MemberView } from '../../lib/generated/MemberView'
 import { useVoiceStore } from '../voice/store'
 
 export interface PersonHere {
@@ -18,11 +19,20 @@ interface Named {
   known: string
 }
 
+/** Who is here while someone tries an app that isn't installed. */
+export const PretendMembers = createContext<{
+  me: string
+  members: Pick<MemberView, 'id' | 'displayName' | 'username' | 'avatarId' | 'deleted'>[]
+} | null>(null)
+
 /** `people` must stay the same list until it changes. */
 export function usePeople(server: string, people: Named[]) {
-  const members = useVoiceStore((s) => s.views[server]?.members)
+  const pretend = useContext(PretendMembers)
+  const here = useVoiceStore((s) => s.views[server]?.members)
+  const members = pretend?.members ?? here
   const participants = useVoiceStore((s) => s.views[server]?.participants)
-  const own = useVoiceStore((s) => s.views[server]?.ownUserId)
+  const ownHere = useVoiceStore((s) => s.views[server]?.ownUserId)
+  const own = pretend?.me ?? ownHere
   const speaking = useVoiceStore((s) => s.speaking[server])
   // Apart from who is talking, which changes much more often.
   const known = useMemo(() => {

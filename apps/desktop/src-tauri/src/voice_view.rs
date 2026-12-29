@@ -138,6 +138,10 @@ pub struct ServerRights {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_manage_emoji: Option<bool>,
+    // Manage apps on a server that can have them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_manage_apps: Option<bool>,
 }
 
 #[derive(Clone, Serialize, TS)]
@@ -547,6 +551,9 @@ fn rights(state: &State, authority: &Authority) -> ServerRights {
         can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
             && allowed(Permissions::MANAGE_EMOJI))
         .then_some(true),
+        can_manage_apps: (has_feature(state, crate::server_apps::FEATURE)
+            && allowed(Permissions::MANAGE_APPS))
+        .then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
@@ -689,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn manage_emoji_needs_the_permission_and_the_custom_emoji_feature() {
+    fn manage_emoji_and_apps_need_the_permission_and_the_feature() {
         let server = ServerId::new("localhost", 5781).unwrap();
         let storage = MemoryStorage::default();
         let own = Id::generate();
@@ -735,6 +742,12 @@ mod tests {
         assert_eq!(manage(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
         assert_eq!(manage(Permissions::ADMINISTRATOR, &[feature]), Some(true));
         assert_eq!(manage(Permissions::MANAGE_EMOJI, &[]), None);
+        let apps =
+            |permissions, features: &[&str]| view(permissions, features).rights.can_manage_apps;
+        let feature = crate::server_apps::FEATURE;
+        assert_eq!(apps(Permissions::MANAGE_APPS, &[feature]), Some(true));
+        assert_eq!(apps(Permissions::MANAGE_APPS, &[]), None);
+        assert_eq!(apps(Permissions::MANAGE_EMOJI, &[feature]), None);
         assert_eq!(manage(Permissions::CREATE_EMOJI, &[feature]), None);
         // Reactions (#79) follow the server's feature, whatever the role.
         let reactions = ss_client_core::reactions::FEATURE;

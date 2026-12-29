@@ -27,7 +27,7 @@ type Props = {
 const groups: [string, AdminTool[]][] = [
   ['Community', ['server', 'welcome', 'channels', 'emoji']],
   ['Access', ['members', 'roles', 'invites']],
-  ['Operations', ['storage', 'webhooks', 'audit']],
+  ['Operations', ['storage', 'apps', 'webhooks', 'audit']],
 ]
 const managed: Record<AdminTool, string> = {
   server: 'settings',
@@ -38,6 +38,7 @@ const managed: Record<AdminTool, string> = {
   roles: 'roles',
   invites: 'invites',
   storage: 'storage',
+  apps: 'apps',
   webhooks: 'webhooks',
   audit: 'the audit log',
 }

@@ -1,0 +1,521 @@
+/* Server administration → Apps (#87) */
+.admin-window .admin-body > .app-manager {
+  overflow: hidden;
+}
+.app-manager,
+.app-manager-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.app-manager-page {
+  border-radius: 12px;
+}
+.app-manager-page[data-dropping] {
+  outline: 2px dashed var(--mint);
+  outline-offset: -2px;
+}
+.app-manager :is(h3, h4, p, ul, figure) {
+  margin: 0;
+}
+.app-manager ul {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.app-manager .button {
+  flex: none;
+  min-width: 88px;
+  padding-inline: 20px;
+  white-space: nowrap;
+}
+.app-manager .button.secondary {
+  color: var(--text);
+}
+.app-manager p,
+.app-manager small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-cards,
+.app-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* The list */
+.app-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 36px;
+}
+.app-list-head p {
+  outline: 0;
+}
+.app-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 64px;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--rose-tint);
+}
+.app-notice[data-good='true'] {
+  background: var(--voice-tint);
+}
+.app-notice[data-good='new'] {
+  background: var(--panel-raised);
+}
+.app-notice strong,
+.app-removed strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-notice p {
+  margin-top: 1px;
+  overflow-wrap: anywhere;
+}
+.app-empty {
+  display: grid;
+  flex: none;
+  align-content: center;
+  justify-items: center;
+  min-height: 300px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: center;
+}
+.app-empty h3 {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.app-empty p {
+  margin: 9px 0 20px;
+  line-height: 22px;
+}
+.app-empty .button {
+  min-width: 144px;
+}
+.app-entry {
+  display: flex;
+  height: 148px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.app-entry > img {
+  flex: none;
+  width: 188px;
+  height: 100%;
+  border-radius: 11px;
+  object-fit: cover;
+  object-position: 0 0;
+}
+.app-entry-about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px 20px;
+}
+.app-entry-about > div {
+  display: flex;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: auto;
+}
+.app-entry-about > div > div {
+  min-width: 0;
+}
+.app-entry .app-icon {
+  --icon: 32px;
+  margin-top: 3px;
+}
+.app-entry h3 {
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-entry :is(p, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-entry small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.app-entry .app-entry-line {
+  color: var(--mint);
+}
+.app-entry-buttons {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 19px 19px 19px 0;
+}
+.app-entry-buttons > :only-child {
+  margin-top: auto;
+}
+.app-removed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 11px 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.app-removed > .app-icon {
+  --icon: 36px;
+  opacity: 0.6;
+}
+.app-removed > div {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+}
+.app-dotted:not(:first-child)::before {
+  content: '·';
+  margin-inline: 10px;
+}
+
+/* One app */
+.app-heading {
+  flex: none;
+}
+.app-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.app-heading > div > div:not([class]) {
+  flex: 1;
+  min-width: 0;
+}
+.app-back {
+  padding: 0;
+  border-radius: 4px;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.app-back:hover {
+  text-decoration: underline;
+}
+.app-back > span {
+  display: inline-block;
+  margin-right: 5px;
+}
+.app-heading .app-icon {
+  --icon: 44px;
+}
+.app-heading h3 {
+  overflow: hidden;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 30px;
+  outline: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-page > .app-heading:not(:has(+ .app-review)) {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.app-review {
+  display: grid;
+  flex: none;
+  gap: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.app-review[data-picture='true'] {
+  grid-template-columns: 336px minmax(0, 1fr);
+}
+.app-review figure {
+  position: relative;
+  height: 340px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.app-review img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.app-review figure .button {
+  position: absolute;
+  bottom: 13px;
+  left: 13px;
+  min-width: 124px;
+}
+.app-try-small .button {
+  min-width: 120px;
+}
+.app-try-small[data-only='false'] {
+  display: none;
+}
+.app-powers {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.app-review[data-picture='true'] .app-powers {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 22px;
+  padding-top: 3px;
+}
+.app-powers h4,
+.app-access legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-powers ul {
+  gap: 12px;
+  margin-top: 8px;
+}
+.app-powers li {
+  display: flex;
+  gap: 11px;
+}
+.app-powers svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--secondary);
+}
+.app-powers [data-can='true'] svg {
+  color: var(--mint);
+}
+.app-powers strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-new {
+  margin-left: 4px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--voice-tint);
+  color: var(--mint);
+  font-size: 12px;
+}
+.app-access {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.app-access:has(~ .app-powers) {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+.app-segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(360px, 100%);
+  height: 40px;
+  margin-top: 6px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--rail);
+}
+.app-segments label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.app-segments label:hover {
+  color: var(--text);
+}
+.app-segments label:has(:checked) {
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.app-segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.app-segments label:has(:focus-visible) {
+  outline: 2px solid var(--mint);
+}
+.app-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.app-roles label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 15px 6px 10px;
+  border-radius: 8px;
+  background: var(--panel-raised);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.app-roles label:has(:checked) {
+  background: var(--voice-tint);
+}
+.app-roles input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+.app-access:disabled label {
+  cursor: default;
+}
+.app-access > p {
+  margin-top: 10px;
+  color: var(--mint);
+}
+.app-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+.app-footer > p {
+  flex: 1;
+}
+
+/* Trying it: the app reaches the edges of the window. */
+.admin-body:has(> .app-manager:not([style*='none']) > [data-page='try']) {
+  margin-inline: 0;
+  margin-bottom: 0;
+}
+.admin-body:has(> .app-manager:not([style*='none']) > [data-page='try']) > .admin-connection {
+  margin-inline: 24px;
+}
+.app-manager-page[data-page='try'] {
+  border-radius: 0;
+}
+[data-page='try'] > :is(.app-heading, .app-notice) {
+  margin-inline: 24px;
+}
+[data-page='try'] > .app-notice {
+  margin-top: 16px;
+}
+.app-try {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  background: var(--voice-canvas);
+}
+
+.app-ask {
+  width: min(460px, 100vw - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+}
+.app-ask::backdrop {
+  background: rgb(5 8 12 / 68%);
+}
+.app-manager .app-ask > :is(h2, p, small) {
+  display: block;
+  margin: 0 23px;
+}
+.app-ask h2 {
+  padding-top: 21px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.app-manager .app-ask > p {
+  margin-top: 10px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.app-manager .app-ask > small {
+  margin-block: 12px 24px;
+}
+.app-ask > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 23px 15px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 971px) {
+  .app-review figure {
+    display: none;
+  }
+  .app-try-small[data-only='false'] {
+    display: block;
+  }
+  .app-review,
+  .app-review[data-picture='true'] {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  .app-review[data-picture='true'] .app-powers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: 0;
+  }
+  .app-entry > img {
+    width: 148px;
+  }
+}

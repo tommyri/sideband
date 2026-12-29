@@ -1148,6 +1148,7 @@ connection drops. If you didn’t save or share one, revoke it and create anothe
 | **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, [registration](#who-can-join) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
 | **Welcome page** | Manage server | Customize the [page members see when they connect](#customize-welcome) |
 | **Storage** | Manage server | Review uploads and configure cleanup and retention |
+| **Apps** | Manage apps | [Install, set up, update and remove apps](#install-an-app) |
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel. See [posting from a script or Jellyfin](apps/README.md) |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
@@ -1260,6 +1261,32 @@ maximum the server operator set, shown under the field. The limits apply to
 new emoji; lowering one keeps the emoji the server already has. Changes are
 recorded in the audit log. If someone else changes a limit you are editing,
 choose **Review changes** to compare the two before saving.
+
+### Install an app
+
+An app is a small program that someone made for Sideband. It gets a room of its
+own below the channels, and everyone in it sees the same. An app comes as one
+file that ends in `.sideband`.
+
+With **Manage apps**, open **Server administration → Apps**. Choose the file, or
+drop it on the page. You then see what the app can and can’t do, before anything
+in the file has run:
+
+- **Try it first** runs it with pretend friends. Nothing is saved, and only you
+  see it.
+- **Who can use it** is everyone, or the roles you choose.
+- **Install** makes it show for them at once. **Tell** then writes a message in
+  your first text channel, and you decide whether to send it.
+
+Only install apps from people you trust. Sideband checks that nobody changed the
+file after its author signed it, but not whether the app is any good.
+
+**Manage** changes who can use an app. Members who lose it keep what they added.
+**Update from a file** takes a new version from the same author, and keeps
+everything. If the new version asks for more, that is marked **New**.
+
+**Remove** takes the app away from everyone. For 7 days, **Bring it back** returns
+it with everything in it. After that, or with **Delete now**, it is gone for good.
 
 ### Move members between voice rooms
 

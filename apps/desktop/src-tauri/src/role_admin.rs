@@ -54,6 +54,10 @@ pub struct RoleSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     supports_reactions: Option<bool>,
+    /// The server can have apps: Manage apps applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    supports_apps: Option<bool>,
     supports_v2: bool,
     create_position: Option<i32>,
 }
@@ -250,6 +254,8 @@ fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnaps
         )
         .then_some(true),
         supports_reactions: crate::voice_view::has_feature(state, "reactions").then_some(true),
+        supports_apps: crate::voice_view::has_feature(state, crate::server_apps::FEATURE)
+            .then_some(true),
         supports_v2: state
             .server
             .as_ref()

@@ -1,13 +1,8 @@
 // The apps in the channel list, each with one line of its own (#244).
-import { useMemo, useRef } from 'react'
-import type { Data } from './check'
+import { useRef } from 'react'
 import { AppIcon } from './AppIcon'
 import type { InstalledApp } from './installed'
-import type { RunningApp } from './runner'
-import { useApp } from './running'
-import { useVisible } from './useVisible'
-
-const askLine = (app: RunningApp, data: Data) => app.line(data)
+import { useAppLine } from './useAppLine'
 
 interface RowProps {
   app: InstalledApp
@@ -45,20 +40,8 @@ export function AppList({
 }
 
 function RowWithLine({ server, ...row }: RowProps & { server: string }) {
-  const { id, code, data } = row.app
   const place = useRef<HTMLDivElement>(null)
-  const visible = useVisible(place)
-  const { shown, stopped } = useApp(
-    {
-      id: JSON.stringify([server, id]),
-      code,
-      data: useMemo(() => ({ ...data, where: 'line' }), [data]),
-    },
-    visible,
-    askLine,
-  )
-  // Its places say why it stopped. Here, what it said last may be wrong by now.
-  const line = stopped ? null : shown
+  const line = useAppLine(server, row.app, place)
   return (
     <div ref={place} className="app-row">
       <Row {...row} waits={line?.waits} says={line?.text} />

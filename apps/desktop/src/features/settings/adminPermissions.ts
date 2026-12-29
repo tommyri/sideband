@@ -50,6 +50,12 @@ const destinations = [
     permissions: ['canManageServer'],
   },
   {
+    tool: 'apps',
+    label: 'Apps',
+    description: 'Install, set up, update and remove apps.',
+    permissions: ['canManageApps'],
+  },
+  {
     tool: 'webhooks',
     label: 'Webhooks',
     description: 'Manage incoming webhooks for channels.',

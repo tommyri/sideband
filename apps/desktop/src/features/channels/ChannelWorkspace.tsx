@@ -53,6 +53,7 @@ import { iconTone } from '../chat/model'
 import { MemberPhoto } from '../profile/MemberPhoto'
 import { AppIcon } from '../apps/AppIcon'
 import { AppList } from '../apps/AppList'
+import { useLiveApps } from '../apps/live'
 import { InstalledPlace } from '../apps/InstalledPlace'
 import { putBeside, useBeside, useInstalled, type InstalledApp } from '../apps/installed'
 import { OpenProfile } from '../apps/profile'
@@ -89,6 +90,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const inbox = selected === inboxPage || !!currentDm
   const chatChannel = currentDm ?? current
   const user = view?.ownUserId
+  useLiveApps(server, user)
   const apps = useInstalled(server)
   const currentApp = apps.find(
     ({ id, places }) => id === pageApp(selected) && places.includes('room'),
