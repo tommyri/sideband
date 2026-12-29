@@ -35,6 +35,16 @@ neither is a provider's own short link, such as `youtu.be`.
 The date is left out for books, films, events, products and songs, where it is
 the date of the thing and not of the page.
 
+## When the link is written out
+
+A card names its site and opens the shared address, so a link on a line with
+nothing but links is left out of the message while its card is on the screen.
+**Copy link** on the card copies the address as it was shared. The link stays
+when it is in a sentence, a list, a quote or a spoiler, has other words or
+another address behind it, or has no card. It also stays when the reader hid the
+card or turned link previews off. The stored message, and **Copy** in its
+menu, always keep the link.
+
 ## Site icon
 
 The server takes the icon the page declares that fits 18 points best: the
