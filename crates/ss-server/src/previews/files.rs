@@ -115,6 +115,10 @@ pub(super) fn content(headers: &HeaderMap, url: &Url) -> Content {
     ) {
         return Content::Page;
     }
+    // Someone's calendar. Only its owner can say who should see it.
+    if mime == "text/calendar" {
+        return Content::Other;
+    }
     // Header values are bytes, and some sites send a name as plain UTF-8.
     let disposition = headers
         .get(CONTENT_DISPOSITION)

@@ -124,6 +124,9 @@ impl Fetcher {
     async fn document(&self, start: &str, accept: &str, deadline: Instant) -> Result<Document, ()> {
         let mut current = Url::parse(start).map_err(|_| ())?;
         for hop in 0..=MAX_REDIRECTS {
+            if super::events::private(&current) {
+                return Err(());
+            }
             let (response, _permit) = self.hop(&current, accept, deadline).await?;
             if is_redirect(response.status()) {
                 if hop == MAX_REDIRECTS {

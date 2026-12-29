@@ -9,6 +9,7 @@ mod apple_maps;
 mod bluesky;
 mod code;
 mod documents;
+mod events;
 mod extract;
 mod fetch;
 mod files;

@@ -147,6 +147,9 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
         return None;
     }
     let shared = reqwest::Url::parse(url).ok()?;
+    if let Some(card) = super::events::offered(&shared) {
+        return fetcher.allows(url).then_some(card);
+    }
     if super::papers::is_doi(&shared) {
         let (page, paper) = tokio::join!(
             page_card(fetcher, &shared, deadline),
@@ -279,6 +282,7 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::maps::apply(card, url, body);
     super::documents::apply(card, url);
     super::code::apply(card, url, body);
+    super::events::apply(card, url, body);
     match url.host_str() {
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
             if card.title.as_deref() == Some("Reddit") =>

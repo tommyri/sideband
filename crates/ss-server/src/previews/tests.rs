@@ -163,11 +163,11 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
             br#"{"title":"Clip","provider_name":"Tube","thumbnail_url":"https://i.example/t.jpg"}"#
                 .to_vec(),
         ),
-        _ => resource(path),
+        _ => resource(path, port),
     }
 }
 
-fn resource(path: &str) -> (u16, &'static str, String, Vec<u8>) {
+fn resource(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
     match path {
         // A publisher that turns servers away, one that shows a notice, and one
         // that describes the paper.
@@ -194,6 +194,13 @@ fn resource(path: &str) -> (u16, &'static str, String, Vec<u8>) {
             br#"<title>Low tide | Sea</title><meta name="description" content="On tides.">
                 <meta property="og:image" content="https://cdn.example/tide.png">"#
                 .to_vec(),
+        ),
+        "/to-feed" => (302, "text/plain", format!("Location: http://preview.test:{port}/feed.ics\r\n"), Vec::new()),
+        "/feed.ics" | "/export" => (
+            200,
+            "text/calendar",
+            String::new(),
+            b"BEGIN:VCALENDAR\nSUMMARY:<title>Dentist</title>".to_vec(),
         ),
         _ => (404, "text/plain", String::new(), Vec::new()),
     }
@@ -925,6 +932,35 @@ async fn a_paper_is_described_even_when_its_publisher_refuses() {
             "{paper}"
         );
     }
+}
+
+#[tokio::test]
+async fn calendar_feeds_and_invitations_are_never_requested() {
+    let mock = mock().await;
+    let client = fetcher(true, &[]);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    assert!(
+        client
+            .load(&page(mock.port, "/feed.ics"), "text/html", deadline)
+            .await
+            .is_err()
+    );
+    assert_eq!(mock.hits.load(Ordering::SeqCst), 0);
+    // Only the redirect itself is.
+    assert!(
+        client
+            .load(&page(mock.port, "/to-feed"), "text/html", deadline)
+            .await
+            .is_err()
+    );
+    assert_eq!(mock.hits.load(Ordering::SeqCst), 1);
+    // One that doesn't look like a calendar is left unread.
+    assert!(
+        client
+            .load(&page(mock.port, "/export"), "text/html", deadline)
+            .await
+            .is_err()
+    );
 }
 
 /// Live report on public pages. Run explicitly with --ignored --nocapture.

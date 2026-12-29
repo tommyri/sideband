@@ -662,3 +662,108 @@ fn citation_data_is_read_as_plain_text() {
             .is_some()
     );
 }
+
+#[test]
+fn a_public_calendar_event_has_a_time_and_a_place() {
+    let page = |start: &str, place: &str| {
+        format!(
+            r#"<title>Low tide walk</title><h3><span itemprop="name">Low tide walk</span></h3>
+            <meta itemprop="description" content="Join https://meet.test/a?pwd=SECRET or come."/>
+            <time itemprop="startDate" datetime="{start}"></time><time itemprop="endDate" datetime="20270206T200000Z"></time>
+            {place}<span itemprop="passCode"> 173399810#</span>"#
+        )
+    };
+    let link = "https://calendar.google.com/calendar/event?eid=abc&ctz=Europe/Oslo";
+    let place = r#"<span itemprop="location" itemscope itemtype="http://schema.org/Place"><span itemprop="name">Bryggen, Bergen</span></span> (<a href="x">kart</a>)</td>"#;
+    for (start, place, starts, says) in [
+        (
+            "20270206T190000Z",
+            place,
+            "2027-02-06T19:00:00Z",
+            vec!["Bryggen, Bergen"],
+        ),
+        ("20270206", "", "2027-02-06", vec![]),
+    ] {
+        let row = card(link, &page(start, place), None);
+        assert_eq!(
+            shown(&row),
+            (
+                Some("Low tide walk"),
+                Some("Join https://meet.test/a or come.")
+            )
+        );
+        assert_eq!(
+            (kind(&row), facts(&row)),
+            (
+                Some("event"),
+                says.iter().map(|s| (*s).to_owned()).collect()
+            )
+        );
+        assert_eq!(row.details.unwrap().starts.as_deref(), Some(starts));
+    }
+    let row = card(link, &page("tomorrow", place), None);
+    assert_eq!(kind(&row), None);
+}
+
+#[test]
+fn an_offered_event_is_read_from_its_address() {
+    use super::super::events::offered;
+    let base = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Low+tide+walk";
+    for (more, starts, says) in [
+        (
+            "&dates=20270206T190000Z/20270206T200000Z&location=Bryggen,+Bergen&details=Code+1234",
+            Some("2027-02-06T19:00:00Z"),
+            vec!["Bryggen, Bergen"],
+        ),
+        (
+            "&dates=20270206T190000/20270206T200000&ctz=America/New_York",
+            Some("2027-02-06T19:00:00"),
+            vec!["New York time"],
+        ),
+        (
+            "&dates=20270206/20270207&ctz=Europe/Oslo",
+            Some("2027-02-06"),
+            vec![],
+        ),
+        ("&dates=soon", None, vec![]),
+    ] {
+        let event = offered(&url(&format!("{base}{more}"))).unwrap();
+        assert_eq!(event.title.as_deref(), Some("Low tide walk"), "{more}");
+        assert_eq!(event.description, None, "{more}");
+        assert_eq!(event.details.starts.as_deref(), starts, "{more}");
+        assert_eq!(event.details.facts, says, "{more}");
+    }
+    for other in [
+        "https://calendar.google.com/calendar/render?action=TEMPLATE",
+        "https://calendar.google.com/calendar/event?eid=abc",
+        "https://calendar.google.evil.test/calendar/render?action=TEMPLATE&text=Hi",
+    ] {
+        assert!(offered(&url(other)).is_none(), "{other}");
+    }
+}
+
+#[test]
+fn links_that_answer_or_reveal_a_calendar_are_private() {
+    let private = |address: &str| super::super::events::private(&url(address));
+    for address in [
+        "https://calendar.google.com/calendar/event?action=RESPOND&eid=abc&rst=1&tok=def",
+        "https://calendar.google.com/calendar/event?action=VIEW&eid=abc&tok=def",
+        "https://www.google.com/calendar/event?eid=abc&action=respond",
+        "https://calendar.google.com/calendar/ical/liv%40site.test/private-abc/basic.ics",
+        "https://calendar.google.com/calendar/ical/liv%40site.test/private-abc/basic",
+        "https://outlook.office365.com/owa/calendar/abc@site.test/def/calendar.html",
+        "https://outlook.live.com/owa/calendar/abc/def/cid-1/calendar.ics",
+        "https://p52-caldav.icloud.com/published/2/abc",
+        "https://site.test/feed/Team.ICS?key=abc",
+    ] {
+        assert!(private(address), "{address}");
+    }
+    for address in [
+        "https://calendar.google.com/calendar/event?eid=abc&ctz=Europe/Oslo",
+        "https://calendar.google.com/calendar/embed?src=holidays",
+        "https://site.test/event?action=RESPOND&tok=1",
+        "https://site.test/basics",
+    ] {
+        assert!(!private(address), "{address}");
+    }
+}
