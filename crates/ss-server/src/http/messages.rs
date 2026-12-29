@@ -62,8 +62,17 @@ pub struct HistoryState {
     thumbnails: Arc<crate::previews::Thumbnails>,
 }
 
-/// History routes. Mount them on the public HTTPS listener.
+/// History routes. Mount them on the public HTTPS listener. Preview images
+/// are kept in memory only.
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
+    router_with(auth, perms, Arc::default())
+}
+
+pub(crate) fn router_with(
+    auth: Arc<Auth>,
+    perms: Arc<PermissionService>,
+    thumbnails: Arc<crate::previews::Thumbnails>,
+) -> Router {
     Router::new()
         .route("/api/v1/channels/{channel_id}/messages", get(page))
         .route(
@@ -85,7 +94,7 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
         .with_state(HistoryState {
             auth,
             perms,
-            thumbnails: Arc::default(),
+            thumbnails,
         })
 }
 

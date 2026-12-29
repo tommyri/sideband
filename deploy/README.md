@@ -244,7 +244,8 @@ The issued leaf is used by both QUIC and HTTPS.
 `ss-server backup` is consistent while the server is running. The tar
 contains `socialspeak.db` and `attachments/`. It does not contain
 `config.toml` or `tls/` (the identity pinned clients trust); keep copies of
-those with the tar.
+those with the tar. It leaves out `thumbnails/`, a cache of preview images that
+the server fills again by itself.
 
 The new backup is written to a temporary file in the target's folder, flushed
 to disk and then renamed over the target. A run that fails leaves the previous
