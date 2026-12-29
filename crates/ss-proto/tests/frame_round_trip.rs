@@ -413,7 +413,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 54;
+    let which = selector % 57;
     if which == 0 {
         return None;
     }
@@ -677,6 +677,15 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             followed: sample.flag,
         }),
         53 => client_envelope::Msg::ListFollowedTopics(ss_proto::v1::ListFollowedTopics {}),
+        54 => client_envelope::Msg::WatchApp(ss_proto::v1::WatchApp {
+            app_id: sample.blob.clone(),
+            watch_id: sample.pick,
+            round: sample.flag.then(|| sample.text.clone()),
+        }),
+        55 => client_envelope::Msg::UnwatchApp(ss_proto::v1::UnwatchApp {
+            watch_id: sample.pick,
+        }),
+        56 => client_envelope::Msg::ChangeApp(app_change(sample)),
         50 => client_envelope::Msg::GetPostingStatus(ss_proto::v1::GetPostingStatus {
             user_id: opt_blob(sample),
             channel_id: opt_blob(sample),
@@ -688,6 +697,68 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             max_fps: sample.pick,
             prefer_full: sample.flag,
         }),
+    }
+}
+
+fn app_change(sample: &Sample) -> ss_proto::v1::ChangeApp {
+    use ss_proto::v1::{AppAdd, AppChange, AppEdit, AppRemove, app_change::Change};
+    let (list, id) = (sample.text.clone(), sample.blob2.clone());
+    let changes = [
+        Change::Add(AppAdd {
+            list: list.clone(),
+            id: id.clone(),
+            item: sample.text2.clone(),
+        }),
+        Change::Edit(AppEdit {
+            list: list.clone(),
+            id: id.clone(),
+            to: sample.text2.clone(),
+        }),
+        Change::Remove(AppRemove { list, id }),
+    ];
+    ss_proto::v1::ChangeApp {
+        app_id: sample.blob.clone(),
+        round: sample.flag.then(|| sample.text.clone()),
+        changes: changes
+            .map(|change| AppChange {
+                change: Some(change),
+            })
+            .into(),
+    }
+}
+
+fn app_update(sample: &Sample) -> ss_proto::v1::AppUpdate {
+    use ss_proto::v1::{AppEntry, AppListFacts, AppListUpdate, AppMembers, AppRound, AppUpdate};
+    let members = AppMembers {
+        user_ids: vec![sample.blob.clone(), sample.blob2.clone()],
+    };
+    AppUpdate {
+        watch_id: sample.pick,
+        reset: sample.flag,
+        more: !sample.flag,
+        round: Some(AppRound {
+            day: sample.text.clone(),
+            opens: i64::from(sample.pick),
+            closes: i64::from(sample.extra),
+            open: sample.flag,
+        }),
+        manager: sample.flag.then_some(false),
+        lists: vec![AppListUpdate {
+            name: sample.text2.clone(),
+            entries: vec![AppEntry {
+                id: sample.blob.clone(),
+                by: sample.blob2.clone(),
+                at: i64::from(sample.extra),
+                changed: sample.flag.then_some(0),
+                item: sample.text.clone(),
+            }],
+            removed: vec![sample.blob2.clone()],
+            facts: Some(AppListFacts {
+                count: sample.flag.then_some(sample.pick),
+                who: Some(members.clone()),
+                waiting: sample.flag.then_some(members),
+            }),
+        }],
     }
 }
 
@@ -718,11 +789,17 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 37;
+    let which = selector % 39;
     if which == 0 {
         return None;
     }
-    let msg = if which == 36 {
+    let msg = if which == 38 {
+        server_envelope::Msg::AppWatchEnded(ss_proto::v1::AppWatchEnded {
+            watch_id: sample.pick,
+        })
+    } else if which == 37 {
+        server_envelope::Msg::AppUpdate(app_update(sample))
+    } else if which == 36 {
         server_envelope::Msg::TopicFollowChanged(ss_proto::v1::TopicFollowChanged {
             topic_id: sample.blob.clone(),
             followed: sample.flag,

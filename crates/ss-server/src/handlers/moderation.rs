@@ -619,6 +619,7 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
             .await
             .map_err(db::Error::from)?;
     }
+    crate::apps::change::forget_member(&mut tx, user.id).await?;
     let invites = invites::revoke_by_creator(&mut tx, user.id, now)
         .await?
         .len();

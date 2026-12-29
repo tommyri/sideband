@@ -12,6 +12,7 @@
 #[cfg(test)]
 extern crate self as ss_server;
 
+mod apps;
 pub mod auth;
 pub mod backup;
 mod cards;

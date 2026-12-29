@@ -10,6 +10,7 @@ connection lifecycle, limits and REST are in the
 
 ## Contents
 
+- [apps.proto](#appsproto): [`WatchApp`](#watchapp), [`UnwatchApp`](#unwatchapp), [`ChangeApp`](#changeapp), [`AppChange`](#appchange), [`AppAdd`](#appadd), [`AppEdit`](#appedit), [`AppRemove`](#appremove), [`AppUpdate`](#appupdate), [`AppRound`](#appround), [`AppListUpdate`](#applistupdate), [`AppListFacts`](#applistfacts), [`AppMembers`](#appmembers), [`AppEntry`](#appentry), [`AppWatchEnded`](#appwatchended)
 - [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
@@ -21,6 +22,161 @@ connection lifecycle, limits and REST are in the
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
+
+## apps.proto
+
+What an app keeps on the server, and who sees it.
+Rules: docs/plan/notes/app-data.md.
+
+A device watches an app and is sent what its member may see, then only what
+changes in that. Nothing here tells that something is hidden.
+
+### `WatchApp`
+
+Follow what an app keeps, in one round. `AppUpdate` brings all of it and
+then each change, until `UnwatchApp` or `AppWatchEnded`. A `watch_id` in use
+starts over with this app and round. At most 64 for each connection. Bots
+can't.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+| `watch_id` | 2 | `uint32` |  | Chosen by the device. Repeated in every answer. |
+| `round` | 3 | `string` | `optional` | The date an earlier round started, such as "2026-12-29". Absent follows the open round, and moves on when the next one starts. |
+
+### `UnwatchApp`
+
+Stop following. An unknown `watch_id` is fine.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `watch_id` | 1 | `uint32` |  | From `WatchApp`. |
+
+### `ChangeApp`
+
+Save changes to what an app keeps: all of them, or none.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+| `round` | 2 | `string` | `optional` | `AppRound.day` of the round the member was looking at. Needed for a list that belongs to rounds, and refused with `CONFLICT` unless it is open. |
+| `changes` | 3 | [`AppChange`](#appchange) | `repeated` | 1 to 50, in order. |
+
+### `AppChange`
+
+One change.
+
+`change` (oneof): What to do.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `add` | 1 | [`AppAdd`](#appadd) | `oneof change` |  |
+| `edit` | 2 | [`AppEdit`](#appedit) | `oneof change` |  |
+| `remove` | 3 | [`AppRemove`](#appremove) | `oneof change` |  |
+
+### `AppAdd`
+
+Add an entry.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `list` | 1 | `string` |  | The list's name in the app. |
+| `id` | 2 | `bytes` |  | 16 random bytes made by the device, without a time in them. Sending the same command again adds nothing twice. |
+| `item` | 3 | `string` |  | The fields, as a JSON object. |
+
+### `AppEdit`
+
+Change some fields of an entry.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `list` | 1 | `string` |  | The list's name in the app. |
+| `id` | 2 | `bytes` |  | `AppEntry.id`. |
+| `to` | 3 | `string` |  | Only the fields to change, as a JSON object. |
+
+### `AppRemove`
+
+Remove an entry.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `list` | 1 | `string` |  | The list's name in the app. |
+| `id` | 2 | `bytes` |  | `AppEntry.id`. |
+
+### `AppUpdate`
+
+What a member may see of an app, or what changed in it. What is absent
+hasn't changed.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `watch_id` | 1 | `uint32` |  | From `WatchApp`. |
+| `reset` | 2 | `bool` |  | Forget everything from before: this is all of it. |
+| `more` | 3 | `bool` |  | Another part follows. Show nothing new until the last one. |
+| `round` | 4 | [`AppRound`](#appround) | `optional` | The round, in an app that has rounds. |
+| `manager` | 5 | `bool` | `optional` | Whether this member manages apps. |
+| `lists` | 6 | [`AppListUpdate`](#applistupdate) | `repeated` | The lists where something changed. |
+
+### `AppRound`
+
+A round.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `day` | 1 | `string` |  | The date it started, in the round's own time zone: "2026-12-29". |
+| `opens` | 2 | `int64` |  | When it started, in Unix milliseconds. |
+| `closes` | 3 | `int64` |  | When it closes, in Unix milliseconds. |
+| `open` | 4 | `bool` |  | Whether it is the open one. |
+
+### `AppListUpdate`
+
+Changes in one list.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `name` | 1 | `string` |  | The list's name in the app. |
+| `entries` | 2 | [`AppEntry`](#appentry) | `repeated` | New and changed entries. Order them by `at`, then `id`. |
+| `removed` | 3 | `bytes` | `repeated` | Entries that are gone, or that this member may no longer see. |
+| `facts` | 4 | [`AppListFacts`](#applistfacts) | `optional` | Replaces the earlier one. |
+
+### `AppListFacts`
+
+What a list tells about everyone's entries. A part is absent while this
+member may not know it.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `count` | 1 | `uint32` | `optional` | How many entries there are. |
+| `who` | 2 | [`AppMembers`](#appmembers) | `optional` | Those who have added, ordered by id. |
+| `waiting` | 3 | [`AppMembers`](#appmembers) | `optional` | Those who took part in the last seven rounds and not yet in this one, ordered by id. |
+
+### `AppMembers`
+
+Some members.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_ids` | 1 | `bytes` | `repeated` | User ids. |
+
+### `AppEntry`
+
+One entry in a list.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `id` | 1 | `bytes` |  | Random. Says nothing about the order. |
+| `by` | 2 | `bytes` |  | The member who added it. |
+| `at` | 3 | `int64` |  | When, in Unix milliseconds. |
+| `changed` | 4 | `int64` | `optional` | When it was last changed, if others may have seen it before. |
+| `item` | 5 | `string` |  | Every field, as a JSON object. Members and entries are ids in text form. |
+
+### `AppWatchEnded`
+
+The app is gone, or this member can't use it any more.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `watch_id` | 1 | `uint32` |  | From `WatchApp`. |
 
 ## auth.proto
 
@@ -554,6 +710,7 @@ Positions match docs/plan/03-data-model.md and `ss_proto::validate`:
 - 21 MANAGE_EMOJI
 - 22 ADD_REACTIONS
 - 23 TIMEOUT_MEMBERS
+- 24 MANAGE_APPS
 
 ### `Id`
 
@@ -939,6 +1096,9 @@ One client control message.
 | `pause_stream` | 65 | [`PauseStream`](#pausestream) | `oneof msg` |  |
 | `set_topic_followed` | 66 | [`SetTopicFollowed`](#settopicfollowed) | `oneof msg` |  |
 | `list_followed_topics` | 67 | [`ListFollowedTopics`](#listfollowedtopics) | `oneof msg` |  |
+| `watch_app` | 68 | [`WatchApp`](#watchapp) | `oneof msg` |  |
+| `unwatch_app` | 69 | [`UnwatchApp`](#unwatchapp) | `oneof msg` |  |
+| `change_app` | 70 | [`ChangeApp`](#changeapp) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -992,6 +1152,8 @@ One server control message.
 | `upload_period_changed` | 42 | [`Empty`](#empty) | `oneof msg` | Refresh the period shown alongside pending message uploads. |
 | `member_timeout_changed` | 43 | [`MemberTimeoutChanged`](#membertimeoutchanged) | `oneof msg` |  |
 | `topic_follow_changed` | 44 | [`TopicFollowChanged`](#topicfollowchanged) | `oneof msg` |  |
+| `app_update` | 45 | [`AppUpdate`](#appupdate) | `oneof msg` | To one connection only, about its own `WatchApp`. |
+| `app_watch_ended` | 46 | [`AppWatchEnded`](#appwatchended) | `oneof msg` |  |
 
 ### `Ack`
 

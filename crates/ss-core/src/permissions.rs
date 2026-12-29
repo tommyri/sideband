@@ -58,6 +58,8 @@ bitflags::bitflags! {
         const ADD_REACTIONS = 1_u64 << 22;
         /// Apply and lift server-wide text timeouts on lower-ranked members.
         const TIMEOUT_MEMBERS = 1_u64 << 23;
+        /// Install, configure, and remove apps. Opens no sealed entry.
+        const MANAGE_APPS = 1_u64 << 24;
     }
 }
 
@@ -410,14 +412,15 @@ mod tests {
             (Permissions::MANAGE_EMOJI, 21),
             (Permissions::ADD_REACTIONS, 22),
             (Permissions::TIMEOUT_MEMBERS, 23),
+            (Permissions::MANAGE_APPS, 24),
         ];
         for (flag, bit) in flags {
             assert_eq!(flag.bits(), 1_u64 << bit);
         }
-        let defined = (1_u64 << 24) - 1;
+        let defined = (1_u64 << 25) - 1;
         assert_eq!(Permissions::all().bits(), defined);
         assert_eq!(Permissions::from_bits(defined), Some(Permissions::all()));
-        assert_eq!(Permissions::from_bits(1_u64 << 24), None);
+        assert_eq!(Permissions::from_bits(1_u64 << 25), None);
     }
 
     #[test]

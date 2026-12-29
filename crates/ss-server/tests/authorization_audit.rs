@@ -188,6 +188,31 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[("handlers/topics.rs", perms(&["VIEW_CHANNEL"]))]),
     ),
     (
+        "WatchApp",
+        Command::Handled(&[(
+            "handlers/apps.rs",
+            scoped(
+                &["may_use("],
+                "whoever installs an app chooses who can use it; the app's rules decide what \
+                 they see, whatever permissions they have",
+            ),
+        )]),
+    ),
+    (
+        "UnwatchApp",
+        Command::Handled(&[(
+            "handlers/apps.rs",
+            open("only stops updates to the caller's own connection"),
+        )]),
+    ),
+    (
+        "ChangeApp",
+        Command::Handled(&[(
+            "handlers/apps.rs",
+            perms_and(&["MANAGE_APPS"], &["may_use(", "require_no_timeout("]),
+        )]),
+    ),
+    (
         "CreateDm",
         Command::Handled(&[(
             "handlers/dm.rs",
@@ -1215,6 +1240,12 @@ const CHECK_CALLS: &[&str] = &[".check(", ".require(", ".allow(", ".holds("];
 /// found, where a command was authorized but its output or its leftovers
 /// were not.
 const OUTBOUND: &[(&str, &str, &[&str])] = &[
+    // What an app keeps: one rule decides who sees others' entries, and each
+    // update asks again whether the member may still use the app.
+    ("apps/watch.rs", "tell", &["may_use(", "updates("]),
+    ("apps/watch.rs", "view", &["sees_others("]),
+    ("apps/change.rs", "visible", &["sees_others("]),
+    ("apps/change.rs", "pointers", &["visible("]),
     // One authority check protects commands, timeout notices and reasons.
     (
         "perms.rs",
