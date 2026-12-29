@@ -661,3 +661,16 @@ fn a_long_list_of_systems_ends_in_a_count() {
     assert_eq!(read(r#"{"gamePlatform":"http://schema.org/X"}"#), None);
     assert_eq!(read("{}"), None);
 }
+
+#[test]
+fn a_page_with_thousands_of_systems_is_not_read_to_the_end() {
+    let names = (0..5_000)
+        .map(|n| format!("System {n}"))
+        .collect::<Vec<_>>();
+    let line = systems(&serde_json::json!({ "gamePlatform": names })).unwrap();
+    let shown = line.matches("System").count();
+    assert!(
+        line.ends_with(&format!(" and {} more", 32 - shown)),
+        "{line}"
+    );
+}

@@ -532,6 +532,10 @@ pub(super) fn systems(row: &Value) -> Option<String> {
     )
 }
 
+/// No game or mod has this many systems or loaders. Each name is compared with
+/// the ones before it, so a page can't be allowed to list thousands.
+const LIST_NAMES: usize = 32;
+
 /// Names on one line: as many as fit, and a count for the rest.
 fn list(names: impl Iterator<Item = String>) -> Option<String> {
     let mut line = String::new();
@@ -550,6 +554,9 @@ fn list(names: impl Iterator<Item = String>) -> Option<String> {
             line.push_str(&name);
         }
         seen.push(name);
+        if seen.len() == LIST_NAMES {
+            break;
+        }
     }
     if left > 0 && !line.is_empty() {
         line = format!("{line} and {left} more");
