@@ -171,7 +171,7 @@ automatically. On a connected server’s **Welcome**
 page, check **Connect to … when Sideband starts** to open that server’s
 Welcome page as the current profile the next time you launch Sideband.
 
-In **Settings → Startup**, choose another saved server and profile,
+In **Settings → Startup and closing**, choose another saved server and profile,
 or select **Choose manually** to turn this off. The choice applies only on
 this device. It’s separate from which profile you remember for a server.
 Changing it leaves your current conversation and call alone.
@@ -486,8 +486,11 @@ shared sound or what anyone else hears. Sideband remembers the volume for
 your profile, server and friend on this computer. If an older setting could
 belong to several profiles, each starts at 100%.
 
-Closing the window hides Sideband to the tray. Choose **Quit** in the tray menu to
-stop it. The tray menu also has **Mute microphone** and **Deafen**.
+Closing the window keeps Sideband running in the tray, or in the menu bar on a
+Mac, and you stay in voice. Choose **Quit** in the tray menu to stop it. To quit
+when you close the window instead, open **Settings → Startup and closing** and
+select **Quit Sideband**. You then leave voice and disconnect without being asked
+first. The tray menu also has **Mute microphone** and **Deafen**.
 
 ### Share a screen or window
 

@@ -2093,7 +2093,7 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: /^Startup/ }).waitFor()
-    assert.equal(await current.textContent(), 'Startup')
+    assert.equal(await current.textContent(), 'Startup and closing')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()
