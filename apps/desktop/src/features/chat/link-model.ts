@@ -269,6 +269,8 @@ export function cardFace(
         compact.has(site) ||
         short ||
         ((map || album) && !imageUrl) ||
+        // A map card has no line that could name the shared site.
+        (map && landed) ||
         d?.kind === 'directions'
       ? 'compact'
       : site === 'YouTube'

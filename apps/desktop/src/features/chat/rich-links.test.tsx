@@ -238,18 +238,32 @@ it('names the site a short link leads to, and never one the page made up', () =>
     expect(face('https://bit.ly/x', bad)).toMatchObject({ site: 'bit.ly', via: null })
 })
 
-it('names the short link on a post too', () => {
+it('names the shared site on every kind of card', () => {
   const url = 'https://bit.ly/x'
-  render(
-    <LinkCards
-      server="s"
-      message="post"
-      conversation="c"
-      content={url}
-      previews={[{ ...card(url), title: 'Liv', details: { ...details, landed: 'bsky.app' } }]}
-    />,
-  )
-  expect(document.querySelector('.link-site')).toHaveTextContent('Bluesky · via bit.ly')
+  const imageUrl = 'https://publisher.example/a.jpg'
+  for (const [landed, site, more] of [
+    ['bsky.app', 'Bluesky', {}],
+    ['maps.google.com', 'Google Maps', {}],
+    ['photos.app.goo.gl', 'Google Photos', { images: 2 }],
+    ['youtube.com', 'YouTube', {}],
+    ['open.spotify.com', 'Spotify', {}],
+    ['visitbergen.com', 'visitbergen.com', {}],
+    ['visitbergen.com', 'visitbergen.com', { kind: 'direct-image' }],
+    ['visitbergen.com', 'visitbergen.com', { kind: 'direct-video' }],
+    ['visitbergen.com', 'visitbergen.com', { kind: 'file', format: 'PDF' }],
+  ] as const) {
+    const { unmount } = render(
+      <LinkCards
+        server="s"
+        message="via"
+        conversation="c"
+        content={url}
+        previews={[{ ...card(url), imageUrl, details: { ...details, ...more, landed } }]}
+      />,
+    )
+    expect(document.querySelector('.chat-link-card')).toHaveTextContent(site + ' · via bit.ly')
+    unmount()
+  }
 })
 
 it('gives the day a page was written, but not the day of a film', () => {

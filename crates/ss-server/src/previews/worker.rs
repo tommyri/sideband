@@ -153,7 +153,7 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     let page = match page {
         Ok(page) if !login_wall(&shared, &page.url) => page,
         // Some sites turn servers away and still describe a public page to them.
-        _ => return described(fetcher, &provider_endpoint(&shared)?, deadline).await,
+        _ => return described(fetcher, &fallback(fetcher, &shared)?, deadline).await,
     };
     if page.json {
         return None;
@@ -203,6 +203,12 @@ fn landed(shared: &reqwest::Url, page: &reqwest::Url) -> Option<String> {
             .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     };
     (!within(&from, &to) && !within(&to, &from)).then_some(to)
+}
+
+/// Who else to ask about a page. A site the owner blocked is not asked about,
+/// even when its endpoint is on a host that isn't blocked.
+fn fallback(fetcher: &Fetcher, shared: &reqwest::Url) -> Option<String> {
+    provider_endpoint(shared).filter(|_| fetcher.allows(shared.as_str()))
 }
 
 /// A card from a known oEmbed endpoint alone.
@@ -476,6 +482,27 @@ mod tests {
         ] {
             assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
         }
+    }
+
+    #[test]
+    fn a_blocked_site_is_not_asked_about_elsewhere() {
+        let asks = |url: &str, allow: &[&str], deny: &[&str]| {
+            let list = |hosts: &[&str]| hosts.iter().map(|host| (*host).to_owned()).collect();
+            let fetcher = super::Fetcher::new(
+                super::super::fetch::Lookup::System,
+                false,
+                list(allow),
+                list(deny),
+            );
+            super::fallback(&fetcher, &reqwest::Url::parse(url).unwrap()).is_some()
+        };
+        let post = "https://x.com/liv/status/123";
+        let video = "https://youtu.be/5bGjW7d37oE";
+        assert!(asks(post, &[], &[]));
+        assert!(asks(video, &[], &["x.com"]));
+        assert!(!asks(post, &[], &["x.com"]));
+        assert!(!asks(video, &[], &["youtu.be"]));
+        assert!(!asks(post, &["publish.x.com"], &[]));
     }
 
     #[test]

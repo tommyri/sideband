@@ -757,6 +757,8 @@ downloading the file. The app never downloads one either, and opening the
 card opens the link in the browser. The type on the card is the one the site
 declares, so a name ending in `.pdf` can't make a program look like a document.
 When a link redirects to another site, the card names both.
+A site the owner blocked isn't asked about through its provider's oEmbed
+endpoint either.
 
 The server rejects credentials in URLs and checks host policy and DNS at
 each hop. Any non-public answer blocks the entire lookup. The connection is

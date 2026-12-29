@@ -561,7 +561,7 @@
   .chat-link-card[data-layout='invite'] {
     flex-wrap: wrap;
   }
-  .chat-link-card .link-site {
+  .chat-link-card .link-site:not([data-via]) {
     font-size: 0;
     gap: 0;
   }

@@ -442,7 +442,7 @@ function Card({
               <strong>{author}</strong>
               {d?.handle && <small>{d.handle}</small>}
             </div>
-            <div className="link-site">
+            <div className="link-site" data-via={via ? '' : undefined}>
               <SiteMark source={source} site={site} />
               {via ? site + ' · via ' + via : site !== 'X' && site}
             </div>
@@ -486,7 +486,8 @@ function Card({
           {gallery}
           <footer>
             {d?.kind === 'direct-video' && <Play size={16} aria-hidden />}
-            {site} · {name}
+            {site}
+            {via && ' · via ' + via} · {name}
             <ArrowUpRight size={14} aria-hidden />
           </footer>
         </>
