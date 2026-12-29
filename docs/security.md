@@ -398,6 +398,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
 | Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message, 5 s deadline and 10 s for DOI citation data | dropped silently |
 | Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 512 KiB output (1 MiB for the image viewer) | image unavailable, link remains usable |
+| Preview images on disk | server | 24 hours and 128 MiB (`previews.image_cache_bytes`) | expired, then oldest, images are removed |
 | Image header of an upload, server icon or preview image | image | 4 MiB, its colour profile and metadata included | a larger PNG profile or WebP metadata block is ignored, and so is all GIF metadata; otherwise the size is unknown, and an icon or preview is refused |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
@@ -468,6 +469,13 @@ channels) closed every other session. Each has a test in
 | Attachments per message | ≤ 10, each listed once, uploaded by the sender, unused |
 | `SendMessage.nonce` | ≤ 128 |
 | Presence activity | ≤ 128 |
+| App rules | ≤ 64 KB, ≤ 20 lists of ≤ 20 fields |
+| Entry in an app | ≤ 16 KB saved; a text ≤ 2,000, ≤ 50 rows |
+| Changes in one `ChangeApp` | ≤ 50 |
+| What an app keeps | ≤ 50 MB, of which one member ≤ 5 MB; ≤ 1,000 entries for each member in a list and round, 100 unless the app says otherwise |
+| Apps followed at once | ≤ 64 for each connection |
+| Sent of an app | A member's own entries, and of others' the newest 500 in each list, ≤ 4 MB shared evenly between the lists |
+| Entries and members one `ChangeApp` points at | ≤ 500 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
 | Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves or has their account deleted |
@@ -730,6 +738,43 @@ What this does not protect against:
   limits how often an app sends a large view, which uses memory in Sideband's
   own window (section 12).
 
+### 8.4 What apps keep
+
+Apps can keep data that members share (issue #243). **Nothing installs an app yet.** The rules an
+author can write are in [What an app remembers](plan/notes/app-data.md). The server reads them as
+plain data, checks them when the app is installed, and refuses anything it doesn't know.
+
+**The seal.** An entry can be hidden until a member has added theirs, or until the round closes.
+Nobody gets around it in Sideband, also not administrators and the owner:
+
+- One function, `sees_others`, decides whether a member sees what others added. It never asks which
+  permissions they have.
+- A device gets the difference between what it was sent and what its member may see now. A hidden
+  change makes no difference, so nothing is sent. Tests compare what is sent about two apps that
+  differ only in what is hidden.
+- Asking for a hidden entry by its id answers like one that doesn't exist.
+- An entry can't point at something that others who see it may not know about. Pairs of lists where
+  that would always happen are refused when the app is installed.
+- Adding yours opens the seal once it is saved, not for the rest of the same command. That could
+  still be refused, and then you would have looked without adding.
+- Entries have random ids made by the device. The server refuses an id with the present time in it.
+- The server's clock decides, in the transaction that saves. An entry in a closed round is refused,
+  and a clock set back by less than an hour doesn't open the round again while the server runs.
+
+What the seal can't do:
+
+- **Whoever runs the server can read its database,** also what is sealed. Backups hold it too.
+- **Someone can add nonsense to look,** when a list opens for those who have added. A later change
+  is marked for everyone, and nothing sealed can be removed.
+- Two accounts are two members. One can add nonsense for the other to look.
+- When an app is full, everyone is told, whatever fills it. Close to the limit, someone who changes
+  the size of their own entries can work out how much others have added, also what is sealed.
+- An account deleted with the operator's command stays on screens that are open until something in
+  that app changes, because the command runs outside the server.
+
+The limits are in section 7. A deleted account takes everything it added with it. Members can't
+export or delete it themselves yet.
+
 ## 9. Link previews (SSRF)
 
 The server considers the first three distinct HTTP, HTTPS or public `nostr:` links in a new
@@ -742,8 +787,9 @@ oEmbed document is limited to 1 MiB, except that Google Photos share
 pages can use up to 2 MiB. They share a five-second
 deadline and each may follow up to three redirects. When a page omits
 oEmbed discovery or refuses the request, the server can query a known
-endpoint for YouTube, X, Bluesky, TikTok, Flickr, Vimeo, SoundCloud,
-Spotify or Figma using the public resource identifier. Host restrictions apply to
+endpoint for YouTube, YouTube Music, X, Bluesky, TikTok, Flickr, Vimeo,
+SoundCloud, Spotify, Deezer, Mixcloud, Figma or Dailymotion using the
+public resource identifier. Host restrictions apply to
 these requests too. The server reads selected fields from Open Graph,
 Twitter cards and JSON-LD, in the order given in
 [Link metadata](plan/notes/link-metadata.md). It sends post excerpts and a
@@ -784,6 +830,17 @@ Documents, code and calendars can be private, so these rules apply to them:
 - When a shared file is downloaded from the provider's own storage address,
   the card doesn't name that address.
 - Excerpts of code are short plain text and never run or rendered.
+
+An RSS or Atom feed is one more page under the same limits. The parser never
+loads external entities and never expands the ones a feed declares. It stops
+after three items, 20,000 parts or 24 levels, and keeps at most 4 KiB of a
+value. Episodes and links in a feed are never requested. The picture of the
+feed follows the rules for other preview images.
+
+The address of a private feed often contains the subscriber's key. The server
+leaves out any value from the feed that repeats such a part of the address, and
+its logs name the message and never the address. The message itself has the
+address as it was written, so everyone who can read the message can use the key.
 
 The server rejects credentials in URLs and checks host policy and DNS at
 each hop. Any non-public answer blocks the entire lookup. The connection is
@@ -863,9 +920,12 @@ Readers share a bounded in-memory cache of 96 entries for cards, 16 for
 the viewer and 96 for site icons, so at most 67 MiB. An entry holds the result
 for one size of a picture and its alternatives, so a broken main image isn't
 requested again for each reader. Another size is downloaded separately.
-Successful images expire after 24 hours,
+Successful images expire 24 hours after the download,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
+
+Successful images are also [kept on the server's disk](#preview-images-on-disk),
+so a restart doesn't request them again.
 
 The app asks for the viewer's size only when a reader opens an image, or moves
 to it with Previous or Next, so the publisher sees one more request from the
@@ -874,6 +934,45 @@ message, its current links and the reader's access, before and after the
 download. The viewer closes when the message, the link or the previews go
 away. **Open link** in the viewer is the only way from it to the publisher's
 page, and opens the shared URL in the browser.
+
+#### Preview images on disk
+
+The server keeps the images it re-encoded in `<data dir>/thumbnails/`. It never
+stores the publisher's original file, and it doesn't store failures.
+
+- **What a file holds:** the image, its type, the time of the download and a
+  checksum. File names are SHA-256 hashes of the size and the image's
+  addresses. Neither gives an address, a member or a message, and the cache
+  never logs one.
+  Someone who can read the folder can see the images, and can check whether an
+  address they already know is among them. Only the server's account can read
+  the folder on Linux and macOS. On Windows it has the permissions of the data
+  directory.
+- **How long:** 24 hours from the download, as in memory. A restart doesn't
+  extend it. Expired files are removed at the start, every hour, and when they
+  are asked for. Deleting a message or its link stops the image from being
+  served at once, but its file stays until it expires.
+- **How much:** 128 MiB unless `previews.image_cache_bytes` says otherwise,
+  counted in blocks of 4 KiB and including the file being written. The oldest
+  downloads are removed to make room. `0` keeps images in memory only.
+- **What is checked first:** the session, access to the conversation, the
+  link in the message, the preview switch and the host rules, exactly as
+  for a download. The image is kept under a hash of the host rules it was
+  downloaded with, because its address may have redirected through other
+  sites. When the rules change, the next start removes every kept image, so
+  one that came from or through a newly denied site can't be served.
+  Turning previews off removes them too.
+- **When something goes wrong:** a file is written under a temporary name and
+  renamed when it is complete. A file that is damaged, too large or
+  unreadable is removed and the image is downloaded again. If the disk is full
+  or can't be written, the server logs one warning and uses memory only until
+  a write succeeds.
+
+Pictures in the preview of a webhook post are kept in memory only, because
+the post may never be sent. Backups don't include the folder. To clear it, see
+[Preview images on disk](self-hosting.md#preview-images-on-disk).
+
+#### Pictures from particular providers
 
 Some providers need care so a picture is never passed off as something else.
 Sideband only uses what they answer to an ordinary request without an account.
@@ -968,7 +1067,7 @@ leave a message without playable media.
 | `video_group` | a video group stream in arbitrary chunks | `ss_net::media::stream::GroupParser` (behind `read_header` and `GroupReader`): same items as one whole-stream feed, items re-encode to exactly the bytes consumed, frame limits hold, errors sticky |
 | `media_headers` | datagram and video stream headers | byte-exact re-encode |
 | `mentions` | message bodies | mention parser and preview URL extractor invariants |
-| `preview_html` | fetched HTML plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
+| `preview_html` | fetched HTML or a feed, plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
 | `multipart_upload` | upload request bodies | size cap, file-name normalization |
 | `emoji_image` | a custom emoji upload | `ss_server::emoji::image::prepare`: no panic; whatever passes is PNG, JPEG or GIF within the size box and frame limit, and passes again unchanged |
 | `card` | the card of a bot or webhook post | `cards::check`: no panic; whatever passes keeps every limit, has only https addresses, and passes again unchanged |

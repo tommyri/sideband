@@ -1,6 +1,7 @@
 import { Children, memo, useState, type ReactNode } from 'react'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import { bindEmoji } from './emojiBindings'
+import { withoutCarded } from './cardedLinks'
 import { InlineEmoji } from './InlineEmoji'
 import type { CustomEmoji } from '../emoji/useEmojiSet'
 import Markdown from 'react-markdown'
@@ -52,6 +53,7 @@ export const RichMessage = memo(function RichMessage({
   own,
   refs,
   byId,
+  carded = '',
 }: {
   content: string
   members: Map<string, ChatMember>
@@ -59,6 +61,8 @@ export const RichMessage = memo(function RichMessage({
   /** Stored messages always supply this, even when there are no refs. */
   refs?: readonly BridgeEmojiRef[]
   byId?: ReadonlyMap<string, CustomEmoji>
+  /** The links that a card stands in for, with a space between them. */
+  carded?: string
 }) {
   const [error, setError] = useState('')
   const open = (url: string) => {
@@ -157,7 +161,11 @@ export const RichMessage = memo(function RichMessage({
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={
-          refs?.length ? ([...plugins, bindEmoji(content, refs)] as typeof plugins) : plugins
+          [
+            ...plugins,
+            ...(refs?.length ? [bindEmoji(content, refs)] : []),
+            ...(carded ? [withoutCarded(carded)] : []),
+          ] as typeof plugins
         }
         skipHtml
         allowedElements={[

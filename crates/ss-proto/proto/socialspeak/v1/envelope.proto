@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package socialspeak.v1;
 
+import "socialspeak/v1/apps.proto";
 import "socialspeak/v1/auth.proto";
 import "socialspeak/v1/bots.proto";
 import "socialspeak/v1/channels.proto";
@@ -95,6 +96,9 @@ message ClientEnvelope {
     PauseStream pause_stream = 65;
     SetTopicFollowed set_topic_followed = 66;
     ListFollowedTopics list_followed_topics = 67;
+    WatchApp watch_app = 68;
+    UnwatchApp unwatch_app = 69;
+    ChangeApp change_app = 70;
   }
 }
 
@@ -149,6 +153,9 @@ message ServerEnvelope {
     Empty upload_period_changed = 42;
     MemberTimeoutChanged member_timeout_changed = 43;
     TopicFollowChanged topic_follow_changed = 44;
+    // To one connection only, about its own `WatchApp`.
+    AppUpdate app_update = 45;
+    AppWatchEnded app_watch_ended = 46;
   }
 }
 

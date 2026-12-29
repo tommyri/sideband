@@ -6,6 +6,7 @@ use reqwest::Url;
 use ss_proto::v1::LinkDetails;
 
 use super::{
+    media::{self, Work},
     structured::{self, Structured},
     text::{clip, decode, visible},
 };
@@ -31,6 +32,8 @@ pub(crate) struct Card {
     pub details: LinkDetails,
     /// Discovered oEmbed document.
     pub oembed: Option<String>,
+    /// What the page says of a song, show or video, for `media.rs`.
+    pub work: Work,
 }
 
 /// Reads preview fields from an HTML document. `docs/plan/notes/link-metadata.md`
@@ -83,9 +86,11 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
     details.icon = icon.and_then(|(_, href)| absolute(page, Some(&href)));
     let article = details.kind.as_deref() == Some("article");
     let title = slots.title().cloned();
-    let found = structured
+    let profile = structured.profile.take();
+    let mut found = structured
         .choose(page, title.as_deref(), article)
         .unwrap_or_default();
+    found.work.profile = profile;
     slots.finish(
         page,
         details,
@@ -123,7 +128,7 @@ impl MetaSlots {
         details.duration = details.duration.or(more.duration);
         details.published = details.published.or(more.published);
         details.kind = more.kind.or(details.kind);
-        details.count = more.count;
+        details.count = more.count.or(details.count);
         details.handle = details.handle.or(more.handle);
         details.avatar = more.avatar;
         details.quote = more.quote;
@@ -137,6 +142,12 @@ impl MetaSlots {
                 .facts
                 .extend(structured::tagged_price(&amount, &currency));
         }
+        let mut work = found.work;
+        work.live |= self.live;
+        work.ended |= self.live && self.ended;
+        work.peertube = self.peertube;
+        work.page_title = clip(self.og_title.clone().map(plain), TITLE_CHARS)
+            .map(|title| without_site(title, site_name.as_deref()));
         let mut addresses = [self.og_image, self.og_secure_image, self.twitter_image]
             .into_iter()
             .filter_map(|raw| absolute(page, raw.as_deref()));
@@ -172,6 +183,7 @@ impl MetaSlots {
             alternates: addresses.chain(found.alternates).collect(),
             site_name,
             oembed,
+            work,
         }
     }
 }
@@ -273,6 +285,9 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return;
     };
+    if media::merge(card, &value, page) {
+        return;
+    }
     let text = |key: &str| {
         value
             .get(key)
@@ -380,6 +395,11 @@ struct MetaSlots {
     currency: Option<String>,
     /// Papers list each author on its own.
     citation_authors: Vec<serde_json::Value>,
+    /// A live broadcast, and whether it has an end.
+    live: bool,
+    ended: bool,
+    /// Made by `PeerTube`.
+    peertube: bool,
 }
 
 fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, page: &Url) {
@@ -419,6 +439,14 @@ fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots, details: &mut LinkDetails, pa
         "video:duration" | "og:video:duration" | "duration" => {
             details.duration = structured::duration(value);
         }
+        // Spotify's length of a song.
+        "music:duration" if details.duration.is_none() => {
+            details.duration = structured::duration(value);
+        }
+        "numtracks" if details.count.is_none() => details.count = value.parse().ok(),
+        "islivebroadcast" => slots.live = value.eq_ignore_ascii_case("true"),
+        "enddate" => slots.ended = true,
+        "og:platform" => slots.peertube = value == "PeerTube",
         "og:image" | "og:image:url" if slots.og_image.is_some() && details.images.len() < 2 => {
             if let Some(image) = absolute(page, Some(&decode(value)))
                 && !details.images.contains(&image)
@@ -456,7 +484,10 @@ fn take_link(tag: &Tag<'_>, oembed: &mut Option<String>) {
     };
     if oembed.is_none() {
         let kind = tag.attr("type").unwrap_or("").to_ascii_lowercase();
-        if rel.split_whitespace().any(|item| item == "alternate") && kind.contains("oembed") {
+        if rel.split_whitespace().any(|item| item == "alternate") && kind.contains("oembed")
+            // Some offer XML first, and the server reads JSON.
+            && !kind.contains("xml")
+        {
             *oembed = Some(decode(href));
         }
     }

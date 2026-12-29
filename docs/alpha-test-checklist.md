@@ -470,12 +470,14 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP10 · Removed while open | Keep an image open. From the other account, send several messages, then delete the message with the image. In another try, turn off the network for the server before opening an image. | New messages do not move the reader. Deleting the message closes the viewer and puts the cursor in the message box. Without the larger copy, the viewer keeps the card's image. An image that never loaded says **Image unavailable** and offers **Try again**. |
 | LP11 · Details | Share a news article, a recipe, an event and a product, each on its own and then three in one message. Compare desktop and compact widths, live and after reloading. | Full cards show the site's icon, and the author and date when the site gives them. Facts are below the title on a full card and in place of the description on a small one. A site without a usable icon has a globe. |
 | LP12 · Files and short links | Share links to a PDF, an MP3 and a ZIP file, and a short link to an article. Open each. | Files show name, type and size, and open in the browser. The short link's card names the site it leads to and “via” the short one. |
-| LP13 · Places, documents and code | In separate messages, share an Apple Maps place, an OpenStreetMap place, a public Google document, a public GitLab issue and a Gist. Then share the first three in one message. Compare desktop and a window of 760 × 600. Reload history. | Each card names the place, document or issue and says what it is. Both maps have a pin and **Open in Maps**, and the Apple map shows that place. The Gist shows its first lines in a block, one below the other. Three links give one full and two small cards on desktop, and three small ones in the small window. Live and reloaded cards agree. |
-| LP14 · Papers and events | Share an arXiv PDF link, a DOI of a publisher that needs an account, and a public Google Calendar event. | The papers have title, authors and journal or date. The event has its start with a time zone, and its place. |
-| LP15 · Private and expired | Share a Google document that only you can open, a deleted Gist and a link to a calendar feed that ends in `.ics`. Use throwaway content. | The links stay plain. No card shows a sign-in page, and the document's owner gets no access request. |
+| LP13 · Music, podcasts and channels | Share an album and a song from Bandcamp, Tidal or Deezer, a Mixcloud mix, an Apple Podcasts show and one of its episodes, a Kick channel and one of its recordings, a PeerTube video with a start time and a podcast's feed address. Send some alone and three in one message. Compare desktop with 760 × 600, live and after reloading. | Each card says what the link is, with the creator, and the length or number of tracks when the site gives it. A show is not an episode, and a channel is not a recording. No card says that a channel is live. Selecting a card opens the shared address with its start time. |
+| LP14 · Hidden links and Copy link | Send only a link, a link on a line below some words, a link inside a sentence, and four links. Hover over a card, then reach it with Tab. Choose **Copy link** and paste. Choose **Hide link preview**, then **Show link preview**. Repeat with a post and an invitation. | A link on its own line is not written out while its card shows. The link in a sentence and the fourth link stay. **Copy link** copies the shared address, with its start time, and shows **Copied**. Hiding the card writes the link out. The buttons cover no other text or button. |
+| LP15 · Places, documents and code | In separate messages, share an Apple Maps place, an OpenStreetMap place, a public Google document, a public GitLab issue and a Gist. Then share the first three in one message. Compare desktop and a window of 760 × 600. Reload history. | Each card names the place, document or issue and says what it is. Both maps have a pin and **Open in Maps**, and the Apple map shows that place. The Gist shows its first lines in a block, one below the other. Three links give one full and two small cards on desktop, and three small ones in the small window. Live and reloaded cards agree. |
+| LP16 · Papers and events | Share an arXiv PDF link, a DOI of a publisher that needs an account, and a public Google Calendar event. | The papers have title, authors and journal or date. The event has its start with a time zone, and its place. |
+| LP17 · Private and expired | Share a Google document that only you can open, a deleted Gist and a link to a calendar feed that ends in `.ics`. Use throwaway content. | The links stay plain. No card shows a sign-in page, and the document's owner gets no access request. |
 
 For a wider check of what public sites return, run the opt-in report on the
-135 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+170 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set
@@ -485,12 +487,13 @@ alternative, failed downloads and cards without an image. Set
 cargo test -p ss-server --lib -- live_preview_providers --ignored --nocapture
 ```
 
-On 29 December 2026 it gave 117 cards from 135 links. 57 had a thumbnail, all
-from the main image, and 56 offered none. Four downloads failed. 12 pages
+On 29 December 2026 it gave 146 cards from 170 links. 86 had a thumbnail, all
+from the main image, and 56 offered none. Four downloads failed. 18 pages
 couldn't be reached and six had no usable metadata. Some links are private or
-gone on purpose. The report asks for all links at once, and the server sends
-one request to a host at a time, so a few of the ten DOIs can run out of time.
-They get a card when they are tried alone.
+gone on purpose. Three Codeberg and three PeerTube links were too slow in that
+run and got their card when they were tried again. The report asks for all links
+at once, and the server sends one request to a host at a time, so slow sites
+with several links can run out of time.
 
 For the providers with their own rules:
 

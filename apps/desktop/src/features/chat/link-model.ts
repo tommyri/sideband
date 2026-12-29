@@ -42,6 +42,16 @@ const hosts: Record<string, string> = {
   'old.reddit.com': 'Reddit',
   'redd.it': 'Reddit',
   'github.com': 'GitHub',
+  'music.youtube.com': 'YouTube Music',
+  'tidal.com': 'Tidal',
+  'listen.tidal.com': 'Tidal',
+  'deezer.com': 'Deezer',
+  'link.deezer.com': 'Deezer',
+  'mixcloud.com': 'Mixcloud',
+  'podcasts.apple.com': 'Apple Podcasts',
+  'kick.com': 'Kick',
+  'dailymotion.com': 'Dailymotion',
+  'dai.ly': 'Dailymotion',
 }
 const withoutWww = (host: string) => host.replace(/^www\./, '')
 export function provider(url: URL) {
@@ -50,6 +60,7 @@ export function provider(url: URL) {
   if (url.protocol === 'sideband:') return 'Sideband'
   if (host === 'google.com' && /^\/maps(?:\/|$)/.test(url.pathname)) return 'Google Maps'
   if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) return 'Wikipedia'
+  if (host === 'bandcamp.com' || host.endsWith('.bandcamp.com')) return 'Bandcamp'
   return Object.hasOwn(hosts, host) ? hosts[host]! : host
 }
 
@@ -120,7 +131,7 @@ export function factLine(
     .join('   ·   ')
 }
 // These have dates of their own, which are not when the page was written.
-const undated = new Set(['book', 'event', 'movie', 'musicrecording', 'product'])
+const undated = new Set(['book', 'event', 'movie', 'product'])
 /** The day a page was published: “12 Jun 2026”. */
 export function publishedLabel(details: Details | undefined, time: ReturnType<typeof timeFormats>) {
   const { published, kind } = details ?? {}
@@ -192,6 +203,11 @@ function tokens(text: string) {
   }
   return result
 }
+/** What the server calls the link that `text` is, or null when it is more or less than one. */
+export function linkKey(text: string) {
+  const [link] = tokens(text)
+  return link?.raw === text ? link.key : null
+}
 export function previewLinks(text: string, removed: readonly string[] = []) {
   const found = new Map<string, ReturnType<typeof tokens>[number]>()
   let slots = 3
@@ -238,7 +254,39 @@ export function messageCards(text: string | undefined, previews: BridgePreview[]
   })
 }
 
-const music = new Set(['Spotify', 'SoundCloud', 'Apple Music'])
+const music = new Set([
+  'Spotify',
+  'SoundCloud',
+  'Apple Music',
+  'YouTube Music',
+  'Bandcamp',
+  'Tidal',
+  'Deezer',
+  'Mixcloud',
+  'Apple Podcasts',
+])
+// What a piece of music, a podcast or a video is, on any site. A card is kept
+// for a day, so a stream is never said to be live now. A length says enough
+// about a video.
+const works = new Map([
+  ['song', 'Song'],
+  ['album', 'Album'],
+  ['playlist', 'Playlist'],
+  ['mix', 'Mix'],
+  ['artist', 'Artist'],
+  ['show', 'Podcast'],
+  ['episode', 'Episode'],
+  ['channel', 'Channel'],
+  ['stream', 'Stream'],
+  ['recording', 'Recording'],
+  ['clip', 'Clip'],
+  ['video', ''],
+])
+/** Those with a square cover. A playlist can also be one of videos. */
+const covers = new Set(['song', 'album', 'mix', 'artist', 'show', 'episode'])
+/** The words for what a link is. */
+export const kindLabel = (kind?: string | null) =>
+  kind === 'feed' ? 'Feed' : works.get(kind ?? '') || null
 const social = new Set(['X', 'Bluesky', 'Nostr', 'Mastodon'])
 const maps = new Set(['Google Maps', 'Apple Maps', 'OpenStreetMap'])
 const compact = new Set([
@@ -250,9 +298,20 @@ const compact = new Set([
   'Wikipedia',
   'Reddit',
   'Vimeo',
+  'Kick',
+  'Dailymotion',
 ])
-const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch'])
-const videoKinds = new Set(['direct-video', 'shared-video', 'video', 'videoobject', 'video.other'])
+const videoSites = new Set(['YouTube', 'Vimeo', 'Twitch', 'Kick', 'Dailymotion'])
+const videoKinds = new Set([
+  'direct-video',
+  'shared-video',
+  'video',
+  'videoobject',
+  'video.other',
+  'stream',
+  'recording',
+  'clip',
+])
 export const isMusic = (site: string) => music.has(site)
 export const isMap = (site: string) => maps.has(site)
 
@@ -283,18 +342,25 @@ export function cardFace(
   const album = site === 'Google Photos'
   const direct = d?.kind === 'direct-image' || d?.kind === 'direct-video'
   const short = site === 'YouTube' && parsed.pathname.startsWith('/shorts/')
+  // A channel or a list has nothing to play. Behind a short link, only the
+  // server knows what it is.
+  const playable =
+    site === 'YouTube' &&
+    (landed ? !works.has(d?.kind ?? '') || videoKinds.has(d?.kind ?? '') : !!youtube(parsed))
+  const work = works.has(d?.kind ?? '') && !post
   const layout = invite
     ? 'invite'
     : file ||
         secondary ||
         compact.has(site) ||
         short ||
+        ((site === 'YouTube' || work) && !playable) ||
         ((map || album) && !imageUrl) ||
         // A map card has no line that could name the shared site.
         (map && landed) ||
         d?.kind === 'directions'
       ? 'compact'
-      : site === 'YouTube'
+      : playable
         ? 'video'
         : map
           ? 'map'
@@ -321,6 +387,8 @@ export function cardFace(
     album,
     short,
     layout,
+    /** Whether its picture is a square cover. */
+    square: music.has(site) || (work && covers.has(d?.kind ?? '')),
     /** The shared site, when the link leads to another one. */
     via: landed ? shared : null,
     /** The format of a linked file, in place of a picture. */

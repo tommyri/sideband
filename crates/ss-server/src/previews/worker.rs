@@ -183,7 +183,12 @@ async fn page_card(fetcher: &Fetcher, shared: &reqwest::Url, deadline: Instant) 
     let page = match page {
         Ok(page) if !login_wall(shared, &page.url) => page,
         // Some sites turn servers away and still describe a public page to them.
-        _ => return described(fetcher, &fallback(fetcher, shared)?, deadline).await,
+        _ => {
+            let endpoint = fallback(fetcher, shared)?;
+            let mut card = described(fetcher, &endpoint, deadline).await?;
+            super::media::apply(&mut card, shared);
+            return Some(card);
+        }
     };
     if page.json {
         return None;
@@ -206,6 +211,10 @@ async fn page_card(fetcher: &Fetcher, shared: &reqwest::Url, deadline: Instant) 
             },
             ..Card::default()
         });
+    }
+    if let Some(mut card) = super::feeds::read(&page.body, &page.url, shared) {
+        card.details.landed = landed;
+        return Some(card);
     }
     let mut card = parse::parse_html(&page.body, &page.url);
     if card.oembed.is_none() {
@@ -285,6 +294,8 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::documents::apply(card, url);
     super::code::apply(card, url, body);
     super::events::apply(card, url, body);
+    // Last, because it reads the kind that the others have settled.
+    super::media::apply(card, url);
     match url.host_str() {
         Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
             if card.title.as_deref() == Some("Reddit") =>
@@ -327,6 +338,9 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
 // Reconstruct only recognized public resource identifiers. Do not forward share
 // tokens, fragments or unrelated query parameters to a provider endpoint.
 fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
+    if let Some(endpoint) = super::media::endpoint(url) {
+        return Some(endpoint);
+    }
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
     let plain = |s: &str| {
         !s.is_empty()

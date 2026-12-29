@@ -8,13 +8,16 @@
 mod apple_maps;
 mod bluesky;
 mod code;
+mod disk;
 mod documents;
 mod events;
 mod extract;
+mod feeds;
 mod fetch;
 mod files;
 mod guard;
 mod maps;
+mod media;
 mod openstreetmap;
 mod papers;
 mod parse;
@@ -57,6 +60,7 @@ fn relay_url(raw: &str) -> Option<reqwest::Url> {
 
 pub(crate) use documents::without_key;
 pub(crate) use extract::preview_urls;
+pub(crate) use feeds::read as read_feed;
 pub(crate) use parse::{merge_oembed, parse_html};
 
 use std::sync::Arc;
@@ -265,5 +269,7 @@ fn split_hosts(value: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod cache_tests;
 #[cfg(test)]
 mod tests;

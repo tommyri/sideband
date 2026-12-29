@@ -890,8 +890,11 @@ until you send the message to look up public information. Choose **Remove
 preview** before sending to keep the link and skip its card for everyone.
 **Undo** restores it. You can also wrap the URL in angle brackets.
 
-Up to three different links can have previews. Select a card to open the
-shared address. **View invite** opens the invitation for review. For YouTube,
+Up to three different links can have previews. A link on a line of its own is
+not written out when it has a card. A link stays in the text when it is part
+of a sentence or has no card. Select a card to open the shared address. To
+copy the address, hover over the card or focus it with Tab and choose **Copy
+link**. **View invite** opens the invitation for review. For YouTube,
 the play button loads the player where supported or opens the video in your
 browser. The player can contact YouTube when you choose to load it.
 Private pages or sites that share little information may show only the link.
@@ -917,6 +920,15 @@ gives them, and short facts: how long a recipe takes, the price of a product,
 or when and where an event is. Prices are from when the link was shared. A
 smaller card, such as the second link in a message, has the facts in place of
 the description.
+
+For music, podcasts and video channels, the card says what the link is: a
+song, an album, a playlist, a podcast, an episode, a channel, a stream or a
+recording. It adds the length or the number of tracks when the website gives
+them. This works for Spotify, Apple Music, SoundCloud, Bandcamp, YouTube Music,
+Tidal, Deezer, Mixcloud, Apple Podcasts, Twitch, Kick, Dailymotion and PeerTube
+sites, and for public podcast and news feeds. A card never says that a channel
+is live now, because that can change after the link was shared. Nothing plays
+in Sideband from these cards.
 
 Links to places, shared documents, code, research papers and events say what
 they lead to:
@@ -947,8 +959,8 @@ and size. Nothing is downloaded until you open the link in your browser. A
 short link shows where it leads, such as **visitbergen.com · via tinyurl.com**.
 
 Hover over a preview or focus it with Tab and choose **Hide link preview**
-to hide that card for this session. Choose **Show link preview** to bring
-it back. To see plain links on this computer, turn off **Settings → Privacy →
+to hide that card for this session. Its link is written out again. Choose
+**Show link preview** to bring the card back. To see plain links on this computer, turn off **Settings → Privacy →
 Show link previews**. The server may still fetch previews for other readers.
 
 **Files.** Choose **Download** to save a file in **Downloads → Sideband

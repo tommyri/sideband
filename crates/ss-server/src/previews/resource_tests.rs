@@ -772,3 +772,73 @@ fn links_that_answer_or_reveal_a_calendar_are_private() {
         assert!(!private(address), "{address}");
     }
 }
+
+/// Music and video, and the sites of this file, each keep to their own links.
+/// The names and marks are those the real pages use.
+#[test]
+fn no_link_is_claimed_by_the_steps_for_another_kind() {
+    let music = r#"<meta property="og:title" content="Harbour Lights">
+        <meta property="og:description" content="Ten songs">
+        <meta property="og:image" content="https://cdn.test/cover.jpg">
+        <script type="application/ld+json">{"@type":"MusicAlbum","name":"Harbour Lights",
+            "byArtist":{"name":"North Pier"},"numTracks":10}</script>"#;
+    for (url, expected) in [
+        ("https://northpier.bandcamp.com/album/harbour", "album"),
+        ("https://music.apple.com/no/album/harbour/1", "album"),
+        ("https://podcasts.apple.com/no/podcast/harbour/id1", "show"),
+        ("https://music.youtube.com/watch?v=dQw4w9WgXcQ", "song"),
+        ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "video"),
+        ("https://kick.com/northpier", "channel"),
+    ] {
+        let row = card(url, music, None);
+        assert_eq!(kind(&row), Some(expected), "{url}");
+        assert_eq!(row.title.as_deref(), Some("Harbour Lights"), "{url}");
+        assert!(row.image_url.is_some(), "{url}");
+    }
+    let page = |site: &str| {
+        format!(
+            r#"<meta property="og:site_name" content="{site}">
+            <meta property="og:title" content="Tides (#7) · Issues · Liv / Tides">
+            <meta property="og:type" content="object">
+            <meta property="og:video:duration" content="60">"#
+        )
+    };
+    for (url, site, expected) in [
+        (
+            "https://maps.apple.com/place?name=Bryggen",
+            "Apple Maps",
+            None,
+        ),
+        (
+            "https://www.openstreetmap.org/node/7",
+            "OpenStreetMap",
+            None,
+        ),
+        (
+            "https://docs.google.com/document/d/7/edit",
+            "Google Docs",
+            Some("document"),
+        ),
+        (
+            "https://gitlab.test/liv/tides/-/issues/7",
+            "GitLab",
+            Some("issue"),
+        ),
+        (
+            "https://arxiv.org/abs/1706.03762",
+            "arXiv.org",
+            Some("paper"),
+        ),
+    ] {
+        let mut read = crate::previews::parse::parse_html(&page(site), &url.parse().unwrap());
+        let address = url.parse().unwrap();
+        super::provider_labels(&mut read, &address, &page(site));
+        crate::previews::papers::apply(&mut read, &address, &address);
+        let found = read
+            .details
+            .kind
+            .as_deref()
+            .filter(|kind| *kind != "object");
+        assert_eq!(found, expected, "{url}");
+    }
+}

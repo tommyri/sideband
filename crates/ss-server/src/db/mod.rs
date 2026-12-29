@@ -4,6 +4,7 @@
 //! second busy timeout, then applies the embedded migrations. Writes go
 //! through one connection. Reads use a separate pool.
 
+pub(crate) mod apps;
 pub mod attachments;
 pub mod audit_log;
 pub mod bans;

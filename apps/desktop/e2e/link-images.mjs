@@ -101,6 +101,78 @@ function withLinkImages() {
       ]),
     ),
     clip: card('https://youtu.be/5bGjW7d37oE?t=134', 'The ridge at sunset', null),
+    post: card(
+      'https://bsky.app/profile/liv.example/post/3kq',
+      'Liv Strand (@liv.example)',
+      'First light over the harbour.',
+      { imageUrl: null },
+      { kind: 'article', author: 'Liv Strand', handle: '@liv.example' },
+    ),
+    ...Object.fromEntries(
+      [
+        [
+          'music',
+          'https://northpier.bandcamp.com/album/harbour',
+          'Harbour Lights',
+          'album',
+          { author: 'North Pier', count: 10 },
+        ],
+        [
+          'song',
+          'https://music.youtube.com/watch?v=dQw4w9WgXcQ',
+          'Last Ferry Home',
+          'song',
+          { author: 'North Pier' },
+        ],
+        [
+          'mix',
+          'https://www.mixcloud.com/owencole/quay/',
+          'Quayside at Dusk',
+          'mix',
+          { author: 'Owen Cole', duration: 3734 },
+        ],
+        [
+          'show',
+          'https://podcasts.apple.com/us/podcast/id1',
+          'The Quay Hour',
+          'show',
+          { author: 'Fjord Radio' },
+        ],
+        [
+          'episode',
+          'https://podcasts.apple.com/us/podcast/id1?i=2',
+          'The last wooden boats',
+          'episode',
+          { author: 'The Quay Hour', duration: 1526 },
+        ],
+        ['channel', 'https://kick.com/quayradio', 'quayradio', 'channel', {}],
+        [
+          'stream',
+          'https://www.twitch.tv/bergenbyboat',
+          'Out past the islands',
+          'stream',
+          { author: 'Bergen by Boat' },
+        ],
+        [
+          'peertube',
+          'https://video.fjord.example/w/abc?start=20s',
+          'Repairing a wooden boat',
+          'video',
+          { author: 'Jules Meyer', duration: 188 },
+        ],
+        ['channelpage', 'https://www.youtube.com/@nordlysfilms', 'Nordlys Films', 'channel', {}],
+      ].map(([name, url, title, kind, details]) => [
+        name,
+        card(url, title, 'From the page', {}, { icon: true, kind, ...details }),
+      ]),
+    ),
+    feed: card(
+      'https://visitbergen.com/news.rss',
+      'News from Bergen',
+      'What’s on along the harbour this week.',
+      { imageUrl: null },
+      { icon: true, kind: 'feed' },
+    ),
   }
   const query = new URL(location.href).searchParams
   let shown = (query.get('links') ?? '').split(' ').filter(Boolean)
@@ -225,12 +297,18 @@ function withLinkImages() {
       ...Array.from({ length: 12 }, (_, i) =>
         row(String(100 + i), `Where are we meeting tomorrow? ${i + 1}`),
       ),
-      row('200', removed ? '' : ['We can do this.', ...previews.map((p) => p.url)].join('\n\n'), {
-        previews: removed ? [] : previews,
-        deleted: removed,
-        authorId: 'mina',
-        authorName: 'Mina',
-      }),
+      row(
+        '200',
+        removed
+          ? ''
+          : (query.get('text') ?? ['We can do this.', ...previews.map((p) => p.url)].join('\n\n')),
+        {
+          previews: removed ? [] : previews,
+          deleted: removed,
+          authorId: query.get('by') ?? 'mina',
+          authorName: query.get('by') ?? 'Mina',
+        },
+      ),
       ...Array.from({ length: later }, (_, i) => row(String(300 + i), `I’m in! ${i + 1}`)),
     ]
     return { ...value, messages, lastRead: messages.at(-1).id }
@@ -250,6 +328,10 @@ export async function checkLinkDetails(page, url, openGeneral) {
   await page.addInitScript((theme) => {
     const display = { theme, linkPreviews: true, clock: '24-hour' }
     localStorage.setItem('sideband.display.v1', JSON.stringify(display))
+    window.copied = []
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => void window.copied.push(text) },
+    })
   }, theme)
   await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: compact })
   await page.addInitScript(withLinkImages)
@@ -325,6 +407,52 @@ export async function checkLinkDetails(page, url, openGeneral) {
     assert.equal((await card.nth(i).boundingBox()).height, 92)
   await shot('details-three')
 
+  // The links give way to these cards too, and every card can copy its own.
+  const words = page.locator('.chat-message').filter({ has: card }).locator('.chat-rich')
+  const urls = {
+    apple: 'https://maps.apple.com/place?name=Bryggen',
+    osm: 'https://www.openstreetmap.org/node/1',
+    event: 'https://bergenfest.no/wharf',
+    code: 'https://gist.github.com/livstrand/6cad3268',
+  }
+  for (const links of ['apple', 'osm', 'event', 'code', 'apple code osm', 'event osm apple']) {
+    await start({ links })
+    const names = links.split(' ')
+    await card.nth(names.length - 1).waitFor()
+    assert.equal(await words.innerText(), 'We can do this.')
+    for (const [i, name] of names.entries()) {
+      const one = card.nth(i)
+      await page.mouse.move(0, 0)
+      const before = await one.boundingBox()
+      await one.hover()
+      const tools = await one.locator('.link-tools').boundingBox()
+      assert.deepEqual(await one.boundingBox(), before, name + ' keeps its size')
+      // Clear of the title, the code and Open in Maps, and inside the card.
+      for (const part of await one
+        .locator('strong, p, .link-code, footer > :last-child')
+        .filter({ visible: true })
+        .all()) {
+        const box = await part.evaluate((node) => {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          const { left, right, top, bottom } = range.getBoundingClientRect()
+          return { left, right, top, bottom }
+        })
+        const clear = box.right <= tools.x || box.top >= tools.y + tools.height - 4
+        assert.ok(clear, `${name}: the buttons cover ${await part.innerText()}`)
+      }
+      if (names.length === 1 || i === 0) await shot(`tools-${names.join('-')}`)
+      const copy = one.getByRole('button', { name: 'Copy link', exact: true })
+      await copy.click()
+      await copy.getByText('Copied').waitFor()
+      assert.equal(await page.evaluate(() => window.copied.at(-1)), urls[name])
+    }
+    await card.first().hover()
+    await card.first().getByRole('button', { name: 'Hide link preview' }).click()
+    await page.locator('.chat-rich a', { hasText: urls[names[0]] }).waitFor()
+    assert.equal(await page.locator('.chat-rich a').count(), 1)
+  }
+
   await start({ links: 'short' })
   await icon.waitFor()
   assert.equal(await text(source), 'visitbergen.com · via tinyurl.com')
@@ -347,6 +475,155 @@ export async function checkLinkDetails(page, url, openGeneral) {
   await card.locator('.link-thumbnail img').waitFor()
   await card.locator('.link-icon svg').waitFor()
   assert.equal(await icon.count(), 0)
+  assert.deepEqual(errors, [])
+}
+
+/** Music, podcasts, channels and videos, links left out of the text, and Copy link. */
+export async function checkMediaLinks(page, url, openGeneral) {
+  const { width } = page.viewportSize()
+  const compact = width <= 900
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url()) && !r.url().startsWith(url + '/')) errors.push(r.url())
+  })
+  const theme = process.env.LINK_THEME ?? 'dark'
+  await page.addInitScript((theme) => {
+    const linkPreviews = !new URL(location.href).searchParams.has('off')
+    localStorage.setItem('sideband.display.v1', JSON.stringify({ theme, linkPreviews }))
+    window.copied = []
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => void window.copied.push(text) },
+    })
+  }, theme)
+  await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: compact })
+  await page.addInitScript(withLinkImages)
+  const cards = page.locator('.chat-link-card')
+  const last = page.locator('.chat-message').filter({ has: page.locator('.chat-link-card') })
+  const words = last.locator('.chat-rich')
+  const start = async (search) => {
+    await page.goto(`${url}/?${new URLSearchParams(search)}`)
+    await openGeneral(page)
+    await page.getByText('Where are we meeting tomorrow? 12').waitFor()
+  }
+  const shot = async (name) => {
+    if (process.env.LINK_SHOTS)
+      await page.screenshot({ path: `${process.env.LINK_SHOTS}/${name}-${theme}-${width}.png` })
+  }
+  const text = async (locator) => (await locator.innerText()).replace(/\s+/g, ' ').trim()
+  const button = (name, root) => root.getByRole('button', { name, exact: true })
+  const opacity = (locator) => locator.evaluate((node) => getComputedStyle(node).opacity)
+
+  // The cards of the approved rows: what each link is, and the shape of its picture.
+  for (const [links, wide, lines] of [
+    [
+      'music song mix',
+      false,
+      ['North Pier · Album · 10 tracks', 'North Pier · Song', 'Owen Cole · Mix · 1:02:14'],
+    ],
+    ['show episode', false, ['Fjord Radio · Podcast', 'The Quay Hour · Episode · 25:26']],
+    ['channel stream', true, ['Channel', 'Bergen by Boat · Stream']],
+    ['peertube channelpage', true, ['Jules Meyer · 3:08', 'Channel']],
+  ]) {
+    // First as it arrives in an open conversation, then from history.
+    for (const reloaded of [false, true]) {
+      await start(reloaded ? { links } : {})
+      if (!reloaded) await page.evaluate((names) => window.showLinks(...names), links.split(' '))
+      for (const [i, line] of lines.entries()) {
+        const card = cards.nth(i)
+        await card.locator('.link-art img').waitFor()
+        assert.equal(await card.getAttribute('data-layout'), 'compact')
+        assert.equal(await text(card.locator('.link-caption p')), line)
+        const art = await card.locator('.link-art').boundingBox()
+        assert.deepEqual([art.width, art.height], [wide ? 104 : 70, 70])
+      }
+      assert.equal(await words.innerText(), 'We can do this.')
+      assert.equal(await page.locator('.link-play').count(), 0)
+    }
+    await page.mouse.move(0, 0)
+    await shot('media-' + links.split(' ')[0])
+  }
+  await start({ links: 'feed' })
+  assert.equal(await text(cards.locator('.link-source')), 'visitbergen.com · Feed')
+  await shot('media-feed')
+
+  // A message that is only a link starts with its card.
+  const shared = 'https://video.fjord.example/w/abc?start=20s#comments'
+  await start({ links: 'peertube', text: shared, by: 'Liv' })
+  await cards.locator('.link-art img').waitFor()
+  assert.equal(await words.innerText(), '')
+  const header = await last.locator('header').boundingBox()
+  const box = await cards.boundingBox()
+  const gap = box.y - header.y - header.height
+  assert.ok(gap >= 0 && gap <= 12, `no gap where the link was, but ${gap} px`)
+
+  // Copy link and Hide sit clear of each other and never open the link.
+  const tools = cards.locator('.link-tools')
+  await page.mouse.move(0, 0)
+  assert.equal(await opacity(tools), '0')
+  await cards.hover()
+  assert.equal(await opacity(tools), '1')
+  const copy = button('Copy link', cards)
+  const hide = button('Hide link preview', cards)
+  const [left, right] = [await copy.boundingBox(), await hide.boundingBox()]
+  assert.deepEqual([left.width, left.height, right.width, right.height], [36, 36, 36, 36])
+  assert.equal(Math.round(right.x - left.x - left.width), 4)
+  await shot('copy-hover')
+  await copy.click()
+  await copy.getByText('Copied').waitFor()
+  assert.equal(Math.round((await copy.boundingBox()).width), 88)
+  assert.deepEqual(await page.evaluate(() => [window.copied, window.opened]), [[shared], []])
+  await shot('copy-done')
+  await copy.getByText('Copied').waitFor({ state: 'detached' })
+  await page.mouse.move(0, 0)
+  await button('Repairing a wooden boat', cards).focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await copy.evaluate((node) => node === document.activeElement))
+  assert.equal(await opacity(tools), '1')
+  await shot('copy-focus')
+
+  // Hiding the card writes the link out, and showing it takes the link away.
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Show link preview' }).waitFor()
+  await page.locator('.chat-rich a', { hasText: shared }).waitFor()
+  await shot('link-hidden-card')
+  await page.keyboard.press('Enter')
+  await cards.waitFor()
+  assert.equal(await words.innerText(), '')
+
+  // The corner of a post and the button of an invitation make room.
+  await start({ links: 'post' })
+  const site = cards.locator('.link-site')
+  const visibility = () => site.evaluate((node) => getComputedStyle(node).visibility)
+  await page.mouse.move(0, 0)
+  assert.equal(await visibility(), 'visible')
+  await cards.hover()
+  assert.equal(await visibility(), 'hidden')
+  await shot('copy-post')
+  const invite = 'https://chat.example.org/join#' + 'A'.repeat(22)
+  await start({ text: 'Here’s the invite.\n' + invite })
+  await page.mouse.move(0, 0)
+  const view = cards.getByText('View invite', { exact: true })
+  const before = await view.boundingBox()
+  await cards.hover()
+  assert.deepEqual(await view.boundingBox(), before)
+  const corner = await cards.locator('.link-tools').boundingBox()
+  assert.ok(before.y >= corner.y + corner.height, 'View invite is below the buttons')
+  assert.equal(await words.innerText(), 'Here’s the invite.')
+  await shot('copy-invite')
+  await button('Copy link', cards).click()
+  assert.deepEqual(await page.evaluate(() => window.copied), [invite])
+
+  // A link in a sentence, without a card, or with previews off stays.
+  const music = 'https://northpier.bandcamp.com/album/harbour'
+  await start({ links: 'music', text: `Try ${music} tonight.\n\nhttps://quiet.example/` })
+  await cards.locator('.link-art img').waitFor()
+  assert.equal(await text(words), `Try ${music} tonight. https://quiet.example/`)
+  await shot('link-stays')
+  await start({ links: 'music', text: music, off: '' })
+  await page.locator('.chat-rich a', { hasText: music }).waitFor()
+  assert.equal(await cards.count(), 0)
   assert.deepEqual(errors, [])
 }
 

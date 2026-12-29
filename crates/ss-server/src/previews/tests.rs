@@ -36,13 +36,13 @@ const OG: &[u8] = br#"<html><head>
 <meta property="og:site_name" content="Example">
 </head></html>"#;
 
-struct Mock {
-    hits: Arc<AtomicUsize>,
+pub(super) struct Mock {
+    pub(super) hits: Arc<AtomicUsize>,
     agent: Arc<Mutex<String>>,
-    port: u16,
+    pub(super) port: u16,
 }
 
-async fn mock() -> Mock {
+pub(super) async fn mock() -> Mock {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let hits = Arc::new(AtomicUsize::new(0));
@@ -136,6 +136,12 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
                   "image":["https://cdn.example/square.jpg","https://cdn.example/table.jpg"]}</script>"#
                 .to_vec(),
         ),
+        "/feed?token=Ab12Cd34Ef56Gh78" => (
+            200,
+            "application/rss+xml; charset=utf-8",
+            String::new(),
+            feed(port),
+        ),
         "/spoof" => (200, "image/jpeg", String::new(), OG.to_vec()),
         "/oversized" => (200, "image/png", String::new(), vec![0; 4 * 1024 * 1024 + 1]),
         "/huge" => (200, "text/html", String::new(), huge()),
@@ -204,6 +210,24 @@ fn resource(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
         ),
         _ => (404, "text/plain", String::new(), Vec::new()),
     }
+}
+
+/// A private podcast with more episodes than a page can have.
+fn feed(port: u16) -> Vec<u8> {
+    let own = format!("http://preview.test:{port}");
+    let mut body = format!(
+        r#"<?xml version="1.0"?><!DOCTYPE rss SYSTEM "{own}/evil.dtd"><rss><channel>
+        <title>Low tide</title><description>Yours: {own}/feed?token=Ab12Cd34Ef56Gh78</description>
+        <itunes:author>Liv</itunes:author><itunes:image href="https://cdn.example/tide.jpg"/>"#
+    );
+    let item = format!(
+        r#"<item><title>High water</title><link>{own}/og</link>
+        <enclosure url="{own}/huge" type="audio/mpeg"/></item>"#
+    );
+    while body.len() < 2 * 1024 * 1024 {
+        body.push_str(&item);
+    }
+    body.into_bytes()
 }
 
 fn huge() -> Vec<u8> {
@@ -355,6 +379,33 @@ async fn video_and_post_cards_keep_the_shared_urls_and_order_in_history() {
         .await
         .unwrap();
     assert_eq!(&stored.link_previews, cards);
+}
+
+#[tokio::test]
+async fn a_feed_is_read_without_its_episodes_and_keeps_its_key_to_itself() {
+    let server = mock().await;
+    let world = World::new().await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let url = page(server.port, "/feed?token=Ab12Cd34Ef56Gh78");
+    let id = world.say(&url).await;
+    enrich(&world.pool, &bus, &fetcher(true, &[]), &job(id, &url))
+        .await
+        .unwrap();
+    let mut card = first_preview(&events.try_recv().unwrap());
+    // The feed, and not its DTD, an episode or its sound.
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(card.title.as_deref(), Some("Low tide"));
+    assert_eq!(
+        card.image_url.as_deref(),
+        Some("https://cdn.example/tide.jpg")
+    );
+    let details = card.details.clone().unwrap();
+    assert_eq!(details.kind.as_deref(), Some("show"));
+    assert_eq!(details.author.as_deref(), Some("Liv"));
+    // The link in the message is the only place with the key.
+    assert_eq!(std::mem::take(&mut card.url), url);
+    assert!(!format!("{card:?}").contains("Ab12"));
 }
 
 #[tokio::test]
