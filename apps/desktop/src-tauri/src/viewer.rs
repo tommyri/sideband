@@ -112,6 +112,12 @@ impl From<&ss_client_core::v1::Rendition> for Level {
     }
 }
 
+/// The quality level a picture belongs to, by the height of the 16:9 frame it
+/// fills. A wide window at 1080p has fewer lines than that.
+fn level(size: ss_video::Size) -> u32 {
+    size.height.max(size.width.saturating_mul(9).div_ceil(16))
+}
+
 #[derive(Clone, Default)]
 struct Output {
     target: Option<Arc<Child>>,
@@ -631,7 +637,7 @@ impl Playback {
         }
         if let Some(next) = due {
             stats.rendition = self.rendition;
-            stats.height = next.picture.size().height;
+            stats.height = level(next.picture.size());
             stats.skew_ms = audio.map(|a| delta(next.timestamp, a) / 48);
             stats.scheduled += 1;
             stats.first_picture_ms.get_or_insert_with(|| {
@@ -816,6 +822,14 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_of_any_shape_shows_its_quality_level() {
+        for (width, height) in [(1920, 1080), (1920, 710), (790, 1080), (256, 1080)] {
+            assert_eq!(super::level(ss_video::Size::new(width, height)), 1080);
+        }
+        assert_eq!(super::level(ss_video::Size::new(640, 256)), 360);
+    }
 
     fn frame(stamp: u32) -> ss_video::Frame {
         let pixels = moq_video::Surface::rgba(&[0; 16], ss_video::Size::new(2, 2)).unwrap();

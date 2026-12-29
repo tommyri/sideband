@@ -12,6 +12,8 @@ pub mod rate;
 #[cfg(feature = "capture")]
 mod renditions;
 #[cfg(feature = "capture")]
+mod shape;
+#[cfg(feature = "capture")]
 mod source;
 
 pub use preset::{Preset, PresetSupport, SubscriberHint};
