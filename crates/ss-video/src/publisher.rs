@@ -101,7 +101,7 @@ pub struct Publisher {
     reopening: Option<Opening>,
     /// Allows a capture that ended to be opened again.
     same_source: Option<SameSource>,
-    /// Allows `last` to be sent again.
+    /// Allows `last` to be sent again. Only for a window, see [`showing`].
     showing: Option<SameSource>,
     /// Whether an open capture has no pictures while its window is resized.
     /// One on macOS still has them. It is only quiet when there is nothing to
@@ -165,7 +165,7 @@ impl Publisher {
                 #[cfg(target_os = "macos")]
                 resized,
                 reopening: None,
-                showing: config.same_source.clone(),
+                showing: showing(config.source.kind, config.same_source.as_ref()),
                 settles: !cfg!(target_os = "macos"),
                 last: None,
                 // Reopening a portal can show its picker again.
@@ -320,6 +320,13 @@ impl Publisher {
     pub fn stats(&self) -> EncoderStats {
         self.encoders.stats()
     }
+}
+
+/// The check that a picture may be repeated. Only a window's check notices when
+/// it is minimized or closed. A portal's always passes, so a picture of a window
+/// that is no longer visible could stay up for good.
+fn showing(kind: crate::SourceKind, same: Option<&SameSource>) -> Option<SameSource> {
+    same.filter(|_| kind == crate::SourceKind::Window).cloned()
 }
 
 /// The last picture from the capture, and when it was read.
@@ -653,6 +660,17 @@ mod tests {
         assert!(longest < Duration::from_secs(1), "{longest:?}");
         assert!(repeats >= 6, "{repeats}");
         assert!(stamps.is_sorted_by(|a, b| a < b), "{stamps:?}");
+    }
+
+    #[test]
+    fn only_a_window_can_be_repeated() {
+        use crate::SourceKind::{Display, Portal, Window};
+        let same = SameSource::new(|| true);
+        assert!(showing(Window, Some(&same)).is_some());
+        assert!(showing(Window, None).is_none());
+        for kind in [Display, Portal] {
+            assert!(showing(kind, Some(&same)).is_none());
+        }
     }
 
     #[tokio::test]
