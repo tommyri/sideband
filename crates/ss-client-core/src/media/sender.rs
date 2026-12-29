@@ -15,7 +15,10 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use super::{Frame, RenditionWriter, VideoTrackSender};
 use crate::{Client, ClientEvent};
 use ss_video::rate::{LinkSample, RATE_TICK, RateController, ViewerReport};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 /// Failures while publishing one screen-share track.
 #[derive(Debug, thiserror::Error)]
@@ -160,14 +163,14 @@ impl ScreenShareSession {
     }
 
     /// Cancel-safe part of publishing. The host may service a command instead.
-    pub async fn read_picture(&mut self) -> Result<ss_video::Frame, ScreenShareError> {
+    pub async fn read_picture(&mut self) -> Result<Arc<ss_video::Frame>, ScreenShareError> {
         Ok(self.publisher.read().await?)
     }
 
     /// Complete a picture before starting another command.
     pub async fn publish_picture(
         &mut self,
-        picture: ss_video::Frame,
+        picture: Arc<ss_video::Frame>,
     ) -> Result<(), ScreenShareError> {
         self.drain_events()?;
         self.adapt_rate().await?;
