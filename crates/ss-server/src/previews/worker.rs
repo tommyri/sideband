@@ -25,6 +25,8 @@ use super::{
 const DAY: Duration = Duration::from_hours(24);
 const HOUR: Duration = Duration::from_hours(1);
 const MAX_ALTERNATES: usize = 2;
+const MAX_FACTS: usize = 3;
+const FACT_CHARS: usize = 100;
 /// The kind of a link to a file the app cannot show.
 const FILE: &str = "file";
 
@@ -422,6 +424,15 @@ fn stored(url: &str, mut card: Card) -> NewLinkPreview {
     if !parse::shows(card.title.as_deref(), Some(&card.details)) {
         return failed(url);
     }
+    // Providers also read names from the address, which a redirect can make
+    // very long.
+    let short = |text: &str, max: usize| text.chars().take(max).collect::<String>();
+    card.title = card.title.map(|s| short(&s, parse::TITLE_CHARS));
+    card.description = card.description.map(|s| short(&s, parse::TEXT_CHARS));
+    card.details.facts.truncate(MAX_FACTS);
+    for fact in &mut card.details.facts {
+        *fact = short(fact, FACT_CHARS);
+    }
     let allowed = |s: &str| reqwest::Url::parse(s).is_ok_and(|u| super::thumbnail::valid_url(&u));
     card.details.avatar = card.details.avatar.filter(|s| allowed(s));
     card.details.icon = card.details.icon.filter(|s| allowed(s));
@@ -627,6 +638,28 @@ mod tests {
             assert_eq!(row.alternates, alternates);
             assert_eq!(row.details.unwrap_or_default().images, images);
         }
+    }
+
+    #[test]
+    fn stored_text_is_short_whatever_a_provider_read() {
+        let long = "å".repeat(9_000);
+        let row = super::stored(
+            "https://example.com/",
+            super::Card {
+                title: Some(long.clone()),
+                description: Some(long.clone()),
+                details: ss_proto::v1::LinkDetails {
+                    facts: vec![long; 9],
+                    ..Default::default()
+                },
+                ..super::Card::default()
+            },
+        );
+        assert_eq!(row.title.unwrap().chars().count(), 300);
+        assert_eq!(row.description.unwrap().chars().count(), 500);
+        let facts = row.details.unwrap().facts;
+        assert_eq!(facts.len(), 3);
+        assert!(facts.iter().all(|fact| fact.chars().count() == 100));
     }
 
     #[tokio::test]
