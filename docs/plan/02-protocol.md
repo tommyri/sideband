@@ -1,6 +1,6 @@
 # Wire protocol v2
 
-Everything on one QUIC connection per client. ALPN `socialspeak/1`. Default
+Everything on one QUIC connection per client. ALPN `sideband/1`. Default
 port 443 (`ss_net::DEFAULT_PORT`): QUIC on UDP and REST over HTTPS on TCP.
 Both are configurable. A client uses one port number for both: 443 when the
 address has none, otherwise the port given, unless it is told a separate

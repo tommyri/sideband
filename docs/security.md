@@ -22,7 +22,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 | Bot tokens | Client only. SHA-256 hex in `bot_tokens.token_hash` | Acting as that bot account on QUIC and HTTPS, within its roles and scopes, until revoked or replaced (section 4) |
 | Attachment signing key | `<data>/attachment.key`, mode 0600 | Forges 10-minute download links |
 | TLS private key | `<data>/tls/identity.json` (self-signed), operator PEM files, or `tls/acme/` | Impersonating the server |
-| Message history, DMs, attachments | `socialspeak.db`, `attachments/` | Privacy of the group |
+| Message history, DMs, attachments | `sideband.db`, `attachments/` | Privacy of the group |
 | Voice | Never stored. Opaque Opus datagrams | Eavesdropping in transit |
 | Availability | One process, one SQLite writer | A friend group with no voice chat |
 
@@ -586,7 +586,7 @@ no member, credential or room labels.
 
 ## 8. Transport and HTTP hardening
 
-- QUIC: TLS 1.3 only, ALPN `socialspeak/1`, datagrams required, 30 s idle
+- QUIC: TLS 1.3 only, ALPN `sideband/1`, datagrams required, 30 s idle
   timeout. rustls uses the **ring** provider everywhere (QUIC, ACME, preview
   fetches); `deny.toml` bans `aws-lc-rs`, `aws-lc-sys`, OpenSSL, and
   `native-tls`.

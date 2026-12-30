@@ -26,7 +26,7 @@ helpful CLI, logs, metrics, clean restarts.
   forwarded/dropped, messages/min, DB latency histograms; `/healthz`.
 - Graceful shutdown on SIGTERM/CTRL-C: notice, close connections, flush DB
   (uses T-024 hook).
-- `--data-dir` default: `./data` or `$XDG_DATA_HOME/socialspeak`.
+- `--data-dir` default: `./data` or `$XDG_DATA_HOME/sideband`.
 
 ## Out of scope
 Deployment files (T-034), TLS specifics (T-033).
@@ -46,7 +46,7 @@ Deployment files (T-034), TLS specifics (T-033).
   `SS_BIND_HTTP`, `SS_PUBLIC_HOST`, `SS_TLS_MODE`, `SS_UPLOAD_MAX_BYTES`,
   `SS_LINK_PREVIEWS`, `SS_LINK_PREVIEW_ALLOW`, `SS_LINK_PREVIEW_DENY`,
   `SS_INTERNAL_BIND`, and `SS_LOG_JSON` override the file. An unknown key
-  fails `check-config`. The data dir is `$XDG_DATA_HOME/socialspeak` when
+  fails `check-config`. The data dir is `$XDG_DATA_HOME/sideband` when
   that variable is set, otherwise `./data`.
 - With no subcommand the process is still the unauthenticated voice spike.
   `acme` and `files` are accepted in the file and rejected when `run` would

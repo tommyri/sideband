@@ -22,7 +22,7 @@ pub async fn init(data_dir: PathBuf) -> Result<(), Error> {
     let path = config::ensure_file(&data_dir)?;
     let config = config::load(&data_dir)?;
     let _logs = init_logging(&data_dir, config.logging.json);
-    let pool = Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = Pool::open_in(&data_dir).await?;
     apply_settings(&pool, &config).await?;
     print_invite(&pool).await?;
     let fingerprint = crate::tls::self_signed_fingerprint(&data_dir).await?;
@@ -65,7 +65,7 @@ pub async fn rotate(data_dir: PathBuf) -> Result<(), Error> {
 /// Online database snapshot plus the attachments tree. False when the backup
 /// was saved without attachment files that are missing from the disk.
 pub async fn backup(data_dir: PathBuf, destination: PathBuf) -> Result<bool, Error> {
-    let pool = Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = Pool::open_in(&data_dir).await?;
     let report = backup::write(&pool, &data_dir, &destination).await?;
     for path in &report.missing {
         eprintln!("backup: attachment file is missing: {path}");
@@ -93,7 +93,7 @@ pub async fn run(data_dir: PathBuf) -> Result<(), Error> {
     let metrics = PrometheusBuilder::new()
         .install_recorder()
         .map_err(|_| Error::Metrics)?;
-    let pool = Arc::new(Pool::open(data_dir.join("socialspeak.db")).await?);
+    let pool = Arc::new(Pool::open_in(&data_dir).await?);
     apply_settings(&pool, &config).await?;
     print_invite(&pool).await?;
     let server = open_server(&pool, &config, &data_dir).await?;

@@ -29,7 +29,7 @@ Inspect individual live QUIC paths on the server host:
 ```sh
 ss-server conn list --data-dir ./data
 # Docker Compose deployment:
-docker compose -f deploy/docker-compose.yml exec socialspeak /ss-server conn list --data-dir /data
+docker compose -f deploy/docker-compose.yml exec sideband /ss-server conn list --data-dir /data
 ```
 
 The command loads the same config/env overrides as `run` and reads only

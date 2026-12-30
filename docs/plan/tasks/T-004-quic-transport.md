@@ -13,7 +13,7 @@ logic.
 
 ## Scope
 - `server::Endpoint::bind(addr, TlsConfig)`: quinn server config with ALPN
-  `socialspeak/1`, datagrams enabled, idle timeout 30 s, keep-alive off
+  `sideband/1`, datagrams enabled, idle timeout 30 s, keep-alive off
   (client pings), `max_concurrent_uni_streams` sized for video later.
 - `client::connect(host, port, PinStore)`: rustls verifier that pins the
   server certificate by SHA-256 fingerprint. First connect returns
@@ -54,7 +54,7 @@ Reconnect policy (client-core), auth, forwarding.
   rustdoc warnings denied. Windows/Linux execution remains for CI or those
   hosts. The nightly AddressSanitizer fuzz smoke run completed 562,829 cases
   in 31 seconds without failures.
-- Endpoint configuration uses ALPN `socialspeak/1`, TLS 1.3 with rustls 0.23
+- Endpoint configuration uses ALPN `sideband/1`, TLS 1.3 with rustls 0.23
   and an explicit ring provider, 30-second idle timeout, no QUIC keepalive,
   4 MiB datagram send/receive buffers, one client-initiated bi stream, and
   64 concurrent incoming uni streams for future video. `Endpoint::accept`

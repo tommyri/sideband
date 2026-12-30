@@ -19,7 +19,7 @@ A subcommand is required; with none, usage is printed and the exit code is 2.
 --owner`, `user list|delete|ban|unban|sessions|devices`, `bot create|reset|…`,
 `role grant-admin`, `fingerprint` and `tls rotate` manage access; `conn list`,
 `reindex-search` and `check-migrations` never listen. The data dir defaults
-to `$XDG_DATA_HOME/socialspeak`, else `./data`.
+to `$XDG_DATA_HOME/sideband`, else `./data`.
 
 One audio track per joined connection; joins announce tracks both ways, and
 leave, switch and disconnect remove it. Mute/deaf flags gate forwarding; joins

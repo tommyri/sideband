@@ -349,7 +349,7 @@ After alpha.10 is published, choose **Install and restart** on each machine.
 On the VPS, put the exact tag in the existing Compose environment, for example
 `SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.10`. Use your usual
 Compose files, service name and port overrides. The stock service uses
-`docker compose pull socialspeak` and `docker compose up -d socialspeak`.
+`docker compose pull sideband` and `docker compose up -d sideband`.
 If you pin by digest, replace the old digest with the verified alpha.10
 digest too. Reuse the existing data volume.
 
@@ -496,7 +496,7 @@ DMG. The app inside is notarized by the DMG submission, but the app ZIP and
 updater archive are not stapled, so their first launch needs Gatekeeper to reach
 Apple. This path has run here only with an ad-hoc identity, not with a real
 Developer ID or notarization.
-Keep the bundle identifier `com.socialspeak.desktop` and signing team stable to
+Keep the bundle identifier `com.sideband.desktop` (new after alpha.10) and signing team stable to
 preserve macOS permission identity. The existing hardened-runtime audio-input
 entitlement and microphone usage description are retained.
 

@@ -193,7 +193,7 @@ storage = section("→ Settings · Diagnostics · Storage · #288", 0, 4060, 104
 f = screen(storage, 77285, "History · Storage · desktop", 40, 40)
 logs = [c for c in kids(f) if c["name"] == "Logs"][1]  # after the tab
 logs["height"] = 124
-text(logs, "Unavailable   ·   No file logs on this device", "0.8 MiB   ·   ~/Library/Logs/com.socialspeak.desktop")
+text(logs, "Unavailable   ·   No file logs on this device", "0.8 MiB   ·   ~/Library/Logs/com.sideband.desktop")
 label(logs, "History", 18, 84, 178)
 value = clone(logs, next(c for c in kids(logs) if c["name"].startswith("0.8 MiB")))
 move(words(value, "Events and readings from the last 12 hours. Stays on this computer."), 84)

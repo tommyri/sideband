@@ -20,6 +20,7 @@ mod input;
 mod moderation_admin;
 mod network_threads;
 mod notifications;
+mod old_name;
 mod onboarding;
 mod persistence;
 mod profile;
@@ -85,6 +86,8 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    let context = tauri::generate_context!();
+    old_name::move_data(&context.config().identifier);
     ss_net::tls::install_default_crypto_provider();
     network_threads::install().expect("failed to start the network threads");
     let mut builder =
@@ -126,7 +129,7 @@ pub fn run() {
         })
         .setup(setup)
         .on_window_event(window_event)
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to run Sideband desktop")
         .run(|app, event| run_event(app, &event));
 }

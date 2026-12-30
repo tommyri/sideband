@@ -6,10 +6,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 DynamicUser=yes
-StateDirectory=socialspeak
-WorkingDirectory=/var/lib/socialspeak
-ExecStart=/usr/local/bin/ss-server run --data-dir /var/lib/socialspeak
-EnvironmentFile=-/etc/socialspeak.env
+StateDirectory=sideband
+WorkingDirectory=/var/lib/sideband
+ExecStart=/usr/local/bin/ss-server run --data-dir /var/lib/sideband
+EnvironmentFile=-/etc/sideband.env
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes

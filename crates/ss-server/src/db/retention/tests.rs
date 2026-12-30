@@ -261,7 +261,7 @@ async fn backup_ignores_pending_unlinks_but_restores_live_blobs_and_history() {
         &std::fs::read(restored.path().join(&keep)).unwrap(),
         b"keep"
     );
-    let restored_db = Pool::open(restored.path().join("socialspeak.db"))
+    let restored_db = Pool::open(restored.path().join("sideband.db"))
         .await
         .unwrap();
     assert_eq!(

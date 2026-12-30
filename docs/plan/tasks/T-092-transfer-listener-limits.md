@@ -4,7 +4,7 @@ Status: done
 Phase: 4
 Size: M
 Depends on: T-027, T-033, T-066
-Paths: `crates/ss-server/src/http/attachments.rs`, `crates/ss-server/src/storage.rs`, `crates/ss-server/src/http/hardening.rs`, `crates/ss-server/src/tls.rs`, `crates/ss-server/src/main.rs`, `crates/ss-server/src/previews/fetch.rs`, `deploy/socialspeak.service`, `deploy/docker-compose*.yml`
+Paths: `crates/ss-server/src/http/attachments.rs`, `crates/ss-server/src/storage.rs`, `crates/ss-server/src/http/hardening.rs`, `crates/ss-server/src/tls.rs`, `crates/ss-server/src/main.rs`, `crates/ss-server/src/previews/fetch.rs`, `deploy/sideband.service`, `deploy/docker-compose*.yml`
 
 ## Goal
 Memory and file descriptors stay bounded under hostile but authenticated

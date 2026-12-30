@@ -50,7 +50,7 @@ fn backup_contains_the_database() {
         .map(|entry| entry.unwrap().path().unwrap().to_path_buf())
         .collect();
     assert!(
-        names.iter().any(|name| name.ends_with("socialspeak.db")),
+        names.iter().any(|name| name.ends_with("sideband.db")),
         "{names:?}"
     );
 }

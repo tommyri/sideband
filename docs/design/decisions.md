@@ -17,7 +17,7 @@ TeamSpeak, and a web client would inherit it.
 
 ## D2 — Our own QUIC transport
 
-One QUIC connection per client, ALPN `socialspeak/1`, default port UDP 443.
+One QUIC connection per client, ALPN `sideband/1`, default port UDP 443.
 
 - Control messages ride one bidirectional stream for the life of the
   connection. Framing is a big-endian `u32` length plus a protobuf envelope,

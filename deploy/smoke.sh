@@ -147,13 +147,13 @@ compose_check() {
     "https://127.0.0.1:${compose_port}/api/v1/server" >/dev/null
   # The command in deploy/grafana/README.md, inside the container.
   SIDEBAND_IMAGE="$image" docker compose -p "$compose_project" -f "deploy/$file" \
-    exec -T socialspeak /ss-server conn list --data-dir /data >/dev/null
+    exec -T sideband /ss-server conn list --data-dir /data >/dev/null
   echo "$file: healthy, HTTPS and conn list ok"
   SIDEBAND_IMAGE="$image" docker compose -p "$compose_project" -f "deploy/$file" down -v >/dev/null 2>&1
 }
 
 compose_up docker-compose.yml "services:
-  socialspeak:
+  sideband:
     healthcheck: { interval: 2s }
     ports: !override
       - \"127.0.0.1:${compose_port}:443/udp\"
@@ -169,13 +169,13 @@ cat "$tls_dir/cert.pem" "$tls_dir/key.pem" >"$tls_dir/bundle.pem"
 chmod 0755 "$tls_dir"
 chmod 0644 "$tls_dir/bundle.pem"
 compose_up docker-compose.nginx.yml "services:
-  socialspeak:
+  sideband:
     healthcheck: { interval: 2s }
     ports: !override
       - \"127.0.0.1:${compose_port}:443/udp\"
       - \"127.0.0.1:${compose_port}:443/tcp\"
       - \"127.0.0.1:${compose_health_port}:9101/tcp\"
     volumes: !override
-      - socialspeak:/data
+      - sideband:/data
       - ${tls_dir}:/certificates:ro"
 compose_check docker-compose.nginx.yml

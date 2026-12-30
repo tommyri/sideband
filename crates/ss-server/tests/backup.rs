@@ -30,7 +30,7 @@ struct Site {
 impl Site {
     async fn open() -> Self {
         let data = tempfile::tempdir().unwrap();
-        let pool = db::Pool::open(data.path().join("socialspeak.db"))
+        let pool = db::Pool::open(data.path().join("sideband.db"))
             .await
             .unwrap();
         let member = Id::generate();
@@ -60,7 +60,7 @@ impl Site {
             .save(self.member, filename, contents)
             .await
             .unwrap();
-        let pool = db::Pool::open(self.data.path().join("socialspeak.db"))
+        let pool = db::Pool::open(self.data.path().join("sideband.db"))
             .await
             .unwrap();
         let mut conn = pool.read().await.unwrap();
@@ -157,7 +157,7 @@ async fn a_backup_replaces_the_previous_one() {
     succeeded(&site.backup(&site.target()));
     let saved = entries(&site.target());
     assert_eq!(saved.len(), 2);
-    assert!(saved["socialspeak.db"].starts_with(b"SQLite format 3\0"));
+    assert!(saved["sideband.db"].starts_with(b"SQLite format 3\0"));
     assert_eq!(saved[&stored], b"first");
 
     let later = site.upload("second.txt", b"second").await;
@@ -188,7 +188,7 @@ async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
     }
     let saved = entries(&site.target());
     assert_eq!(saved[&kept], b"kept");
-    assert!(saved.contains_key("socialspeak.db") && !saved.contains_key(&lost));
+    assert!(saved.contains_key("sideband.db") && !saved.contains_key(&lost));
     assert_eq!(site.files(), ["sideband.tar"]);
 
     let restored = tempfile::tempdir().unwrap();
@@ -196,7 +196,7 @@ async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
         .unpack(restored.path())
         .unwrap();
     let pool = Arc::new(
-        db::Pool::open(restored.path().join("socialspeak.db"))
+        db::Pool::open(restored.path().join("sideband.db"))
             .await
             .unwrap(),
     );
@@ -269,7 +269,7 @@ async fn a_server_without_attachments_backs_up_with_or_without_the_folder() {
         succeeded(&output);
         assert_eq!(stderr(&output), "");
         let saved = entries(&site.target());
-        assert_eq!(saved.keys().collect::<Vec<_>>(), ["socialspeak.db"]);
+        assert_eq!(saved.keys().collect::<Vec<_>>(), ["sideband.db"]);
         std::fs::create_dir_all(&folder).unwrap();
     }
 }
@@ -446,7 +446,7 @@ mod unix {
                 Path::new("hop"),
                 "the link itself was replaced"
             );
-            assert!(entries(&file).contains_key("socialspeak.db"));
+            assert!(entries(&file).contains_key("sideband.db"));
             assert_eq!(mode(&file), 0o600);
             assert_eq!(names(real.path()), ["real.tar"]);
             std::fs::write(&file, PREVIOUS).unwrap();

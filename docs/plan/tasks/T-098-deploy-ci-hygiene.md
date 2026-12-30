@@ -132,7 +132,7 @@ regeneration below are done; neither is possible from this Mac.
   The exposure is opening a database together with a `-wal` that a less
   trusted party wrote; the restore commands delete the WAL files.
 - Confirmed by reading and by a Docker analogue: the backup tar records
-  `socialspeak.db` as uid 0, gid 0 (`tar::Header::new_gnu`). Extracting it as
+  `sideband.db` as uid 0, gid 0 (`tar::Header::new_gnu`). Extracting it as
   root left the database `0:0`, and the server then failed with "attempt to
   write a readonly database". Extracting as uid 65532 (the documented Docker
   restore) kept `65532:65532`, removed the WAL and restarted healthy.
@@ -140,9 +140,9 @@ regeneration below are done; neither is possible from this Mac.
   `DynamicUser=yes` and no `User=` gets a dynamic user named after
   `run-u….service`, and systemd chowns an existing `StateDirectory=` to the
   unit's user on start when the top directory's owner differs. The old
-  backup command therefore chowned `/var/lib/private/socialspeak` away from
+  backup command therefore chowned `/var/lib/private/sideband` away from
   the running server until its next start. The commands now pass
-  `User=socialspeak`, sharing the service's dynamic UID, and the restore
+  `User=sideband`, sharing the service's dynamic UID, and the restore
   streams the tar into `tar` running as that user.
 - Confirmed: `conn list` refused the container's `0.0.0.0:9101` internal
   bind. It now connects to loopback for a wildcard bind and still refuses
@@ -247,28 +247,28 @@ regeneration below are done; neither is possible from this Mac.
   resolves only while allocated:
 
   ```sh
-  own() { sudo stat -c '%u:%g %a %n' /var/lib/private/socialspeak \
-    /var/lib/private/socialspeak/socialspeak.db \
-    /var/lib/private/socialspeak/socialspeak.db-wal \
-    /var/lib/private/socialspeak/attachments 2>&1; }
-  pid=$(systemctl show -p MainPID --value socialspeak); ps -o uid=,gid= -p "$pid"
+  own() { sudo stat -c '%u:%g %a %n' /var/lib/private/sideband \
+    /var/lib/private/sideband/sideband.db \
+    /var/lib/private/sideband/sideband.db-wal \
+    /var/lib/private/sideband/attachments 2>&1; }
+  pid=$(systemctl show -p MainPID --value sideband); ps -o uid=,gid= -p "$pid"
   own                                   # 1. running server: all owned by its UID
-  sudo systemd-run --wait --pipe --collect --property=User=socialspeak \
-    --property=DynamicUser=yes --property=StateDirectory=socialspeak /usr/bin/id
+  sudo systemd-run --wait --pipe --collect --property=User=sideband \
+    --property=DynamicUser=yes --property=StateDirectory=sideband /usr/bin/id
                                         # 2. must print the server's UID
   # 3. the backup command from deploy/README.md, then:
-  own; sudo stat -c '%u:%g %a %n' /var/lib/private/socialspeak/sideband.tar
+  own; sudo stat -c '%u:%g %a %n' /var/lib/private/sideband/sideband.tar
                                         #    unchanged; the tar owned by the same UID, 0600
   # 4. copy it off with `sudo cat`, stop the server, run the restore command, then:
   own                                   #    db owned by the same UID, 0600; no -wal
-  sudo systemctl start socialspeak && own   # 5. unchanged, server writes again
-  journalctl -u socialspeak -n 20       #    no "readonly database"
+  sudo systemctl start sideband && own   # 5. unchanged, server writes again
+  journalctl -u sideband -n 20       #    no "readonly database"
   ```
 
   Optional, only on a throwaway VPS: run the old command (without
-  `--property=User=socialspeak`) while the server runs; step 1's `own`
+  `--property=User=sideband`) while the server runs; step 1's `own`
   should then show the directory under another UID until
-  `sudo systemctl restart socialspeak`. Record the outputs here.
+  `sudo systemctl restart sideband`. Record the outputs here.
 - [ ] On that VPS, run the renewal hook once with a real certificate and
   confirm NGINX accepts the new `limit_req_zone`/`upstream` lines
   (`sudo nginx -t`).

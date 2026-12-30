@@ -76,7 +76,7 @@ impl World {
     async fn with_policy(policy: UploadPolicy) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );

@@ -34,7 +34,7 @@ Business rules, HTTP, protocol.
 
 ## Notes from implementation
 
-- The database file is `data-dir/socialspeak.db`. `ss-server` applies migrations
+- The database file is `data-dir/sideband.db`. `ss-server` applies migrations
   before it listens. `--check-migrations` only compares the file with the
   embedded SQL: a missing file or a pending migration exits with an error, and
   a checksum mismatch does too. It does not apply SQL.

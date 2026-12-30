@@ -305,7 +305,7 @@ impl Stream {
         stream.device = device;
         validate_format(device)?;
         let mut callback = None;
-        let queue = DispatchQueue::new("com.socialspeak.desktop.app-audio", None);
+        let queue = DispatchQueue::new("com.sideband.desktop.app-audio", None);
         let failed = stream.failed.clone();
         let state = RefCell::new(Callback::new(input, clock)?);
         let block = RcBlock::new(

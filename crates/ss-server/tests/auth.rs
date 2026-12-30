@@ -40,7 +40,7 @@ impl Accounts {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -429,7 +429,7 @@ async fn cli_prints_an_owner_invite_and_deletes_accounts() {
     };
     let code = owner_invite();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );
@@ -704,7 +704,7 @@ impl Quic {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );

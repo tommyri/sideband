@@ -87,7 +87,7 @@ was removed. The original November decision follows.
   feature) and bundles SQLite 3.51.3 (`sqlite3.h`). Only `ss-server` links
   it: `cargo tree -i libsqlite3-sys` is empty for `sideband-desktop` and
   `ss-cli` without dev-dependencies, and `ss-client-core` has none. The
-  server opens only `socialspeak.db` in its own data directory (WAL mode).
+  server opens only `sideband.db` in its own data directory (WAL mode).
   Reaching the bug takes write access to that directory, which already
   allows replacing the database. `ss-server backup` writes a serialized
   image with no WAL, and both restore commands delete the WAL files before

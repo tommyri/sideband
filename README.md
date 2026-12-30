@@ -11,8 +11,8 @@ creation and pairing with an unlocked Secret Service keyring. Backup file
 recovery and installed packages still need qualification. See the
 [Linux desktop qualification plan](docs/plan/tasks/T-134-linux-profile-recovery.md).
 
-Sideband is the working product name; internal `ss-*` crates, existing data
-locations and application IDs remain stable.
+Sideband is the working product name; internal `ss-*` crates, data locations
+and application IDs remain stable.
 
 **Development preview.** The goal is TeamSpeak-class voice quality with a
 richer chat experience. That comparison has not yet passed its group

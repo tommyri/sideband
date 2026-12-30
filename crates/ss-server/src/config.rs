@@ -386,13 +386,21 @@ pub enum Error {
     Toml(#[from] toml::de::Error),
 }
 
-/// `$XDG_DATA_HOME/socialspeak`, or `./data` when that variable is unset.
+/// `$XDG_DATA_HOME/sideband`, or `./data` when that variable is unset. A
+/// server from before the rename keeps its folder until the operator moves it.
 #[must_use]
 pub fn default_data_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME").map_or_else(
-        || PathBuf::from("./data"),
-        |home| PathBuf::from(home).join("socialspeak"),
-    )
+    std::env::var_os("XDG_DATA_HOME").map_or_else(|| PathBuf::from("./data"), data_dir_under)
+}
+
+fn data_dir_under(home: impl Into<PathBuf>) -> PathBuf {
+    let home = home.into();
+    let (new, old) = (home.join("sideband"), home.join("socialspeak"));
+    if !new.exists() && old.is_dir() {
+        old
+    } else {
+        new
+    }
 }
 
 /// Path of the config file inside a data directory.
@@ -583,7 +591,21 @@ fn parse_addr(value: &str, name: &'static str) -> Result<SocketAddr, Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ACME_DIRECTORY, AcmeChallenge, TEMPLATE, TlsMode, parse};
+    use super::{ACME_DIRECTORY, AcmeChallenge, TEMPLATE, TlsMode, data_dir_under, parse};
+
+    #[test]
+    fn the_default_folder_from_before_the_rename_is_still_used() {
+        let home = tempfile::tempdir().unwrap();
+        let (new, old) = (
+            home.path().join("sideband"),
+            home.path().join("socialspeak"),
+        );
+        assert_eq!(data_dir_under(home.path()), new);
+        std::fs::create_dir(&old).unwrap();
+        assert_eq!(data_dir_under(home.path()), old);
+        std::fs::create_dir(&new).unwrap();
+        assert_eq!(data_dir_under(home.path()), new);
+    }
 
     #[test]
     fn the_template_loads_and_a_typo_is_rejected() {

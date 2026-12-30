@@ -18,7 +18,7 @@ server parses.
 
 ## The shape of a session
 
-1. Open a QUIC connection with ALPN `socialspeak/1` and datagram support, to
+1. Open a QUIC connection with ALPN `sideband/1` and datagram support, to
    the server's UDP port. Verify the certificate the way the desktop app does:
    a public certificate by hostname, or a self-signed one by its SHA-256
    fingerprint pinned on first use (§1 and security §3).

@@ -45,7 +45,7 @@ impl World {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -993,7 +993,7 @@ async fn dm_lookups_by_member_use_the_user_id_index() {
     use sqlx::Row;
 
     let dir = tempfile::tempdir().unwrap();
-    let pool = db::Pool::open(dir.path().join("socialspeak.db"))
+    let pool = db::Pool::open(dir.path().join("sideband.db"))
         .await
         .unwrap();
     let mut conn = pool.read().await.unwrap();

@@ -272,7 +272,7 @@ async fn acme_rejects_a_local_name_and_a_missing_email() {
 async fn server_info_is_public() {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

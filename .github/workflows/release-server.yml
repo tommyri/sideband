@@ -115,9 +115,9 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: |
-          cp deploy/socialspeak.service dist/socialspeak.service
+          cp deploy/sideband.service dist/sideband.service
           chmod 0755 dist/ss-server-*
-          (cd dist && sha256sum ss-server-x86_64-unknown-linux-musl ss-server-aarch64-unknown-linux-musl socialspeak.service > SHA256SUMS)
+          (cd dist && sha256sum ss-server-x86_64-unknown-linux-musl ss-server-aarch64-unknown-linux-musl sideband.service > SHA256SUMS)
           cat dist/SHA256SUMS
       - name: Attest binaries
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

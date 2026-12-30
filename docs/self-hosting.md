@@ -89,9 +89,9 @@ enter it as the HTTPS port in the app's **Advanced connection options**.
 
 **Upgrading from an older release:** `ss-server init` used to write
 `bind_http = "0.0.0.0:4430"`, and an existing `config.toml` is never
-rewritten. Check yours (`sudo cat /var/lib/socialspeak/config.toml` under
+rewritten. Check yours (`sudo cat /var/lib/sideband/config.toml` under
 systemd). Either move HTTPS to 443 (edit the file, or put
-`SS_BIND_HTTP=0.0.0.0:443` in `/etc/socialspeak.env`), open TCP 443 and
+`SS_BIND_HTTP=0.0.0.0:443` in `/etc/sideband.env`), open TCP 443 and
 restart, or keep 4430 and keep telling people to set it as the HTTPS port.
 The Compose files already set both to 443. Servers already saved in the app
 keep the ports they were added with.
@@ -109,7 +109,7 @@ in.
 1. Install with the method you picked. On first start the server writes
    `config.toml`, the database and a TLS identity into its data directory,
    then prints two lines to its log: `owner invite: …` and `fingerprint: …`.
-   Read them with `sudo journalctl -u socialspeak` or `docker compose logs`.
+   Read them with `sudo journalctl -u sideband` or `docker compose logs`.
    Until someone registers, every start prints the same owner invite again.
 2. Check the server answers. On the server itself:
    `curl -fsS http://127.0.0.1:9101/healthz`. From outside:
@@ -158,16 +158,16 @@ Every command takes `--data-dir`, which must be the server's own data
 directory. List them with `ss-server --help`.
 
 - **Docker:** run the binary inside the container, for example
-  `docker compose -f deploy/docker-compose.yml exec socialspeak /ss-server user list --data-dir /data`.
+  `docker compose -f deploy/docker-compose.yml exec sideband /ss-server user list --data-dir /data`.
 - **systemd:** the unit's files belong to a dynamic user, so run commands as
   that same user, the way the
   [backup procedure](../deploy/README.md#systemd) does:
 
   ```sh
   sudo systemd-run --wait --pipe --collect \
-    --property=User=socialspeak --property=DynamicUser=yes \
-    --property=StateDirectory=socialspeak --property=UMask=0077 \
-    /usr/local/bin/ss-server user list --data-dir /var/lib/socialspeak
+    --property=User=sideband --property=DynamicUser=yes \
+    --property=StateDirectory=sideband --property=UMask=0077 \
+    /usr/local/bin/ss-server user list --data-dir /var/lib/sideband
   ```
 
   Running them directly as root can leave database files the server cannot
@@ -194,7 +194,7 @@ account, then send them a new invite: they join with a new profile, and can
 take the same username.
 
 ```sh
-ss-server user delete --username mika --data-dir /var/lib/socialspeak
+ss-server user delete --username mika --data-dir /var/lib/sideband
 ```
 
 The command:
@@ -484,7 +484,7 @@ ss-server uploads cleanup --data-dir ./data --larger-than 10485760 --confirm='<p
 ```
 
 With Docker Compose, stop the service and use
-`docker compose -f deploy/docker-compose.yml run --rm --no-deps socialspeak uploads cleanup`
+`docker compose -f deploy/docker-compose.yml run --rm --no-deps sideband uploads cleanup`
 with `--data-dir /data` and the same rule and token. The command rechecks
 the selection. If it changed, preview again and review the new impact.
 Restart the service after cleanup. A nonzero `pendingUnlinks` means files
@@ -539,7 +539,7 @@ The first opening of the database with the new server applies migration
 
 1. Rehearse on a consistent copy of the 0018 database. Use the new binary
    to preview the conversion without migrating it. The directory must
-   contain `socialspeak.db`.
+   contain `sideband.db`.
 
    ```sh
    ss-server preview-emoji-migration --data-dir /path/to/copy
@@ -638,7 +638,7 @@ budget described at the end of
 
 ### The service does not start
 
-Read the last lines of the log (`sudo journalctl -u socialspeak -n 40` or
+Read the last lines of the log (`sudo journalctl -u sideband -n 40` or
 `docker compose logs`). `ss-server check-config` reports a bad key or value. If
 a systemd service dies before logging a listening line, see the
 `MemoryDenyWriteExecute` note in

@@ -7358,6 +7358,7 @@ dependencies = [
  "bytes",
  "chrono",
  "data-encoding",
+ "dirs",
  "dispatch2",
  "font8x8",
  "gdkwayland-sys",

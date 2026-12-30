@@ -32,7 +32,7 @@ flowchart LR
         Dom --> DB
         Dom --> FS
     end
-    Core <-->|"UDP/443 QUIC (ALPN socialspeak/1)"| QUIC
+    Core <-->|"UDP/443 QUIC (ALPN sideband/1)"| QUIC
     Core <-->|"TCP/443 HTTPS (history, attachments)"| HTTP
     Shell <-->|"TCP/443 HTTPS (discovery, profile sync)"| HTTP
 ```
@@ -120,7 +120,7 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   awkward over the control stream: history pagination, uploads/downloads,
   webhooks, server info, search, and avatars and the server icon (both
   served by the attachment download route).
-- **Single data dir** (`--data-dir`): `config.toml`, `socialspeak.db`,
+- **Single data dir** (`--data-dir`): `config.toml`, `sideband.db`,
   `attachments/`, `tls/`, `logs/`.
 
 ## Client runtime model

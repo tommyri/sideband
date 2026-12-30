@@ -14,6 +14,7 @@ mod convert;
 pub mod custom_emoji;
 pub(crate) mod emoji_refs;
 pub mod emoji_upgrade;
+mod file;
 pub mod invites;
 pub mod link_previews;
 pub mod messages;
@@ -54,6 +55,7 @@ pub use audit_log::NewAuditEntry;
 pub use bans::NewBan;
 pub use bots::{BotToken, NewBotToken};
 pub use channels::{ChannelUpdate, NewChannel};
+pub use file::{FILE, find};
 pub use invites::NewInvite;
 pub use link_previews::NewLinkPreview;
 pub use messages::NewMessage;
@@ -89,6 +91,16 @@ pub enum Error {
     /// Applied migrations do not match the SQL embedded in this binary.
     #[error("database migrations do not match the embedded set")]
     MigrationMismatch,
+    /// Another process, such as a server that still runs, uses the database
+    /// under its old name.
+    #[error("the database is in use, and it has to be renamed once. Stop the server and try again")]
+    RenameBusy,
+    /// Both names exist, for example after restoring an old backup over a
+    /// newer server. Neither can be chosen safely.
+    #[error(
+        "found both sideband.db and socialspeak.db in {0}. Move the one you don't want, and its -wal and -shm files, out of that folder"
+    )]
+    TwoDatabases(PathBuf),
     /// A domain value could not be decoded.
     #[error(transparent)]
     Data(#[from] ss_core::CoreError),
@@ -112,6 +124,13 @@ pub struct Pool {
 }
 
 impl Pool {
+    /// Opens the database of a data directory, and gives one from before the
+    /// rename its new name first.
+    pub async fn open_in(data_dir: &Path) -> Result<Self, Error> {
+        file::rename_old(data_dir).await?;
+        Self::open(data_dir.join(FILE)).await
+    }
+
     /// Creates the parent directory, opens `path`, and applies migrations.
     ///
     /// A second open of the same file applies nothing. The write guard is the
@@ -283,7 +302,7 @@ impl std::ops::Deref for TestPool {
 #[cfg(test)]
 pub async fn test_pool() -> Result<TestPool, Error> {
     let dir = tempfile::tempdir()?;
-    let pool = Pool::open(dir.path().join("socialspeak.db")).await?;
+    let pool = Pool::open(dir.path().join(FILE)).await?;
     Ok(TestPool { pool, _dir: dir })
 }
 
