@@ -10,3 +10,5 @@ a9e3dbffa2a1b2ca47581cf21d761a0cf9d58834:apps/desktop/src/features/chat/rich-lin
 8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/tests.rs:generic-api-key:348
 8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/feeds_tests.rs:generic-api-key:178
 8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/feeds_tests.rs:generic-api-key:199
+# Public half of the key that signs the published Krillion app file.
+d5e11871b4cdfb4bad59dc36f2a061f30972520d:scripts/app-file.test.mjs:generic-api-key:81
