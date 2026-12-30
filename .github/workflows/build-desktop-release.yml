@@ -58,31 +58,35 @@ jobs:
           RELEASE_LINUX: ${{ inputs.linux }}
         run: node scripts/release-desktop.mjs select
 
+  # These start together and collect failures. The caller publishes only when this
+  # whole workflow has passed. A failed job can be retried without the others.
   preflight:
     needs: prepare
-    strategy:
-      fail-fast: true
-      matrix:
-        check: [frontend, dependencies]
     uses: ./.github/workflows/preflight.yml
-    with:
-      only: ${{ matrix.check }}
 
-  # One fail-fast matrix spans platform checks, packaging and OS signing.
-  # Don't start expensive runners until both preflight checks have passed.
-  build:
-    name: ${{ matrix.task }}
-    needs: [prepare, preflight]
-    strategy:
-      fail-fast: true
-      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    uses: ./.github/workflows/release-task.yml
+  checks:
+    needs: prepare
+    uses: ./.github/workflows/check-platforms.yml
+
+  server:
+    if: inputs.alpha
+    needs: prepare
+    uses: ./.github/workflows/package-server.yml
+    with:
+      version: ${{ inputs.version }}
+      install_url: ${{ needs.prepare.outputs.install_url }}
+
+  packages:
+    needs: prepare
+    uses: ./.github/workflows/package-desktop.yml
+    # Only the OS signing jobs read their environment's protection policy.
     permissions:
       contents: read
       actions: read
     with:
-      task: ${{ matrix.task }}
-      packages: ${{ matrix.packages || '' }}
+      workspace_test_targets: '["x86_64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
+      matrix: ${{ needs.prepare.outputs.matrix }}
       install_url: ${{ needs.prepare.outputs.install_url }}
       version: ${{ inputs.version }}
       updates: ${{ inputs.updates }}
+      environment: ${{ inputs.updates && 'desktop-signing' || '' }}

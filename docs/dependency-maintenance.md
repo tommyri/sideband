@@ -145,11 +145,10 @@ builds do not change.
 ## CI runner time
 
 CI and releases start by hand. Only the two cache workflows on `main` start
-by themselves. Desktop releases run platform checks alongside
-Linux preflight after validating the build inputs. Packaging still waits for
-preflight and publication requires the complete build, including platform
-checks. The [fast Windows ZIP](testing-app.md#fast-windows-test-build) runs
-independently with focused checks and its own Rust cache.
+by themselves. After validating the build inputs, releases start preflight,
+platform checks and packaging together. Publication requires all of them. The
+[fast Windows ZIP](testing-app.md#fast-windows-test-build) runs independently
+with focused checks and its own Rust cache.
 
 The browser tests are split over four runners, because one after another they
 take over ten minutes. [`shard.mjs`](../apps/desktop/e2e/shard.mjs) gives each

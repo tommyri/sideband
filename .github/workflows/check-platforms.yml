@@ -3,12 +3,8 @@ name: Platform checks
 on:
   workflow_call:
     inputs:
-      only:
-        description: Release matrix entry. Standalone CI runs every check and collects failures.
-        type: string
-        default: ''
       skip:
-        description: Checks that standalone CI leaves out (media, sessions, chaos, smoke). Ignored for release matrix entries.
+        description: Checks that standalone CI leaves out (media, sessions, chaos, smoke). Releases never set this.
         type: string
         default: ''
       benchmarks:
@@ -26,12 +22,11 @@ env:
 
 jobs:
   check:
-    if: inputs.only == '' || inputs.only == 'check'
     timeout-minutes: 60
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: ${{ inputs.only != '' }}
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
@@ -70,15 +65,15 @@ jobs:
         run: cargo +nightly fmt --all -- --check
       - name: Workspace lints
         id: lints
-        run: cargo clippy --locked ${{ inputs.only == '' && '--keep-going' || '' }} --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --keep-going --workspace --all-targets -- -D warnings
       - name: Workspace tests (includes desktop)
-        # A lint failure in standalone CI must not hide an independent test failure.
-        if: success() || (!cancelled() && inputs.only == '' && steps.lints.outcome == 'failure')
-        run: cargo test --locked --workspace ${{ inputs.only == '' && '--no-fail-fast' || '' }}
+        # A lint failure must not hide an independent test failure.
+        if: success() || (!cancelled() && steps.lints.outcome == 'failure')
+        run: cargo test --locked --workspace --no-fail-fast
       # The commands below select the whole workspace so that they reuse the test
       # programs built above. Naming one package builds its dependencies again.
       - name: Repeat two-client session revocation on Windows
-        if: runner.os == 'Windows' && inputs.only == '' && !contains(inputs.skip, 'sessions')
+        if: runner.os == 'Windows' && !contains(inputs.skip, 'sessions')
         shell: bash
         run: |
           for attempt in {1..10}; do
@@ -98,7 +93,7 @@ jobs:
           dbus-run-session -- cargo test -p ss-input bind_activate_deactivate_session_loss_and_rebind -- --ignored --nocapture
           xvfb-run -a cargo test -p ss-input x11_native_key_mouse_capture_and_stop -- --ignored --nocapture
       - name: Optional media checks
-        if: runner.os != 'Windows' && (inputs.only != '' || !contains(inputs.skip, 'media'))
+        if: runner.os != 'Windows' && !contains(inputs.skip, 'media')
         uses: ./.github/actions/check-media
         with:
           benchmarks: ${{ inputs.benchmarks }}
@@ -132,7 +127,7 @@ jobs:
   # On Windows this used to add over ten minutes after the workspace tests.
   # Both jobs restore the same cache; neither saves it.
   windows-media:
-    if: inputs.only == 'windows-media' || (inputs.only == '' && !contains(inputs.skip, 'media'))
+    if: ${{ !contains(inputs.skip, 'media') }}
     name: Windows optional media checks
     timeout-minutes: 60
     runs-on: windows-2025
@@ -157,7 +152,7 @@ jobs:
   # Smoke and chaos build without a cache. Neither is ever the last job to
   # finish, and their caches would take 1.3 GB of the repository's 10 GB.
   smoke:
-    if: inputs.only == 'smoke' || (inputs.only == '' && !contains(inputs.skip, 'smoke'))
+    if: ${{ !contains(inputs.skip, 'smoke') }}
     timeout-minutes: 45
     name: container smoke
     runs-on: ubuntu-24.04
@@ -175,7 +170,7 @@ jobs:
         run: bash deploy/smoke.sh
 
   reconnect-chaos:
-    if: inputs.only == 'reconnect-chaos' || (inputs.only == '' && !contains(inputs.skip, 'chaos'))
+    if: ${{ !contains(inputs.skip, 'chaos') }}
     timeout-minutes: 30
     name: reconnect chaos
     runs-on: ubuntu-24.04
