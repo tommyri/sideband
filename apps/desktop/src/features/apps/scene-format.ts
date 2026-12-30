@@ -15,7 +15,15 @@ interface Placed {
   matrix: Matrix
   fade: number
   moves?: 'travel' | 'enter'
+  /** How long it waits before it moves, and how long that takes. In milliseconds. */
+  waits?: number
+  takes?: number
 }
+
+/** How something moves. What is inside a group moves as the group does. */
+type Moves = Pick<Placed, 'moves' | 'waits' | 'takes'>
+const movesOf = ({ moves, waits, takes }: Moves): Moves =>
+  moves ? { moves, ...(waits && { waits }), ...(takes && { takes }) } : {}
 
 /** Something with a name that shows when someone points at it. */
 export interface Touch {
@@ -71,8 +79,10 @@ const MAX_SHAPES = 1000
 const MAX_FRONT = 200
 const MAX_DEPTH = 20
 const MAX_NUMBER = 100000
+/** The longest that something waits, and the longest it moves. */
+const MAX_MOVE_MS = 5000
 
-const PLACE = ['id', 'x', 'y', 'turn', 'size', 'fade', 'moves', 'fallback']
+const PLACE = ['id', 'x', 'y', 'turn', 'size', 'fade', 'moves', 'waits', 'takes', 'fallback']
 const TOUCH = ['says', 'more', 'does', 'with']
 const PAINT = ['fill', 'line', 'thick']
 const FIELDS: Record<string, string[]> = {
@@ -119,7 +129,7 @@ function numbers(part: Raw, name: string, at: string, like: string): number[] {
   return value as number[]
 }
 
-function color(part: Raw, name: string, at: string): string {
+export function color(part: Raw, name: string, at: string): string {
   const value = text(part, name, at)
   if (value && !COLOR.test(value))
     throw new Error(`${at}.${name} must be a colour such as #ffcf70.`)
@@ -151,12 +161,14 @@ export function checkScene(part: Raw, at: string, add: () => void): Scene {
     const [cos, sin] = [Math.cos(turn) * size, Math.sin(turn) * size]
     const [mx, my] = middle
     const moves = text(from, 'moves', at)
+    const time = (name: string) => Math.min(MAX_MOVE_MS, number(from, name, at, 0, 0))
+    const [waits, takes] = [time('waits'), time('takes')]
     return {
       key: id ? `id ${id}` : key,
       matrix: [cos, sin, -sin, cos, x + mx - cos * mx + sin * my, y + my - sin * mx - cos * my],
       fade: Math.min(1, number(from, 'fade', at, 1, 0)),
       // An unknown reason means a newer app. It shows without moving.
-      ...(moves === 'travel' || moves === 'enter' ? { moves } : {}),
+      ...(moves === 'travel' || moves === 'enter' ? movesOf({ moves, waits, takes }) : {}),
     }
   }
 
@@ -183,7 +195,7 @@ export function checkScene(part: Raw, at: string, add: () => void): Scene {
     parts: Data,
     at: string,
     path: string,
-    outer: { matrix: Matrix; fade: number; moves?: 'travel' | 'enter' },
+    outer: { matrix: Matrix; fade: number } & Moves,
     inside: boolean,
     depth: number,
   ): Shape[] => {
@@ -202,13 +214,12 @@ export function checkScene(part: Raw, at: string, add: () => void): Scene {
       const stand = (placed: Placed, what: DistributiveOmit<Front, keyof Placed>) => {
         if (front.length >= MAX_FRONT)
           throw new Error(`A scene can have ${MAX_FRONT} labels and people.`)
-        const moves = placed.moves ?? outer.moves
         front.push({
           ...what,
           key: placed.key,
           matrix: join(outer.matrix, placed.matrix),
           fade: outer.fade * placed.fade,
-          ...(moves && { moves }),
+          ...movesOf(placed.moves ? placed : outer),
         })
         return undefined
       }
@@ -244,11 +255,10 @@ export function checkScene(part: Raw, at: string, add: () => void): Scene {
         case 'group': {
           const placed = place(part, at, key, [0, 0])
           const touched = touch(part, at, inside)
-          const moves = placed.moves ?? outer.moves
           const own = {
             matrix: join(outer.matrix, placed.matrix),
             fade: outer.fade * placed.fade,
-            ...(moves && { moves }),
+            ...movesOf(placed.moves ? placed : outer),
           }
           const within = inside || !!touched.touch
           const inner = list(field(part, 'group'), `${at}.group`, key, own, within, depth + 1)

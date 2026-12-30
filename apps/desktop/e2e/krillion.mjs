@@ -42,8 +42,6 @@ const OWN = [
   ['Tokyo', 10],
 ]
 const dive = (who, points = POINTS[who]) => ({
-  dive: 1,
-  score: points.reduce((a, b) => a + b, 0),
   prompts: points.map((points, i) => ({ answer: ANSWERS[who][i], points })),
 })
 
@@ -97,9 +95,7 @@ async function open(t, { size = 'desktop', theme } = {}) {
   const field = (name) => form.getByRole('textbox', { name, exact: true })
   const today = await page.evaluate(() => server.today())
   const number = (Date.parse(today) - START) / 86_400_000 + 1
-  const fill = async (score = 175, rounds = OWN) => {
-    await field('Dive').fill(`${number}`)
-    await field('Score').fill(`${score}`)
+  const fill = async (rounds = OWN) => {
     for (const [i, [answer, points]] of rounds.entries()) {
       await field(`Round ${i + 1}, Answer`).fill(answer)
       await field(`Round ${i + 1}, Points`).fill(`${points}`)
@@ -130,16 +126,18 @@ describe('Krillion', () => {
       await form.getByText('Only people who have added theirs can see it').waitFor()
       await shot('empty')
       await button('Share dive').click()
-      await status('Dive must be filled in.')
-      assert.equal(await field('Dive').evaluate((at) => at === document.activeElement), true)
-      await fill(175, OWN.with(3, ['sparrow', 10]))
-      await status('Rounds add up to 155. The score is 175.')
+      await status('Round 1: Points must be filled in.')
+      const first = field('Round 1, Points')
+      assert.equal(await first.evaluate((at) => at === document.activeElement), true)
+      await fill(OWN.with(3, ['sparrow', 101]))
+      await field('Round 4, Points').blur()
+      await status('Round 4: Points must be from 0 to 100.')
       await shot('wrong')
       // It can't be sent like this.
       await button('Share dive').click()
       assert.equal(await count(page), 0)
       await field('Round 4, Points').fill('30')
-      await status('Rounds match the score')
+      await status('That makes 175 points, 1,750 m down')
       await form.getByRole('button', { name: /Only people who/ }).click()
       await form.getByText('Mina and Owen').waitFor()
       await shot('who')
@@ -150,7 +148,7 @@ describe('Krillion', () => {
       await page.keyboard.press('Escape')
       await form.waitFor({ state: 'hidden' })
       await button('Add my dive').click()
-      assert.equal(await field('Score').inputValue(), '175')
+      assert.equal(await field('Round 3, Answer').inputValue(), 'Zaptec')
 
       await page.evaluate(() => (server.fails = { code: 'timeout', message: 'timeout' }))
       await button('Share dive').click()
@@ -160,6 +158,15 @@ describe('Krillion', () => {
       await form.waitFor({ state: 'hidden' })
       assert.equal(await count(page), 1)
       await page.getByRole('tab', { name: 'Depth' }).waitFor()
+      // Everyone sinks from the surface, and the deepest arrives last.
+      const deep = (name) =>
+        page
+          .locator('.scene-person', { hasText: name })
+          .evaluate((at) => at.getBoundingClientRect().y)
+      const early = await deep('M')
+      await page.locator('.scene:not([data-moving])').waitFor()
+      assert.ok((await deep('M')) > early + 100)
+      assert.ok((await deep('M')) > (await deep('J')))
       await shot('depth')
       await page.getByRole('tab', { name: 'Catch' }).click()
       const row = page.getByRole('row').filter({ hasText: 'Jason and Lucia' })
@@ -171,8 +178,7 @@ describe('Krillion', () => {
       await form.getByText('Others have already seen your dive').waitFor()
       await field('Round 1, Answer').fill('Trifle')
       await field('Round 1, Points').fill('85')
-      await field('Score').fill('260')
-      await status('Rounds match the score')
+      await status('That makes 260 points, 2,600 m down')
       await shot('fix')
       await button('Save changes').click()
       await form.waitFor({ state: 'hidden' })
@@ -218,7 +224,7 @@ describe('Krillion', () => {
     await button('Copied').waitFor()
     assert.match(
       await page.evaluate(() => navigator.clipboard.readText()),
-      /^Dive: \d+\nScore: 175\nRounds:\n1\. Answer: , Points: 0\n2\. Answer: Jason and Lucia, Points: 30/,
+      /^Rounds:\n1\. Answer: , Points: 0\n2\. Answer: Jason and Lucia, Points: 30/,
     )
     await button(`See dive ${number}`).click()
     await form.waitFor({ state: 'hidden' })

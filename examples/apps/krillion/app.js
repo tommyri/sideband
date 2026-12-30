@@ -34,6 +34,9 @@ const RARE = [
 ]
 const color = (points) => RARE.find(([from]) => points >= from)[1]
 
+/** How long the deepest dive takes when it shows for the first time. */
+const SINK_MS = 2800
+
 /** The top of a wave, and everything below it. It goes on past both edges. */
 const swell = (y, phase, height) => {
   let path = `M-1600 ${y}`
@@ -110,6 +113,8 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
   // As deep as the deepest dive, so that everyone stays in the picture.
   const deepest = Math.max(300, ...dives.all.map((dive) => Math.ceil(total(dive) / 100) * 100))
   const depth = (points) => SURFACE + 14 + ((FLOOR - SURFACE - 14) * points) / deepest
+  // Everyone sinks as fast, so the deepest comes last. Later on, nobody waits.
+  const sink = (points) => (round.open ? (SINK_MS * points) / deepest : 0)
   const marks = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => i * (deepest > 400 ? 200 : 100))
   const scale = marks
     .filter((mark) => mark <= deepest)
@@ -144,7 +149,7 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
           fade: 0.45,
         },
         above(says, SURFACE - 62, 'note'),
-        { person: by, id: by, x, y: SURFACE - 6, wide: 48, more: says },
+        { person: by, id: by, x, y: SURFACE - 6, wide: 48, more: says, moves: 'travel' },
       ]
     }
     let sum = 0
@@ -166,6 +171,10 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
         fill: own ? '#ff766d' : '#f2f5f6',
       },
       {
+        // Not before they are there, or it would tell how deep they go.
+        id: `${id} rope`,
+        moves: 'enter',
+        waits: sink(score),
         box: [1.5, depth(score) - SURFACE],
         x: x - 0.75,
         y: SURFACE,
@@ -187,10 +196,17 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
             says: answer || 'No answer typed in',
             more: `Round ${i + 1}, ${points} points`,
             moves: 'enter',
+            waits: sink(sum),
+            takes: 250,
           }
         )
       }),
-      above(`${score}`, SURFACE - 34, 'strong'),
+      {
+        ...above(`${score}`, SURFACE - 34, 'strong'),
+        id: `${id} score`,
+        moves: 'enter',
+        waits: sink(score),
+      },
       changed && above(`Changed ${time(changed)}`, SURFACE - 58, 'note'),
       {
         person: by,
@@ -200,6 +216,7 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
         wide: 48,
         more: metres(score),
         moves: 'travel',
+        takes: sink(score),
       },
     ]
   })
@@ -263,6 +280,11 @@ const catches = ({ dives, me, round }) => {
       ? [mine, ...dives.all.filter(({ by }) => by !== me)]
       : dives.all
   const tables = []
+  /** The most points in each round. Nothing stands out when everyone got the same. */
+  const best = ROUNDS.map((n) => {
+    const all = dives.all.map(({ prompts }) => prompts[n].points)
+    return new Set(all).size > 1 ? Math.max(...all) : Infinity
+  })
   for (let i = 0; i < order.length; i += BESIDE) tables.push(order.slice(i, i + BESIDE))
   return tables.map((some, i) => ({
     title: i ? 'More of the catch' : `The catch in dive ${number(round)}`,
@@ -288,15 +310,17 @@ const catches = ({ dives, me, round }) => {
           const { answer, points } = prompts[n]
           const says = [
             points,
-            points === 100 && 'One in a krillion',
+            points === 100 ? 'One in a krillion' : points === best[n] && 'Best',
             by !== me && mine && same(answer, mine.prompts[n].answer) && 'Same as you',
           ]
           return {
+            marked: points === best[n],
             column: [
               { text: answer || 'No answer', as: answer ? 'strong' : 'note' },
               {
                 text: says.filter((part) => part !== false && part !== undefined).join(' · '),
                 as: 'note',
+                dot: points > 0 ? color(points) : '',
               },
             ],
           }
@@ -313,8 +337,6 @@ app({
   data: {
     dives: {
       list: {
-        dive: { number: 'Dive', min: 1 },
-        score: { number: 'Score', min: 0, max: 700 },
         prompts: {
           rows: 'Rounds',
           one: 'Round',
@@ -336,15 +358,10 @@ app({
     dive: {
       adds: 'dives',
       title: 'Add your dive',
-      says: 'Type what Krillion showed you.',
+      says: 'Type your answers and what each was worth.',
       send: 'Share dive',
       fix: 'Fix your dive',
-      check: (dive, { round }) => {
-        if (dive.dive !== number(round)) return `Today’s dive is ${number(round)}.`
-        const sum = total(dive)
-        if (sum !== dive.score) return `Rounds add up to ${sum}. The score is ${dive.score}.`
-        return { good: 'Rounds match the score' }
-      },
+      check: (dive) => ({ good: `That makes ${total(dive)} points, ${metres(total(dive))} down` }),
     },
   },
   view: (data) => {
@@ -370,13 +387,10 @@ app({
     }
     const play = { button: 'Play Krillion', link: 'https://krillion.io' }
     const sceneNow = depths(data, waiting, sealed)
+    const add = { button: 'Add my dive', form: 'dive', main: true }
+    // The same part as below, so that everyone sinks from here when it opens.
     if (sealed)
-      return [
-        {
-          row: [name, play, { button: 'Add my dive', form: 'dive', main: true }],
-        },
-        sceneNow,
-      ]
+      return [{ start: [name], tabs: [{ tab: 'Depth', parts: [sceneNow] }], end: [play, add] }]
     if (!dives.all.length) return [{ row: [name] }, sceneNow]
     return [
       {

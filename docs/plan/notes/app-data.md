@@ -55,6 +55,7 @@ nobody can rewrite the words. Everyone sees a change at once.
 ```js
 const START = Date.parse("2026-07-16");
 const number = (round) => (Date.parse(round.day) - START) / 86400000 + 1;
+const total = ({ prompts }) => prompts.reduce((sum, { points }) => sum + points, 0);
 
 app({
   format: 1,
@@ -63,8 +64,6 @@ app({
   data: {
     dives: {
       list: {
-        dive: { number: "Dive", min: 1 },
-        score: { number: "Score", min: 0, max: 700 },
         prompts: {
           rows: "Rounds",
           one: "Round",
@@ -86,15 +85,10 @@ app({
     dive: {
       adds: "dives",
       title: "Add your dive",
-      says: "Type what Krillion showed you.",
+      says: "Type your answers and what each was worth.",
       send: "Share dive",
       fix: "Fix your dive",
-      check: (dive, { round }) => {
-        if (dive.dive !== number(round)) return `Today’s dive is ${number(round)}.`;
-        const sum = dive.prompts.reduce((all, { points }) => all + points, 0);
-        if (sum !== dive.score) return `The rounds add up to ${sum}, not ${dive.score}.`;
-        return { good: "Rounds match the score" };
-      },
+      check: (dive) => ({ good: `That makes ${total(dive)} points` }),
     },
   },
   view: ({ where, round, dives }) => {
@@ -106,7 +100,7 @@ app({
       { earlier: `Dive ${number(round)}`, says: `${dives.who.length} of ${all} have dived` },
       round.open && !mine && { button: "Add my dive", form: "dive", main: true },
       round.open && mine && { button: "Fix my dive", form: "dive", id: mine.id },
-      ...dives.all.map((dive) => ({ row: [{ person: dive.by }, { text: `${dive.score * 10} m` }] })),
+      ...dives.all.map((dive) => ({ row: [{ person: dive.by }, { text: `${total(dive) * 10} m` }] })),
     ];
   },
 });

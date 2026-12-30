@@ -38,7 +38,8 @@ export function AppTabs({
     <div className="app-tabs">
       <div className="app-bar">
         {start}
-        <div role="tablist" onKeyDown={keys}>
+        {/* One tab leaves nothing to choose. */}
+        <div role="tablist" hidden={labels.length < 2} onKeyDown={keys}>
           {labels.map((label, index) => (
             <button
               key={label}

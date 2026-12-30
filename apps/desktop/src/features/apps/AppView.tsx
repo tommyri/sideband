@@ -1,7 +1,7 @@
 // Draws what an app shows (#244). Text and buttons look like the rest of
 // Sideband. Inside a scene, the author decides.
 import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { errorText, openChatLink } from '../chat/api'
 import { CardButton } from '../chat/AppCard'
 import { AppPerson } from './AppPerson'
@@ -55,6 +55,8 @@ export function AppView({
             key={at}
             className="card-text"
             data-style={part.style}
+            data-dot={(part.dot && !failed) || undefined}
+            style={part.dot ? ({ '--dot': part.dot } as CSSProperties) : undefined}
             data-failed={failed || undefined}
             role={failed ? 'alert' : undefined}
             dir="auto"

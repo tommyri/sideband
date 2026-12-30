@@ -47,7 +47,12 @@ export function AppTable({
             {rows.map((row, y) => (
               <tr key={y}>
                 {row.map((cell, x) => (
-                  <td key={x} data-number={numbers[x] || undefined} dir="auto">
+                  <td
+                    key={x}
+                    data-number={numbers[x] || undefined}
+                    data-marked={(cell?.kind === 'column' && cell.marked) || undefined}
+                    dir="auto"
+                  >
                     {cell ? (
                       cell.kind === 'plain' ? (
                         cell.text

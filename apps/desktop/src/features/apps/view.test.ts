@@ -233,3 +233,12 @@ it('reads forms, days and people above columns', () => {
   ])
   expect(why([{ button: 'Fix', form: 'dive', does: 'fix' }])).not.toBe('accepted')
 })
+
+it('reads a dot before a text and a cell that stands out', () => {
+  const column = { column: [{ text: '85', dot: '#b79bff' }], marked: true }
+  expect(checkView([{ title: 'Catch', table: [[column]] }])).toMatchObject([
+    { rows: [[{ kind: 'column', marked: true, parts: [{ text: '85', dot: '#b79bff' }] }]] },
+  ])
+  expect(why([{ text: 'a', dot: 'red' }])).toBe('view[0].dot must be a colour such as #ffcf70.')
+  expect(why([{ column: [], marked: 1 }])).toBe('view[0].marked must be true or false.')
+})

@@ -16,14 +16,16 @@ import {
   type OpensForm,
   type Raw,
 } from './check'
-import { checkScene, type Scene } from './scene-format'
+import { checkScene, color, type Scene } from './scene-format'
 
 /** A part that is safe to draw. */
 export type AppPart =
-  | { kind: 'text'; text: string; style: CardText }
+  /** `dot` is the colour of a dot before it. */
+  | { kind: 'text'; text: string; style: CardText; dot?: string }
   | { kind: 'link'; label: string; link: string }
   | { kind: 'action'; label: string; main: boolean; action: Action | OpensForm }
-  | { kind: 'row' | 'column'; parts: AppPart[] }
+  /** `marked` makes a cell in a table stand out. */
+  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean }
   | { kind: 'scene'; scene: Scene }
   | PersonPart
   | {
@@ -54,7 +56,7 @@ export type Cell =
   | { kind: 'plain'; text: string }
   | Extract<AppPart, { kind: 'text' | 'action' | 'link' | 'person' }>
   /** Texts below each other. */
-  | { kind: 'row' | 'column'; parts: AppPart[] }
+  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean }
 
 /** What stands below the app's name in the channel list. */
 export interface Line {
@@ -74,10 +76,10 @@ const MAX_ROWS = 200
 
 const STYLES: Record<string, CardText> = { title: 'title', note: 'note', strong: 'strong' }
 const FIELDS: Record<string, string[]> = {
-  text: ['text', 'as', 'fallback'],
+  text: ['text', 'as', 'dot', 'fallback'],
   button: ['button', 'link', 'does', 'with', 'form', 'id', 'main', 'fallback'],
   row: ['row', 'fallback'],
-  column: ['column', 'fallback'],
+  column: ['column', 'marked', 'fallback'],
   scene: ['scene', 'title', 'says', 'shows', 'color', 'fallback'],
   person: ['person', 'fallback'],
   tabs: ['tabs', 'start', 'end', 'fallback'],
@@ -120,8 +122,9 @@ export function checkView(view: Data): AppPart[] {
     switch (kind) {
       case 'text': {
         const shown = text(part, 'text', at)
+        const dot = color(part, 'dot', at)
         return shown.trim()
-          ? { kind, text: shown, style: (style && STYLES[style]) || 'body' }
+          ? { kind, text: shown, style: (style && STYLES[style]) || 'body', ...(dot && { dot }) }
           : undefined
       }
       case 'button':
@@ -131,7 +134,9 @@ export function checkView(view: Data): AppPart[] {
       case 'row':
       case 'column': {
         const parts = list(field(part, kind), `${at}.${kind}`, depth + 1)
-        return parts.length ? { kind, parts } : undefined
+        const marked = field(part, 'marked') ?? false
+        if (typeof marked !== 'boolean') throw new Error(`${at}.marked must be true or false.`)
+        return parts.length ? { kind, parts, ...(marked && { marked }) } : undefined
       }
       case 'person': {
         const user = text(part, 'person', at)

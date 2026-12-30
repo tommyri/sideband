@@ -60,7 +60,7 @@ A view is a list of these. They can be put inside each other freely.
 
 | Part                                  | What it is                                                                                                                                                                                        |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{ text: 'Hello' }`                   | `as`: `title`, `strong` or `note`.                                                                                                                                                                |
+| `{ text: 'Hello' }`                   | `as`: `title`, `strong` or `note`. `dot` is the colour of a dot before it.                                                                                                                        |
 | `{ button: 'Feed', does: 'feed' }`    | Runs an action. `with` is a value for it, and `main: true` gives it colour. Or `link`, an https address, or `form`, [a form](app-data.md#forms) of the app, with the `id` of an entry it changes. |
 | `{ row: […] }`, `{ column: […] }`     | Beside each other, or below each other.                                                                                                                                                           |
 | `{ scene: […], … }`                   | A picture of your own. See the [scene format](scene-format.md).                                                                                                                                   |
@@ -87,6 +87,8 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 - `start` stands before the tabs. It's for `earlier` or a short name.
 - `end` stands at the other end of the bar on every tab. It's for a short note and the most important buttons.
 - Two tabs can't have the same name.
+- With only one tab, the bar shows what is in `start` and `end`. A scene in it goes on when there are more tabs
+  later, so things can move from one picture to the next.
 
 ### Tables and lists
 
@@ -97,6 +99,7 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 - `title` is required, and `says` is a second line.
 - A column's name can be `{ person }` instead of a text.
 - A cell is a text, a number, `{ person }`, `{ text, as }`, a button, or a `column` of texts. An empty one shows “–”.
+- `{ column: […], marked: true }` makes a cell stand out. Say why in words too.
 - Columns that only hold numbers stand to the right.
 - **Without `columns` it's a plain list.** That fits beside chat.
 
