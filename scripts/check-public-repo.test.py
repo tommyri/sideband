@@ -42,8 +42,8 @@ class Violation(unittest.TestCase):
     def test_only_the_single_design_source_has_a_larger_budget(self) -> None:
         workspace = "docs/design/Sideband workspace.figcraft"
         mib = 1024 * 1024
-        self.assertIsNone(check.violation(workspace, 64 * mib))
-        self.assertIn("64 MiB", check.violation(workspace, 64 * mib + 1))
+        self.assertIsNone(check.violation(workspace, 80 * mib))
+        self.assertIn("80 MiB", check.violation(workspace, 80 * mib + 1))
         self.assertFlagged("docs/design/Copy.figcraft")
         self.assertFlagged("other/Sideband workspace.FIGCRAFT")
         for name in ["docs/design/preview.png", "crates/ss-audio/tests/fixtures/speech.wav"]:
