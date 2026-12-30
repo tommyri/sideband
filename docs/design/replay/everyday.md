@@ -6,9 +6,9 @@ All screens use sample data. Each path shows specific decisions, with some surro
 
 ## Suggested walkthrough
 
-1. **Chat and friends.** Compare **Together · Night Shift** at both sizes. Choose a recent channel or open Green Room chat. Opening a room leaves voice off. On Welcome press **Q** to see the quiet server, then **Q** again to return. From Green Room choose **Join voice**, press **W** for **Together · In a call**, then open **#general**. Select the room name in the dock to return to the people grid. Welcome uses only recent visible channel messages and room membership the viewer can see. Omit private conversations and suppress previews while sharing. Press **N** for a first conversation. When no messages are available, the rows invite the member to chat in visible text channels. Press **P** to see the overview below the published content, preserving its order and shortcuts.
-2. **Switch voice.** Check which room is open and which room can hear you. Choose **Switch voice to Backstage**. For an ordinary join, start from Welcome and open Green Room chat. Choose **Join voice**, select Alex to simulate speech, or mute and unmute using the dock. **S** from Voice activation opens the switch example. Before joining, **L** shows listen-only permissions and **K** shows a missing push-to-talk key. In the latter, join silently, choose **Set up key**, select the field twice to simulate Mouse 4, then **Apply**.
-3. **Resume a draft.** Choose **Join voice** with text in the composer. The people view keeps the draft private. Select **Resume draft**, close the panel, reopen it and choose **Send**. Check that only one set of call controls remains visible.
+1. **Chat and friends.** Compare **Together · Night Shift** at both sizes. Choose a recent channel or open Green Room chat. Opening a room leaves voice off. On Welcome press **Q** to see the quiet server, then **Q** again to return. From Green Room choose **Join voice**, press **W** for **Together · In a call**, then open **#general**. Select the room name in the voice bar to return to the room’s chat. Welcome uses only recent visible channel messages and room membership the viewer can see. Omit private conversations and suppress previews while sharing. Press **N** for a first conversation. When no messages are available, the rows invite the member to chat in visible text channels. Press **P** to see the overview below the published content, preserving its order and shortcuts.
+2. **Switch voice.** Check which room is open and which room can hear you. Choose **Switch voice to Backstage**. For an ordinary join, start from Welcome and open Green Room chat. Choose **Join voice**. The room’s chat stays in the main area. Select Alex in Channels to simulate speech, or mute and unmute using the dock. **S** from Voice activation opens the switch example. Before joining, **L** shows listen-only permissions and **K** shows a missing push-to-talk key. In the latter, join silently, choose **Set up key**, select the field twice to simulate Mouse 4, then **Apply**.
+3. **Resume a draft.** Choose **Join voice** with text in the composer. The draft stays in the message box. Choose **Send**. On desktop, **People with a draft waiting** shows **Resume draft**, which opens the chat beside the people. Check that only one set of call controls remains visible.
 4. **Interrupted call.** Press **Right Arrow** to lose the connection, again to restore chat and again for manual rejoin. Compare **Rejoin voice** with **Dismiss**. Try sending the reply while voice waits. For an automatic return press **A** while retrying. Leave during the retry to cancel. The example starts muted.
 5. **Compact controls.** Compare compact with **125%** using **Z**. At 125% the logical viewport measures 608 × 480. Select the room name or press **F** to show the full name. Press **Escape** to return. Check Send and Leave voice at the right edge.
 6. **Keyboard and search.** From general press **Tab** and **Enter** to focus the message box. Select the field or press **Enter** to insert the sample greeting, then **Send**. Try Search, select the search field for the example query and open the result. Compare the server label in a direct message using the interaction plan.
@@ -25,6 +25,8 @@ All screens use sample data. Each path shows specific decisions, with some surro
 ## Replay
 
 The shared workspace already contains these approved sections. To replay from a base that predates them, run `python3 -B docs/design/replay/everyday.py --check` at the repository root to validate links and text bounds in memory. Then run with `--approve` in place of `--check` to place the sections and their flows on the themed pages. Keep existing review threads and never merge workspace binaries.
+
+[chat-first-windows.py](chat-first-windows.py) redrew these sections on 2026-12-30: room chat first after joining, and Channels beside the conversation in every compact frame. If you replay everyday.py on an older base, run that script after it.
 
 ## Frame index
 
@@ -150,6 +152,34 @@ Each heading gives the page and section. The two Welcome variants use the same d
 - Find messages · compact
 - Search for ridge · desktop
 - Search for ridge · compact
+
+### Chat and voice → People in voice
+
+- People in voice · desktop
+- People in voice · compact
+- People with a draft waiting · desktop
+- People with a draft waiting · compact
+- Chat icon on hover · desktop
+- Chat icon on hover · compact
+
+### Chat and voice → New messages line
+
+- New messages · desktop
+- New messages · compact
+- New messages · seen · desktop
+- New messages · seen · compact
+
+### Chat and voice → Small windows
+
+- Channels collapsed · compact
+- Channels · 380 × 600
+- Read general · 380 × 600
+- Green Room chat · 380 × 600
+- People in voice · 380 × 600
+- Watch with chat · 380 × 600
+- Settings · 380 × 600
+- Server administration · 380 × 600
+- Set up key · 380 × 600
 
 ### Settings → Save and apply · #169
 
