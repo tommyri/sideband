@@ -1165,6 +1165,11 @@ stays hidden from others until they have added theirs, also from administrators.
 If the server doesn’t answer, choose **Try again**: it is never added twice. If
 the day ends while you type, you can copy what you typed.
 
+In some apps you can paste screenshots instead of typing, drop them on the form or
+choose them as files. Your own computer reads the text and fills in the form.
+The pictures aren’t sent to anyone. Look over what it found before you share it.
+Removing a picture keeps what was filled in.
+
 The arrows beside a day or a round show earlier ones.
 
 ## For administrators

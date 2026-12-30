@@ -54,11 +54,15 @@ main() {
     forbid ss-video "$bad"
   done
 
-  for bad in ss-cli ss-server; do
+  for bad in ss-core ss-proto ss-net ss-audio ss-input ss-video ss-client-core ss-cli ss-server; do
+    forbid ss-reader "$bad"
+  done
+
+  for bad in ss-reader ss-cli ss-server; do
     forbid ss-client-core "$bad"
   done
 
-  for bad in ss-audio ss-input ss-video ss-client-core ss-cli; do
+  for bad in ss-audio ss-input ss-video ss-reader ss-client-core ss-cli; do
     forbid ss-server "$bad"
   done
 

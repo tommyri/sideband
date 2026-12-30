@@ -40,6 +40,9 @@ Tauri moved to 2.13 on the same day. Its Rust crates, `@tauri-apps/api` and
 that Tauri uses, so move them together. Verify window state, the tray, file
 dialogs, screen sharing and packaging after each such update.
 
+`rten` runs the two models that read screenshots in apps (`crates/ss-reader`). Its
+tests read real pictures, so they show whether an update still reads them.
+
 `hang`, `moq-net` and `moq-video` moved to 0.22 on 2026-12-28. Their public types
 come from each other, so move them together. `moq-video` ends a capture when its
 source changes size, and its encoders refuse a picture in another color space.

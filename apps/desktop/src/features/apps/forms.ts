@@ -18,13 +18,26 @@ export interface Form {
   asks: [string, Field][]
   /** The app looks at what is typed. */
   checks: boolean
+  /** What to paste, when the app can read it from pictures. */
+  pictures: string
 }
 
 /** What is in the fields: text as typed, a switch, or rows of those. */
 export type Typed = Record<string, string | boolean | Row[]>
 export type Row = Record<string, string | boolean>
 
-const PARTS = ['adds', 'changes', 'title', 'says', 'asks', 'send', 'fix', 'check']
+const PARTS = [
+  'adds',
+  'changes',
+  'title',
+  'says',
+  'asks',
+  'send',
+  'fix',
+  'check',
+  'reads',
+  'pictures',
+]
 const MAX_NUMBER = Number.MAX_SAFE_INTEGER
 export const MAX_ROWS = 50
 
@@ -67,6 +80,8 @@ export function readForm(raw: Data, rules: Rules | undefined, name: string): For
     fix: line(raw, 'fix', at, 60) || title,
     asks,
     checks: field(raw, 'check') === true,
+    pictures:
+      field(raw, 'reads') === true ? line(raw, 'pictures', at, 60) || 'Paste a picture' : '',
   }
 }
 
@@ -228,6 +243,61 @@ export function readVerdict(answer: Data): Verdict {
   if (isRaw(answer) && typeof answer.good === 'string' && Object.keys(answer).length === 1)
     return { good: true, says: cut(answer.good) }
   throw new Error('A check must return what is wrong as text, { good: "…" } or nothing.')
+}
+
+/** What the app found in the pictures. */
+export interface Found {
+  typed: Typed
+  says: string
+  /** It can't use them. */
+  bad: boolean
+  /** For its own check. Sideband doesn't look at it. */
+  kept: Data
+}
+
+/** Puts what the app found into what is typed. What it didn't find stays. */
+export function readFound(answer: Data, asks: Form['asks'], typed: Typed): Found {
+  if (answer === null) return { typed, says: '', bad: false, kept: null }
+  if (typeof answer === 'string') return { typed, says: cut(answer), bad: true, kept: null }
+  const wrong = 'reads must return what is wrong as text, or { fill, says, keep }.'
+  if (
+    !isRaw(answer) ||
+    Object.keys(answer).some((name) => !['fill', 'says', 'keep'].includes(name))
+  )
+    throw new Error(wrong)
+  const fill = field(answer, 'fill') ?? {}
+  if (!isRaw(fill)) throw new Error(wrong)
+  const values = (fields: [string, Field][], from: Raw, old: Row): Row =>
+    Object.fromEntries(
+      fields.map(([name, inner]) => {
+        const value = field(from, name)
+        return [
+          name,
+          value === null || typeof value === 'object' ? old[name]! : shown(inner, value),
+        ]
+      }),
+    )
+  const next = asks.map(([name, inner]) => {
+    const old = typed[name]!
+    if (!Array.isArray(old)) return [name, values([[name, inner]], fill, { [name]: old })[name]!]
+    const rows = field(fill, name)
+    if (!Array.isArray(rows)) return [name, old]
+    const count = inner.count ?? Math.min(MAX_ROWS, Math.max(old.length, rows.length))
+    const of = Object.entries(inner.of ?? {})
+    return [
+      name,
+      Array.from({ length: count }, (_, at) => {
+        const [row, before] = [rows[at] ?? null, old[at] ?? newRow(inner)]
+        return isRaw(row) ? values(of, row, before) : before
+      }),
+    ]
+  })
+  return {
+    typed: Object.fromEntries(next) as Typed,
+    says: cut(line(answer, 'says', 'reads', 200)),
+    bad: false,
+    kept: field(answer, 'keep'),
+  }
 }
 const cut = (text: string) => line({ text }, 'text', 'check', 200)
 

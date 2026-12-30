@@ -56,7 +56,9 @@
 .app-form-body {
   flex: 0 1 auto;
   min-height: 0;
-  padding: 0 23px;
+  /* Room for the ring around what has the focus. */
+  margin-top: -4px;
+  padding: 4px 23px 0;
   overflow-y: auto;
 }
 .app-form-fields {
@@ -113,6 +115,76 @@
 }
 .app-form :is(input, select, textarea)[aria-invalid] {
   border-color: var(--alert);
+}
+
+/* Pictures the app can read */
+.app-form-pictures {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.app-form-pictures > * {
+  position: relative;
+  width: 126px;
+  height: 84px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+}
+.app-form-pictures img {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  object-fit: cover;
+  object-position: top;
+}
+.app-form-pictures [data-reading] img {
+  opacity: 0.5;
+}
+.app-form-pictures .app-form-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  background: var(--panel);
+  color: var(--text);
+}
+.app-form-pictures > label {
+  display: flex;
+  flex: 1 1 126px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+}
+.app-form-pictures > label:hover {
+  background: var(--panel-hover);
+}
+.app-form-pictures > label:focus-within {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.app-form-pictures > label > input {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.app-form-pictures :is(strong, small) {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-form-pictures small {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 /* Rows: one line for each, and every cell can be typed in. */
@@ -364,13 +436,24 @@
     grid-template-columns: 136px minmax(0, 1fr);
     grid-auto-flow: dense;
     align-content: start;
+    row-gap: 0;
+  }
+  .app-form-body[data-rows] > .app-form-fields > :is(label, .app-form-pictures) {
+    grid-column: 1;
   }
   .app-form-body[data-rows] > .app-form-fields > label {
-    grid-column: 1;
+    margin-bottom: 12px;
   }
   .app-form-body[data-rows] > .app-form-fields > fieldset {
     grid-column: 2;
     grid-row: 1 / span 20;
+  }
+  .app-form-body[data-rows] .app-form-pictures {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .app-form-body[data-rows] .app-form-pictures > label {
+    flex: none;
   }
   .app-form header {
     padding-bottom: 8px;

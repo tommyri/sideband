@@ -11,7 +11,8 @@ import { checkLine, checkView, type AppPart, type Line } from './view'
 
 export type Question =
   | { kind: 'view'; data: Data }
-  | { kind: 'act' | 'check'; name: string; data: Data; value: Data }
+  | { kind: 'act' | 'read'; name: string; data: Data; value: Data }
+  | { kind: 'check'; name: string; data: Data; value: Data; kept: Data }
   | { kind: 'form'; name: string }
 
 export interface RunningApp {
@@ -25,8 +26,10 @@ export interface RunningApp {
   act(name: string, data: Data, value?: Data): Promise<Data>
   /** What a form asks for, as the app wrote it. */
   form(name: string): Promise<Data>
-  /** What the app says about what is typed in a form. */
-  check(name: string, data: Data, value: Data): Promise<Data>
+  /** What the app says about what is typed in a form. `kept` is from its pictures. */
+  check(name: string, data: Data, value: Data, kept: Data): Promise<Data>
+  /** What the app makes of the text in pictures. */
+  read(name: string, data: Data, pictures: Data): Promise<Data>
   stop(): void
 }
 
@@ -68,7 +71,8 @@ export function startApp(code: string): RunningApp {
     line: async (data) => checkLine(await ask({ kind: 'view', data })),
     act: (name, data, value = null) => ask({ kind: 'act', name, data, value }),
     form: (name) => ask({ kind: 'form', name }),
-    check: (name, data, value) => ask({ kind: 'check', name, data, value }),
+    check: (name, data, value, kept) => ask({ kind: 'check', name, data, value, kept }),
+    read: (name, data, value) => ask({ kind: 'read', name, data, value }),
     // Sideband has to know the app before it can stop it.
     stop: () => void ready.then(stop, stop),
   }

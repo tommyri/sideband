@@ -25,6 +25,7 @@ mod persistence;
 mod profile;
 mod quit;
 mod reactions;
+mod reader;
 mod role_admin;
 mod safe_write;
 mod search;
@@ -298,6 +299,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         server_apps::install_app,
         server_apps::update_app,
         server_apps::app_file,
+        reader::read_picture,
         audit::audit_page,
         admin::create_server_invite,
         admin::revoke_server_invite,

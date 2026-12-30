@@ -290,6 +290,7 @@ nobody else should know about yet.
 | `asks` | The fields to show, in order. All of them if left out. A form that adds must have every field that has to be filled in |
 | `fix` | The heading when a form with `adds` changes an entry instead |
 | `check` | Looks at what is typed |
+| `reads`, `pictures` | Fills in fields from pictures, and the line that asks for them |
 
 `{ button: "Add my dive", form: "dive" }` opens it, and with an `id` it changes that entry.
 
@@ -297,6 +298,30 @@ nobody else should know about yet.
 can't be sent. `{ good: "…" }` says that it fits, and nothing is fine too. It runs when every required field
 is filled in, on the member's own device. It helps people who type something wrong. It can't stop someone
 who has changed Sideband, so never rely on it for fairness.
+
+### Reading pictures
+
+With `reads`, a form also takes up to four pictures, pasted, dropped or chosen:
+
+```js
+pictures: "Paste your two screenshots from Krillion.",
+reads: (pictures, data) => ({ fill: { prompts }, keep: score, says: "Found 6 of 7 rounds." }),
+check: (dive, data, score) => …
+```
+
+Sideband reads the text on the member's own device, and the pictures go nowhere. The app never gets them. For
+each one, in the order they came, it gets the pieces of text from the top as `{ text, x, y, wide, tall }`.
+The numbers are shares of the picture, from its top left corner, so the size of the screen doesn't matter.
+
+- A text says what is wrong with the pictures, and nothing is filled in.
+- `fill` has values for the fields. In rows, `null` leaves a row as it is. What isn't there stays, and the
+  member can correct everything.
+- `says` is a line below the form.
+- `check` gets `keep` as its third value, or `null` without pictures. So a total that doesn't fit is caught
+  before it's shared.
+
+It runs again each time a picture is added or removed. Expect mistakes in small letters on top of a drawing: O for
+0, or NANE for NAME. Letters from Latin alphabets are read, æ, ø and å too.
 
 ## Looking back
 
@@ -373,7 +398,7 @@ in rows, and to clearer rules for removing and for when the post comes. What the
 ## Not in this version
 
 Rounds that someone starts, ends or cancels, reminders, dice and dealing, secrets for chosen people, turns,
-private data on your own devices, pictures, reading text from pictures, and
+private data on your own devices, pictures that others can see, and
 [the rest of what the server decides](../07-sideband-apps.md#what-the-server-decides). Nor
 [what five Discord apps would need](../07-sideband-apps.md#what-five-discord-apps-would-need), such as seats, closing
 times of their own and data for each channel.

@@ -172,6 +172,8 @@ export const server = {
   fails: null as null | { code: string; message?: string },
   /** The next change is made, but its answer gets lost. */
   loses: false,
+  /** What Sideband reads in a picture, by the size of the file. */
+  reads: {} as Record<number, unknown[]>,
   /** How far its clock is ahead. */
   ahead: 0,
   /** Someone adds something, today or `ago` days ago. */
@@ -322,6 +324,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   },
   unwatch_app: ({ watchId }) => watches.delete(watchId as number),
   app_file: ({ appId }) => find(appId).file,
+  read_picture(file) {
+    const lines = server.reads[(file as unknown as Uint8Array).length]
+    if (!lines) throw failure('not_a_picture')
+    return lines
+  },
   check_app_file: ({ appId, file }) => check(file as string, appId),
 }
 const changes: Record<string, (args: Args) => unknown> = {

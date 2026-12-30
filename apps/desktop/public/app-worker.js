@@ -161,11 +161,17 @@
         return actions[question.name](question.data, question.value)
       }
       case 'form': {
-        const { check, ...form } = own('form', app.forms, question.name)
-        return { ...form, check: typeof check === 'function' }
+        const { check, reads, ...form } = own('form', app.forms, question.name)
+        return { ...form, check: typeof check === 'function', reads: typeof reads === 'function' }
       }
       case 'check':
-        return own('form', app.forms, question.name).check(question.value, question.data)
+        return own('form', app.forms, question.name).check(
+          question.value,
+          question.data,
+          question.kept,
+        )
+      case 'read':
+        return own('form', app.forms, question.name).reads(question.value, question.data)
     }
   }
   let reply

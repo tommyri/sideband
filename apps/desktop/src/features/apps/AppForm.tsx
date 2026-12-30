@@ -15,6 +15,7 @@ import {
   MAX_ROWS,
   newRow,
   randomId,
+  readFound,
   readTyped,
   readVerdict,
   startsWith,
@@ -23,6 +24,8 @@ import {
   type Typed,
   type Verdict,
 } from './forms'
+import { PictureStrip } from './PictureStrip'
+import { usePictures, type Picture } from './pictures'
 import { usePeople, useEveryone } from './people'
 import { sealOf } from './seal'
 import './app-form.css'
@@ -31,7 +34,13 @@ import './app-form.css'
 const PAUSE_MS = 150
 
 /** What is typed stays until it's shared or Sideband closes, also when the form is closed. */
-const drafts = new Map<string, Typed>()
+const drafts = new Map<string, Draft>()
+interface Draft {
+  typed: Typed
+  pictures: Picture[]
+  /** What the app wants to know about the pictures in its check. */
+  kept: Data
+}
 
 type State = 'typing' | 'sending' | 'closed'
 /** Why it wasn't shared. `lost` means that nobody knows whether it was. */
@@ -71,7 +80,8 @@ export interface AppFormProps {
   /** What the app calls the round, when it says so. */
   roundName: string
   offline: boolean
-  check: (item: Raw) => Promise<Data>
+  check: (item: Raw, kept: Data) => Promise<Data>
+  read: (pictures: Data) => Promise<Data>
   save: (changes: Data, id?: string) => Promise<void>
   /** Shows the round that closed. */
   see?: (day: string) => void
@@ -85,7 +95,7 @@ interface ListData {
 }
 
 export function AppForm(props: AppFormProps) {
-  const { server, app, place, form, entry, data, offline, check, save, see, close } = props
+  const { server, app, place, form, entry, data, offline, check, read, save, see, close } = props
   const { asks, adds, rules } = form
   const list = data[form.list] as unknown as ListData
   const inRounds = !!props.rules.round && rules.lasts !== 'always'
@@ -94,14 +104,27 @@ export function AppForm(props: AppFormProps) {
   const [round] = useState(roundNow)
   const [roundName] = useState(props.roundName)
   const draft = JSON.stringify([place, round?.day, form.list, form.title, entry])
-  const [typed, setTyped] = useState<Typed>(
+  const [start] = useState<Draft>(
     () =>
-      drafts.get(draft) ??
-      startsWith(
-        asks,
-        entry ? list.all.concat(list.mine as ListData['all']).find(({ id }) => id === entry) : {},
-      ),
+      drafts.get(draft) ?? {
+        typed: startsWith(
+          asks,
+          entry ? list.all.concat(list.mine as ListData['all']).find(({ id }) => id === entry) : {},
+        ),
+        pictures: [],
+        kept: null,
+      },
   )
+  const [typed, setTyped] = useState(start.typed)
+  const [kept, setKept] = useState(start.kept)
+  /** Everything as it is now, also for what was waiting for an answer. */
+  const latest = () => drafts.get(draft) ?? start
+  const keep = (part: Partial<Draft>) => drafts.set(draft, { ...latest(), ...part })
+  const [byHand, setByHand] = useState(!form.pictures || !!entry)
+  const [found, setFound] = useState<{ says: string; bad: boolean; good?: boolean }>({
+    says: '',
+    bad: false,
+  })
   // The same each time it's sent, so that it can't be added twice.
   const [id] = useState(randomId)
   const [state, setState] = useState<State>('typing')
@@ -121,7 +144,7 @@ export function AppForm(props: AppFormProps) {
     if (!complete || !form.checks) return
     let wanted = true
     const timer = setTimeout(() => {
-      check(item)
+      check(item, kept)
         .then(readVerdict)
         .catch((error: unknown) => {
           console.warn('A form couldn’t be checked:', error)
@@ -135,7 +158,7 @@ export function AppForm(props: AppFormProps) {
     }
     // The app looks again when something is typed, not when others share.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed, complete, form.checks])
+  }, [typed, kept, complete, form.checks])
 
   const others = useOthers(server, list.who)
   const seal = sealOf({
@@ -150,6 +173,7 @@ export function AppForm(props: AppFormProps) {
   })
 
   const done = () => {
+    latest().pictures.forEach(({ url }) => URL.revokeObjectURL(url))
     drafts.delete(draft)
     close()
   }
@@ -164,13 +188,33 @@ export function AppForm(props: AppFormProps) {
   const change = (to: Typed) => {
     setTyped(to)
     setFailed(null)
-    drafts.set(draft, to)
+    setFound({ says: '', bad: false })
+    keep({ typed: to })
   }
+  const pictures = usePictures(start.pictures, {
+    keep: (pictures) => keep({ pictures }),
+    tell: (says) => setFound({ says, bad: !!says }),
+    hand: async (pictures, adds) => {
+      const none = Array.isArray(pictures) && !pictures.length
+      let next
+      try {
+        next = readFound(none ? null : await read(pictures), asks, latest().typed)
+      } catch (error) {
+        console.warn('A form couldn’t read the pictures:', error)
+        return setFound({ says: 'The app couldn’t use the pictures.', bad: true })
+      }
+      // What someone corrected stays when they take a picture away.
+      if (adds && !next.bad) change(next.typed)
+      setKept(next.kept)
+      keep({ kept: next.kept })
+      setFound(next)
+    },
+  })
   const problem = problems.find(({ at, empty }) => left === 'all' || (!empty && left.has(at)))
   const said = verdict?.of === typed ? verdict.says : null
 
   const share = async () => {
-    if (state === 'sending' || offline) return
+    if (state === 'sending' || offline || pictures.reading) return
     if (problems.length) {
       setLeft('all')
       const { at } = problems[0]!
@@ -182,7 +226,7 @@ export function AppForm(props: AppFormProps) {
     try {
       if (form.checks) {
         // Not what it said a moment ago: that may be about something else.
-        const says = await check(item)
+        const says = await check(item, kept)
           .then(readVerdict)
           .catch(() => null)
         setVerdict({ of: typed, says })
@@ -237,9 +281,13 @@ export function AppForm(props: AppFormProps) {
       ? { says: failed.says, bad: true }
       : offline
         ? { says: 'You’re offline. What you typed stays here.', bad: false }
-        : said
-          ? { says: said.says, bad: !said.good, good: said.good }
-          : null
+        : pictures.reading
+          ? { says: 'Reading…', bad: false }
+          : found.says && (found.bad || !said)
+            ? found
+            : said
+              ? { says: said.says, bad: !said.good, good: said.good }
+              : null
   const set = (name: string, value: Typed[string]) => change({ ...typed, [name]: value })
   const leave = (at: string) => setLeft((old) => (old === 'all' ? old : new Set(old).add(at)))
   const wrong = (at: string) => problem?.at === at
@@ -272,7 +320,7 @@ export function AppForm(props: AppFormProps) {
         <header>
           <div>
             <h2 id={`${names}title`}>{title}</h2>
-            {form.says && <p>{form.says}</p>}
+            {(byHand ? form.says : form.pictures) && <p>{byHand ? form.says : form.pictures}</p>}
           </div>
           <CloseButton close={close} />
         </header>
@@ -281,6 +329,7 @@ export function AppForm(props: AppFormProps) {
           data-rows={asks.some(([, field]) => field.rows !== undefined) || undefined}
         >
           <div className="app-form-fields">
+            {!byHand && <PictureStrip {...pictures} add={(files) => void pictures.add(files)} />}
             {asks.map(([name, field]) =>
               field.rows === undefined ? (
                 <label
@@ -338,6 +387,11 @@ export function AppForm(props: AppFormProps) {
           )}
         </div>
         <footer>
+          {form.pictures && (
+            <button type="button" className="app-form-more" onClick={() => setByHand(!byHand)}>
+              {byHand ? 'Paste pictures instead' : 'Enter it by hand'}
+            </button>
+          )}
           <button type="button" className="app-button" onClick={close}>
             Cancel
           </button>
@@ -345,7 +399,7 @@ export function AppForm(props: AppFormProps) {
             type="submit"
             className="app-button"
             data-main
-            aria-disabled={offline || state === 'sending' || undefined}
+            aria-disabled={offline || state === 'sending' || pictures.reading || undefined}
           >
             {state === 'sending'
               ? 'Sending…'

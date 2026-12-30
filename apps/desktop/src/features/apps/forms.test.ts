@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { Data } from './check'
 import type { Rules } from './file'
-import { asText, randomId, readForm, readTyped, readVerdict, startsWith } from './forms'
+import { asText, randomId, readForm, readFound, readTyped, readVerdict, startsWith } from './forms'
 
 const rules = {
   name: 'Krillion',
@@ -146,4 +146,42 @@ it('makes ids as the server writes them', () => {
   const ids = Array.from({ length: 50 }, randomId)
   expect(new Set(ids).size).toBe(50)
   for (const id of ids) expect(id).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/)
+})
+
+it('fills in what an app found in pictures', () => {
+  const form = read({ adds: 'dives', title: 'A', reads: true })
+  expect(form.pictures).toBe('Paste a picture')
+  expect(read({ adds: 'dives', title: 'A', reads: false, pictures: 'No' }).pictures).toBe('')
+  const typed = {
+    dive: '7',
+    prompts: [
+      { answer: 'Old', points: '1' },
+      { answer: 'Kept', points: '2' },
+    ],
+  }
+  const found = (answer: Data) => readFound(answer, form.asks, typed)
+  expect(found({ fill: { prompts: [{ answer: '', points: 30 }] }, keep: 175 })).toEqual({
+    typed: {
+      dive: '7',
+      prompts: [
+        { answer: '', points: '30' },
+        { answer: 'Kept', points: '2' },
+      ],
+    },
+    says: '',
+    bad: false,
+    kept: 175,
+  })
+  // What it couldn't use changes nothing.
+  expect(found({ fill: { dive: [1], prompts: 'x', other: 1 } }).typed).toEqual(typed)
+  expect(found('Wrong day')).toEqual({ typed, says: 'Wrong day', bad: true, kept: null })
+  expect(found(null)).toEqual({ typed, says: '', bad: false, kept: null })
+  expect(() => found({ fills: {} })).toThrow('reads must return')
+  expect(() => found({ fill: 1 })).toThrow('reads must return')
+
+  const jobs = read({ adds: 'jobs', title: 'A' })
+  const items = [{ name: 'a' }, { name: 'b' }]
+  expect(
+    readFound({ fill: { items, done: true } }, jobs.asks, startsWith(jobs.asks)).typed,
+  ).toEqual({ what: '', done: true, hours: '', items })
 })

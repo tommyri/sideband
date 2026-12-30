@@ -330,6 +330,92 @@ const catches = ({ dives, me, round }) => {
   }))
 }
 
+// The screenshots ------------------------------------------------------------
+
+/** The line below a result, such as "-3,700m". The marks at the right are the sea's own. */
+const DEPTH = /^[-–−]?\s?(\d{1,2}[,. ]?\d{3}|\d{2,3})\s?m$/i
+const OTHERS = /other players/i
+
+/** The dive number and the score, if they are in the picture. */
+const readResult = (lines) => {
+  const dive = lines.map(({ text }) => /dive\s*#\s*(\d+)/i.exec(text)).find(Boolean)
+  if (!dive && !lines.some(({ text }) => /better than|deeper/i.test(text))) return {}
+  const below = lines.find(({ text, x }) => x < 0.6 && DEPTH.test(text))
+  const metres = below && Number(DEPTH.exec(below.text)[1].replace(/\D/g, ''))
+  return {
+    dive: dive && Number(dive[1]),
+    score: metres > 0 && metres % 10 === 0 && metres <= 7000 ? metres / 10 : null,
+  }
+}
+
+/** The answers under "The catch": a question, then the answer with its points. */
+const readCatch = (lines) => {
+  // Small letters on waves: NAME can come out as NANE.
+  const asks = lines.filter(({ text }) => /^[NM]A[NM]E /.test(text))
+  if (!asks.length) return []
+  const gaps = asks.slice(1).map(({ y }, i) => y - asks[i].y)
+  const apart = gaps.length ? gaps.slice().sort((a, b) => a - b)[gaps.length >> 1] : 1
+  // Digits at the left say which round it is, when the picture starts further down.
+  const left = asks[0].x
+  const near = (line, ask) =>
+    line.y > ask.y && line.y < Math.min(ask.y + apart, asks[asks.indexOf(ask) + 1]?.y ?? 1)
+  // A question that couldn't be read leaves a larger gap.
+  const place = (ask) =>
+    gaps
+      .slice(0, asks.indexOf(ask))
+      .reduce((at, gap) => at + Math.max(1, Math.round(gap / apart)), 0)
+  const from = asks.flatMap((ask) =>
+    lines
+      .filter((line) => near(line, ask) && line.x < left - 0.05 && /^[1-7]$/.test(line.text))
+      .map(({ text }) => Number(text) - 1 - place(ask)),
+  )
+  const first = from.length && from.every((at) => at === from[0]) ? Math.max(0, from[0]) : 0
+  const rounds = []
+  for (const ask of asks) {
+    const inside = lines.filter((line) => near(line, ask))
+    const answer = inside.find(
+      ({ text, x }) => Math.abs(x - left) < 0.03 && /[\p{L}\d]/u.test(text) && !OTHERS.test(text),
+    )
+    const points = inside
+      .filter(({ text, x }) => x > left + 0.3 && /^\d{1,3}(\s*\D)?$/.test(text))
+      .sort((a, b) => b.x - a.x)[0]
+    const none = !answer || /^no answer/i.test(answer.text)
+    rounds[first + place(ask)] = {
+      answer: none ? '' : answer.text.slice(0, 60),
+      // Without an answer it's 0. Otherwise they have to look.
+      points: points ? parseInt(points.text, 10) : none ? 0 : '',
+    }
+  }
+  return ROUNDS.map((n) => rounds[n] ?? null)
+}
+
+const readDive = (pictures, { round }) => {
+  const results = pictures.map(readResult)
+  const dive = results.map(({ dive }) => dive).find(Boolean)
+  const score = results.map(({ score }) => score).find(Boolean) ?? null
+  if (dive && dive !== number(round)) return `That’s dive ${dive}. Today’s is ${number(round)}.`
+  const prompts = pictures.map(readCatch).find((rounds) => rounds.length) ?? []
+  const count = prompts.filter(Boolean).length
+  if (!count) {
+    if (!dive && score === null) return 'That doesn’t look like a dive in Krillion.'
+    return { keep: score, says: 'Now paste the one with your answers.' }
+  }
+  return {
+    fill: { prompts },
+    keep: score,
+    says: count < ROUNDS.length ? `Found ${count} of 7 rounds. Type in the rest.` : '',
+  }
+}
+
+const checkDive = (dive, data, score) => {
+  const sum = total(dive)
+  if (score === null || score === undefined)
+    return { good: `That makes ${sum} points, ${metres(sum)} down` }
+  if (score === sum)
+    return { good: `The rounds match your score: ${sum} points, ${metres(sum)} down` }
+  return `The rounds make ${sum} points, but your screenshot says ${score}. Fix a round, or remove the picture.`
+}
+
 app({
   format: 1,
   name: 'Krillion',
@@ -361,7 +447,9 @@ app({
       says: 'Type your answers and what each was worth.',
       send: 'Share dive',
       fix: 'Fix your dive',
-      check: (dive) => ({ good: `That makes ${total(dive)} points, ${metres(total(dive))} down` }),
+      pictures: 'Paste your two screenshots from Krillion.',
+      reads: readDive,
+      check: checkDive,
     },
   },
   view: (data) => {

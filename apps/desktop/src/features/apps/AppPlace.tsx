@@ -117,7 +117,8 @@ export function AppPlace(props: AppPlaceProps) {
           entry={open.entry}
           roundName={roundName(parts)}
           offline={!!offline}
-          check={(item) => question((app) => app.check(open.name, data, item))}
+          check={(item, kept) => question((app) => app.check(open.name, data, item, kept))}
+          read={(pictures) => question((app) => app.read(open.name, data, pictures))}
           see={goTo}
           close={() => setOpen(null)}
         />

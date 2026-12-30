@@ -1,6 +1,7 @@
 // The first real app (#246): examples/apps/krillion in Sideband, from its file to
 // a shared dive. install-native.ts makes up the server and keeps the seal.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { generateKeyPairSync } from 'node:crypto'
 import { after, before, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,45 @@ const OWN = [
 const dive = (who, points = POINTS[who]) => ({
   prompts: points.map((points, i) => ({ answer: ANSWERS[who][i], points })),
 })
+
+// Made-up screenshots, and what Sideband's own reader sees in ones like them.
+const picture = (name) =>
+  readFileSync(new URL(`../../../crates/ss-reader/tests/${name}.png`, import.meta.url))
+const RESULT = picture('result')
+const CATCH = picture('answers')
+const text = (text, x, y, tall = 0.02) => ({ text, x, y, wide: 0.1, tall })
+const result = (dive, score = '-1,750m') => [
+  text(`DIVE #${dive} COMPLETE`, 0.67, 0.03),
+  text('-1,100m', 0.84, 0.05),
+  text('175', 0.02, 0.1, 0.1),
+  text(score, 0.26, 0.16),
+  text('BETTER THAN 7X OF TODAY’S PLAYERS', 0.02, 0.44),
+]
+/** The first question is half outside the picture, and small letters are read wrong. */
+const rounds = OWN.flatMap(([answer, points], i) => {
+  const y = 0.08 + i * 0.14 - (i ? 0.03 : 0)
+  return [
+    text(`${i % 2 ? 'NAME' : 'NANE'} SOMETHING (1,000+ I_`, 0.135, y),
+    answer && text(answer, 0.132, y + 0.03, 0.03),
+    answer && text(i % 3 ? `${points}` : `${points} +`, 0.9, y + 0.032),
+    answer && text(`${i + 1}`, 0.02, y + 0.035),
+    answer && text('33,106 other players chose this', 0.135, y + 0.075),
+  ].filter(Boolean)
+})
+const sizes = (dive, score) => ({ [RESULT.length]: result(dive, score), [CATCH.length]: rounds })
+const paste = (page, ...pictures) =>
+  page.evaluate(
+    (all) => {
+      const clipboardData = new DataTransfer()
+      for (const bytes of all)
+        clipboardData.items.add(
+          new File([Uint8Array.fromBase64(bytes)], 'image.png', { type: 'image/png' }),
+        )
+      const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+      document.activeElement.dispatchEvent(event)
+    },
+    pictures.map((bytes) => bytes.toString('base64')),
+  )
 
 const SIZES = { desktop: [1440, 900], compact: [760, 600] }
 async function open(t, { size = 'desktop', theme } = {}) {
@@ -194,6 +234,63 @@ describe('Krillion', () => {
       await button('Later').click()
       await page.getByText(`Dive ${number}`, { exact: true }).waitFor()
       assert.equal(await button('Later').getAttribute('aria-disabled'), 'true')
+    })
+
+  for (const size of ['desktop', 'compact'])
+    test(`a dive is read from two screenshots, ${size}`, async (t) => {
+      const { page, button, enter, shot, form, field, status, number } = await open(t, { size })
+      const reads = (sizes) => page.evaluate((sizes) => (server.reads = sizes), sizes)
+      await enter()
+      await button('Add my dive').click()
+      await form.getByText('Paste your two screenshots from Krillion.').waitFor()
+
+      await reads(sizes(number - 1))
+      await paste(page, RESULT, CATCH)
+      await status(`That’s dive ${number - 1}. Today’s is ${number}.`)
+      assert.equal(await field('Round 2, Answer').inputValue(), '')
+      await button('Remove picture 1').click()
+      await button('Remove picture 1').click()
+
+      await reads(sizes(number))
+      await paste(page, RESULT)
+      await status('Now paste the one with your answers.')
+      await form.locator('input[type=file]').setInputFiles({
+        name: 'catch.png',
+        mimeType: 'image/png',
+        buffer: CATCH,
+      })
+      await status('The rounds match your score: 175 points, 1,750 m down')
+      for (const [i, [answer, points]] of OWN.entries()) {
+        assert.equal(await field(`Round ${i + 1}, Answer`).inputValue(), answer)
+        assert.equal(await field(`Round ${i + 1}, Points`).inputValue(), `${points}`)
+      }
+      await shot('read')
+
+      // Something is wrong, and it can't be shared before that is fixed.
+      await field('Round 3, Points').fill('65')
+      await status('The rounds make 155 points, but your screenshot says 175.')
+      await shot('differs')
+      await button('Share dive').click()
+      assert.equal(await count(page), 0)
+      // The pictures are still there after closing it.
+      await page.keyboard.press('Escape')
+      await button('Add my dive').click()
+      await status('The rounds make 155 points, but your screenshot says 175.')
+      await button('Remove picture 1').click()
+      await status('That makes 155 points, 1,550 m down')
+      await field('Round 3, Points').fill('85')
+
+      await reads({})
+      await paste(page, RESULT)
+      await status('That file isn’t a picture Sideband can read.')
+      assert.equal(await form.getByRole('img').count(), 1)
+      await button('Enter it by hand').click()
+      await form.getByText('Type your answers and what each was worth.').waitFor()
+      assert.equal(await form.getByRole('img').count(), 0)
+      await button('Paste pictures instead').click()
+      await button('Share dive').click()
+      await form.waitFor({ state: 'hidden' })
+      assert.equal(await count(page), 1)
     })
 
   test('a dive whose answer got lost is there once', async (t) => {
