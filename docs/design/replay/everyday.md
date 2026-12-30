@@ -179,6 +179,7 @@ Each heading gives the page and section. The two Welcome variants use the same d
 - Watch with chat · 380 × 600
 - Settings · 380 × 600
 - Server administration · 380 × 600
+- Set up key · 380 × 600
 
 ### Settings → Save and apply · #169
 

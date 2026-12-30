@@ -1,4 +1,4 @@
-"""Draw the interface changes of 2026-12-30: PRs 388, 389, 390 and 392.
+"""Draw the interface changes of 2026-12-30: PRs 388, 389, 390, 392 and 395.
 
 Run: python3 -B docs/design/replay/chat-first-windows.py
 
@@ -180,8 +180,18 @@ def dock(p, room, state="Listening", target="people"):
             it["characters"] = {"Green Room": "Green Ro…"}.get(it["characters"], it["characters"])
             it["width"] = p["width"] - 296
             if it["name"] != room:
-                remove(it)
-    if E["scenario"] == "later":
+                if E["scenario"] == "nkey":
+                    it["characters"] = "Mic off · N…"
+                else:
+                    remove(it)
+    if E["scenario"] == "nkey":
+        # Too narrow to name the room beside it, so the button has its own line.
+        for it in kids(bar)[1:]:
+            it["transform"][5] += 48
+        bar["transform"][5] -= 48
+        bar["height"] += 48
+        control(bar, "Set up key", 12, 12, 348, None)
+    elif E["scenario"] == "later":
         control(bar, "Set up key", p["width"] - 244 - 116, 14, 108, to("binding"))
 
 
@@ -568,6 +578,14 @@ def narrow(key):
         room_transcript(f, "Mina", False, h - 160)
         composer(f, "Green Room", bottom=82)
         dock(f, "Green Room", target="nroom")
+        wire(f, to("nkey"), "k")
+    elif key == "nkey":
+        heading(f, "Green Room", "Volume2")
+        people_button(f, w - 150, False, "npeople")
+        room_transcript(f, "Mina", False, h - 208)
+        composer(f, "Green Room", bottom=130)
+        dock(f, "Green Room", "Silent", "nroom")
+        wire(f, to("nroom"), "k")
     elif key == "npeople":
         heading(f, "Green Room", "Volume2")
         people_button(f, w - 150, True, "nroom")
@@ -734,7 +752,7 @@ voice = section("People in voice", 2392)
 pairs(voice, [("grid", "People in voice"), ("draftpeople", "People with a draft waiting"), ("hover", "Chat icon on hover")])
 unread = section("New messages line", 2392)
 pairs(unread, [("newline", "New messages"), ("seen", "New messages · seen")])
-small = section("Small windows", 2 * 760 + 7 * 380 + 9 * 48 + 48)
+small = section("Small windows", 856 + 428 * 8)
 frame(small, "collapsed", "Channels collapsed · compact", "compact", 48, 48, 760, 600)
 for i, (key, title) in enumerate(
     [
@@ -745,10 +763,10 @@ for i, (key, title) in enumerate(
         ("nwatch", "Watch with chat"),
         ("nsettings", "Settings"),
         ("nadmin", "Server administration"),
+        ("nkey", "Set up key"),
     ]
 ):
     frame(small, key, title + " · 380 × 600", "narrow", 856 + 428 * i, 48, 380, 600)
-small["width"] = 856 + 428 * 7
 
 draws = {1: lambda k: overview(k, k == "quiet"), 4: E["recovery"], 5: E["recovery"], 6: conversation}
 for group, how, items in E["states"]:
@@ -795,7 +813,7 @@ for size in ("desktop", "compact"):
     icon(button, "MessageSquare", 5, 5, 18, "Ink")
     wire(button, to("switch"))
 draw("collapsed", "compact", collapsed)
-for key in ("list", "nchat", "nroom", "npeople", "nwatch", "nsettings", "nadmin"):
+for key in ("list", "nchat", "nroom", "npeople", "nwatch", "nsettings", "nadmin", "nkey"):
     draw(key, "narrow", narrow)
 
 for item, (key, size), shortcut in wires:
@@ -922,7 +940,7 @@ RULES = (
             ("Both in a wide window", "Room chat opens the chat beside the people. With a draft it says Resume draft. In a small window only one of them fits next to Channels."),
             ("Chat icon in Channels", "Pointing at a voice room shows a chat icon in its row. It opens the chat without joining, switching or leaving voice. It is a mouse shortcut without its own tab stop."),
             ("Watching a share", "The picture takes the main area and chat stays beside it. In a small window, starting to watch closes the chat. The preview of your own share is with the people."),
-            ("Set up key", "When push-to-talk has no key, Set up key sits in the voice bar after Later, where it never covers Send."),
+            ("Set up key", "When push-to-talk has no key, Set up key sits in the voice bar after Later, where it never covers Send. In the narrowest window it has its own line above the room name."),
         ),
     ),
     (
