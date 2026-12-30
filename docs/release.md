@@ -263,7 +263,7 @@ Source identity/checksums remain attached to each platform download.
 
 Find the first failing assertion and save its log before a retry. For a
 volume placement timeout, inspect the reported geometry and focus, then
-download the `viewer-traces-<attempt>` artifact within seven days. Open
+download the `viewer-traces-<runner>-<attempt>` artifact within seven days. Open
 the zip with `pnpm exec playwright show-trace /path/to/trace.zip` from
 `apps/desktop`. Local traces go under `reports/`. For session revocation,
 compare live counts after deletion and around the sweep. Each position

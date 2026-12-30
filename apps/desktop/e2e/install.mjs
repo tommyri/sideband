@@ -2,7 +2,8 @@ import { openChannels } from './channels.mjs'
 // Server administration → Apps (#87): from a file to an app that everyone has,
 // and back. install-native.ts makes up the server.
 import assert from 'node:assert/strict'
-import { after, before, describe, test } from 'node:test'
+import { after, before } from 'node:test'
+import { describe, test } from './shard.mjs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { chooseTool } from './administration.mjs'

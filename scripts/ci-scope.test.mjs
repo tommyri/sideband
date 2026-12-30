@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { shard } from '../apps/desktop/e2e/shard.mjs'
 import { changedFiles, checks, skippedChecks } from './ci-scope.mjs'
 
 const all = Object.keys(checks)
@@ -104,5 +105,21 @@ test('only main saves Rust caches, under the names and settings that CI restores
     const removed = job.indexOf('rustup toolchain uninstall stable')
     assert(removed > 0 && removed < cached)
     assert(!job.slice(0, cached).includes('install nightly'))
+  }
+})
+
+test('the browser test runners take every test exactly once', async () => {
+  const workflow = await read('.github/workflows/check-frontend.yml')
+  const shards = workflow.match(/shard: \[([\d, ]+)\]/)[1].split(', ')
+  const [, total] = workflow.match(/TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)\n/)
+  const takes = shards.map(index => shard(`${index}/${total}`))
+  for (let i = 0; i < 50; i++) assert.equal(takes.filter(take => take()).length, 1)
+  assert(shard(undefined)() && shard('')())
+  for (const value of ['0/4', '5/4', '2', 'x']) assert.throws(() => shard(value))
+  // A file that takes test() from node:test would run on every runner.
+  const folder = new URL('../apps/desktop/e2e/', import.meta.url)
+  for (const file of (await readdir(folder)).filter(name => name.endsWith('.mjs') && name !== 'shard.mjs')) {
+    const [, names = ''] = (await readFile(new URL(file, folder), 'utf8')).match(/import \{([^}]+)\} from 'node:test'/) ?? []
+    assert.doesNotMatch(names, /\b(test|describe|it|suite)\b/, file)
   }
 })

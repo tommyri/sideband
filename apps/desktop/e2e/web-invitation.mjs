@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { test } from './shard.mjs'
 import { chromium } from 'playwright'
 
 const pageUrl = new URL('../../../crates/ss-server/src/http/join.html', import.meta.url)

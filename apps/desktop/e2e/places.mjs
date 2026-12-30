@@ -2,7 +2,8 @@ import { openChannels } from './channels.mjs'
 // Where apps show in Sideband (#244): the channel list, chat, beside chat and a
 // room, all in the whole window. places.tsx makes up the server and its members.
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { after, before } from 'node:test'
+import { test } from './shard.mjs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 

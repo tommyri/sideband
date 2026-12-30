@@ -1,7 +1,8 @@
 // Scenes that apps draw (#244), with real apps in the real worker. scenes.tsx
 // takes the place of native code and the server.
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { after, before } from 'node:test'
+import { test } from './shard.mjs'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 

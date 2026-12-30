@@ -128,7 +128,7 @@ check for leaked secrets.
   add `-f full=true` to run them all. The release workflows run every check for
   the commit they publish.
 - **Frontend checks** (`check-frontend.yml`) for UI iteration. It runs the frontend
-  checks, production build and compact-window browser tests on one Linux runner.
+  checks on one Linux runner and splits the browser tests over four more.
 - **Public repository checks** (`public-repo.yml`) before pushing to the public
   repository and before every release: tracked-file hygiene and the Gitleaks scan.
 - **Desktop test builds** after packaging changes, and **Fuzz** after parser changes.
