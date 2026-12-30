@@ -1331,7 +1331,8 @@ choose **Review changes** to compare the two before saving.
 
 An app is a small program that someone made for Sideband. It gets a room of its
 own below the channels, and everyone in it sees the same. An app comes as one
-file that ends in `.sideband`.
+file that ends in `.sideband`. [Krillion](../examples/apps/krillion/README.md)
+is one you can download.
 
 With **Manage apps**, open **Server administration → Apps**. Choose the file, or
 drop it on the page. You then see what the app can and can’t do, before anything
