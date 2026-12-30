@@ -6,15 +6,14 @@
 #   bash upgrade-server.sh --restore DIR    put a backup from this script back
 #
 # See usage() below and "Upgrade" in deploy/README.md. The script finds the
-# running server through the labels Compose puts on its container, so it works
-# from any folder and with either Compose file. Everything is in functions and
+# running server by its image and the labels Compose puts on its container, so it
+# works from any folder and with your own Compose file. Everything is in functions and
 # main runs on the last line, so a half-downloaded copy does nothing.
 set -euo pipefail
 
 image_repo="${SIDEBAND_IMAGE_REPO:-ghcr.io/tommyri/sideband-server}"
 releases_url="https://api.github.com/repos/tommyri/sideband/releases?per_page=30"
 helper_image="alpine:3.22"
-service="socialspeak"
 
 usage() {
   cat <<'TEXT'
@@ -54,20 +53,32 @@ confirm() {
 
 label() { docker inspect -f "{{ index .Config.Labels \"$2\" }}" "$1"; }
 
-# Sets container, compose, env_file, old_image, old_version.
+# "ghcr.io/tommyri/sideband-server:0.1.3@sha256:..." -> without tag and digest
+repo_of() {
+  local name="${1%%@*}"
+  [[ "${name##*/}" != *:* ]] || name="${name%:*}"
+  printf '%s\n' "$name"
+}
+
+# Sets container, service, compose, compose_files, env_file, old_image,
+# old_version. Containers of other programs are only looked at.
 find_server() {
-  local filters=(--filter "label=com.docker.compose.service=$service"
+  local filters=(--filter "label=com.docker.compose.service"
     --filter "label=com.docker.compose.oneoff=False")
   [[ -z "$project" ]] || filters+=(--filter "label=com.docker.compose.project=$project")
-  local found
-  found="$(docker ps -aq "${filters[@]}")" || die "can't talk to Docker. Try again with sudo."
-  [[ -n "$found" ]] || die "found no Sideband server started with Docker Compose. For a systemd install, follow deploy/README.md."
-  if [[ "$found" == *$'\n'* ]]; then
+  local all id found=()
+  all="$(docker ps -aq "${filters[@]}")" || die "can't talk to Docker. Try again with sudo."
+  for id in $all; do
+    [[ "$(repo_of "$(docker inspect -f '{{ .Config.Image }}' "$id")")" != "$image_repo" ]] || found+=("$id")
+  done
+  ((${#found[@]})) || die "found no container with the image $image_repo that Docker Compose started. For a systemd install, follow deploy/README.md."
+  if ((${#found[@]} > 1)); then
     warn "Compose projects with a Sideband server:"
-    docker ps -a "${filters[@]}" --format '  {{ .Label "com.docker.compose.project" }}' >&2
+    for id in "${found[@]}"; do warn "  $(label "$id" com.docker.compose.project)"; done
     die "choose one with --project NAME."
   fi
-  container="$found"
+  container="${found[0]}"
+  service="$(label "$container" com.docker.compose.service)"
 
   local dir files file
   dir="$(label "$container" com.docker.compose.project.working_dir)"
@@ -78,9 +89,8 @@ find_server() {
   [[ -n "$env_file" ]] || env_file="$dir/.env"
   compose=(docker compose --project-directory "$dir" -p "$project")
   [[ ! -f "$env_file" ]] || compose+=(--env-file "$env_file")
-  local list
-  IFS=, read -r -a list <<<"$files"
-  for file in "${list[@]}"; do
+  IFS=, read -r -a compose_files <<<"$files"
+  for file in "${compose_files[@]}"; do
     [[ -f "$file" ]] || die "the server was started from $file, which isn't there now."
     compose+=(-f "$file")
   done
@@ -112,13 +122,70 @@ older() {
   [[ "$a" != "$b" && "$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)" == "$a" ]]
 }
 
+# Prints "volume NAME" or "bind PATH" for what Compose would mount at /data.
+planned_data() {
+  awk '
+    /^[^ ]/ { section = $1; key = "" }
+    section == "services:" && /^ +- type: / { type = $3; source = "" }
+    section == "services:" && /^ +source: / { sub(/^ +source: /, ""); source = $0 }
+    section == "services:" && /^ +target: \/data$/ { found_type = type; found = source }
+    section == "volumes:" && /^  [^ ].*:$/ { key = $1; sub(/:$/, "", key) }
+    section == "volumes:" && /^    name: / { sub(/^    name: /, ""); names[key] = $0 }
+    END { print found_type, (found_type == "volume" ? names[found] : found) }
+  ' <<<"$1"
+}
+
+image_line='^([[:space:]]*image:[[:space:]]*["'"'"']?)'"${image_repo//./\\.}"'([:@][^[:space:]"'"'"'#]*)?(["'"'"']?[[:space:]]*(#.*)?)$'
+
+# The hash Compose gives the service with image $1.
+planned_hash() {
+  if [[ -z "$image_file" ]]; then
+    SIDEBAND_IMAGE="$1" "${compose[@]}" config --hash "$service" | awk '{ print $2 }'
+    return
+  fi
+  local args=() file
+  for file in "${compose[@]}"; do
+    [[ "$file" != "$image_file" ]] || file=-
+    args+=("$file")
+  done
+  with_image "$1" "$image_file" | "${args[@]}" config --hash "$service" | awk '{ print $2 }'
+}
+
+# Prints Compose file $2 with its Sideband image replaced by $1.
+with_image() { sed -E "s|$image_line|\\1$1\\3|" "$2"; }
+
 # Refuse before the server stops if Compose wouldn't start what we expect.
+# Sets image_file when the version is written in a Compose file, or leaves it
+# empty when the .env file decides.
 check_compose() {
-  local target="$1" images config line name
-  images="$(SIDEBAND_IMAGE="$target" "${compose[@]}" config --images "$service")" ||
+  local target="$1" images config line name file hash
+  image_file=""
+  images="$(SIDEBAND_IMAGE="$target-probe" "${compose[@]}" config --images "$service")" ||
     die "Docker Compose can't read the server's configuration."
-  grep -qxF "$target" <<<"$images" ||
-    die "the Compose file sets its image without SIDEBAND_IMAGE. Change that line to: image: \${SIDEBAND_IMAGE:-$old_image}"
+  if ! grep -qxF "$target-probe" <<<"$images"; then
+    for file in "${compose_files[@]}"; do
+      case "$(grep -cE "$image_line" "$file" || true)" in
+        0) ;;
+        1)
+          [[ -z "$image_file" ]] || die "both $image_file and $file name the image. Keep it in one of them."
+          image_file="$file"
+          ;;
+        *) die "$file names the image $image_repo more than once." ;;
+      esac
+    done
+    [[ -n "$image_file" ]] || die "found no line with image: $image_repo in ${compose_files[*]}."
+    [[ -w "$image_file" ]] || die "can't write to $image_file. Try again with sudo."
+  fi
+
+  config="$(SIDEBAND_IMAGE="$target" "${compose[@]}" config "$service")"
+  # With another volume the new server would start empty.
+  local now planned
+  now="$(docker inspect -f '{{ range .Mounts }}{{ if eq .Destination "/data" }}{{ .Type }} {{ if eq .Type "volume" }}{{ .Name }}{{ else }}{{ .Source }}{{ end }}{{ end }}{{ end }}' "$container")"
+  [[ -n "$now" ]] || die "the server doesn't keep its data in a volume or folder at /data."
+  planned="$(planned_data "$config")"
+  [[ "$now" == "$planned" ]] ||
+    die "the running server has its data in \"$now\", but the Compose file now says \"$planned\". Correct the Compose file first."
+
   # A setting exported in the shell for the first start isn't in the .env file,
   # and recreating the container from here would silently drop it.
   config="$(SIDEBAND_IMAGE="$target" "${compose[@]}" config "$service")"
@@ -129,6 +196,13 @@ check_compose() {
       die "the running server has $name set, but $env_file doesn't. Add it there first, or the upgrade would drop it."
     fi
   done < <(docker inspect -f '{{ range .Config.Env }}{{ println . }}{{ end }}' "$container")
+
+  # Same settings apart from the image? A newer Docker Compose can also change
+  # the hash, so this is only a notice.
+  hash="$(planned_hash "$old_image")"
+  if [[ "$hash" != "$(label "$container" com.docker.compose.config-hash)" ]]; then
+    say "Note: the Compose settings seem to have changed since the server was started. Those changes take effect too."
+  fi
 }
 
 # Runs a shell command in a container that has the server's data at /data.
@@ -154,7 +228,7 @@ save_backup() {
   in_data 'cd /data && exec tar -cf - --exclude ./thumbnails --exclude ./lost+found .' \
     </dev/null >"$dir/data.tar.partial" || return 1
   tar -tf "$dir/data.tar.partial" >"$dir/files.txt" || return 1
-  grep -qxF ./socialspeak.db "$dir/files.txt" || {
+  grep -qE '^\./[^/]+\.db$' "$dir/files.txt" || {
     warn "The backup has no database in it."
     return 1
   }
@@ -173,6 +247,13 @@ put_back_data() {
 set_image() {
   local tmp
   tmp="$(mktemp)"
+  if [[ -n "$image_file" ]]; then
+    with_image "$1" "$image_file" >"$tmp"
+    cat "$tmp" >"$image_file"
+    rm -f "$tmp"
+    # Without the 0, bash returns the failure that led to finish.
+    return 0
+  fi
   if [[ -f "$env_file" ]]; then
     grep -vE '^[[:space:]]*(export[[:space:]]+)?SIDEBAND_IMAGE[[:space:]]*=' "$env_file" >"$tmp" || true
     [[ ! -s "$tmp" || -z "$(tail -c 1 "$tmp")" ]] || echo >>"$tmp"
@@ -188,7 +269,7 @@ set_image() {
   rm -f "$tmp"
 }
 
-# Starts what the .env file names and waits until the server answers. Asks the
+# Starts the image that set_image chose and waits until the server answers. Asks the
 # server itself, so it also works for Compose files without a healthcheck.
 start_and_wait() {
   local expected="$1" id deadline=$((SECONDS + timeout))
@@ -314,7 +395,7 @@ main() {
 
   if [[ -n "$restore" ]]; then
     [[ -f "$restore/data.tar" && -f "$restore/image" ]] || die "$restore isn't a backup from this script."
-    tar -tf "$restore/data.tar" 2>/dev/null | grep -xF ./socialspeak.db >/dev/null || die "$restore/data.tar is damaged."
+    tar -tf "$restore/data.tar" 2>/dev/null | grep -E '^\./[^/]+\.db$' >/dev/null || die "$restore/data.tar is damaged."
     target="$(<"$restore/image")"
   else
     if [[ -z "$version" ]]; then
@@ -335,6 +416,7 @@ main() {
   say "Compose project: $project"
   say "Now:   $old_image (${old_version:-unknown version})"
   say "After: $target"
+  say "This changes the version in ${image_file:-$env_file}."
 
   # Everything that needs the network happens while the server still runs.
   local image

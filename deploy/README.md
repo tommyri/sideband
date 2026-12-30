@@ -398,7 +398,9 @@ Move it to 443 or keep telling clients that HTTPS port; see
 ### Docker Compose
 
 `deploy/upgrade-server.sh` does the whole upgrade on the server. It needs no
-checkout and works with either Compose file:
+checkout and works with either Compose file, or your own that uses the official
+image. Service, project and volume names don't matter, and other containers
+aren't touched:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/tommyri/sideband/main/deploy/upgrade-server.sh
@@ -414,8 +416,9 @@ account can't run `docker`. The script:
 3. stops the server and saves its database, uploads, `config.toml` and `tls/` in
    `~/sideband-backups`, in a new folder only you can read. The
    server is down from here until the last step;
-4. sets `SIDEBAND_IMAGE` in the `.env` file beside the Compose file, starts the
-   new version and waits until it answers.
+4. sets `SIDEBAND_IMAGE` in the `.env` file beside the Compose file, or changes
+   the version in the Compose file if it is written there, then starts the new
+   version and waits until it answers.
 
 If the new version doesn't start, the script puts back the old version and its
 data. To go back later, use the command it prints at the end:
@@ -429,8 +432,8 @@ then are gone from it. The script saves them in another backup first. Backups
 are never deleted for you; remove old ones when you no longer need them. They
 are on the same machine as the server, so also keep a copy somewhere else.
 
-It stops before changing anything when the Compose file doesn't read its image
-from `SIDEBAND_IMAGE`, when a setting such as `SIDEBAND_GIFBOX_API_KEY` was only
+It stops before changing anything when the Compose file now names another data
+volume than the running server uses, when a setting such as `SIDEBAND_GIFBOX_API_KEY` was only
 given in the shell and would be lost, or when there isn't room for the backup.
 The certificate folder of the NGINX variant, `/etc/sideband/tls`, isn't changed
 or backed up.
