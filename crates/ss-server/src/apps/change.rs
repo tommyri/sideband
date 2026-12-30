@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet, hash_map};
 
 use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
-use ss_core::Id;
+use ss_core::{ChannelKind, Id};
 
 use super::{
     App, item, may_point,
@@ -17,9 +17,9 @@ use super::{
 };
 use crate::{
     db::{
-        self,
+        self, NewChannel,
         apps::{self, Entry, Place},
-        users,
+        channels, users,
     },
     handlers::Error,
 };
@@ -82,11 +82,20 @@ struct Applying<'a> {
     /// The values members have used in a list's `once` field, by entry.
     used: HashMap<(String, Id), HashMap<Id, Value>>,
     pointers: usize,
+    joined: Option<Joined>,
+}
+
+/// The chat of the open round, and everyone who may read it before `opens`.
+pub(crate) struct Joined {
+    pub channel: Id,
+    pub members: Vec<Id>,
+    pub opens: i64,
 }
 
 impl Changing<'_> {
     /// Applies `changes` in order. After an error the caller rolls back.
-    pub async fn apply(self, changes: Vec<Change>) -> Result<(), Error> {
+    /// Returns the chat this member may read now, if that is new.
+    pub async fn apply(self, changes: Vec<Change>) -> Result<Option<Joined>, Error> {
         let open = self
             .app
             .rules
@@ -100,9 +109,10 @@ impl Changing<'_> {
             grown: HashMap::new(),
             used: HashMap::new(),
             pointers: 0,
+            joined: None,
         };
         if applying.already_saved(&changes).await? {
-            return Ok(());
+            return Ok(None);
         }
         for change in changes {
             match change {
@@ -111,7 +121,8 @@ impl Changing<'_> {
                 Change::Remove { list, id } => applying.remove(&list, id).await?,
             }
         }
-        applying.fits().await
+        applying.fits().await?;
+        Ok(applying.joined)
     }
 }
 
@@ -224,8 +235,69 @@ impl<'a> Applying<'a> {
                 error => error.into(),
             })?;
         set_pointers(self.by.conn, self.by.app, name, id, &new).await?;
+        Box::pin(self.join_chat(name, list, round)).await?;
         self.added.insert(name.to_owned());
         *self.grown.entry(user).or_default() += bytes(&text);
+        Ok(())
+    }
+
+    /// Lets whoever added to the list that the chat follows into it, and makes
+    /// the chat for the first of them.
+    async fn join_chat(&mut self, name: &str, list: &List, round: &str) -> Result<(), Error> {
+        let rules = &self.by.app.rules;
+        let (Some(chat), Some(rounds)) = (&rules.chat, &rules.round) else {
+            return Ok(());
+        };
+        if chat.follows != name {
+            return Ok(());
+        }
+        let opens = if list.see.sealed() {
+            rounds.open_at(self.by.now).closes
+        } else {
+            0
+        };
+        let (app, user) = (self.by.app.id, self.by.user);
+        let known = channels::app_chat(self.by.conn, app, round).await?;
+        let channel = if let Some(channel) = known {
+            channel
+        } else {
+            let new = NewChannel {
+                id: Id::generate(),
+                kind: ChannelKind::App,
+                name: chat.name.clone(),
+                topic: None,
+                parent_id: None,
+                position: 0,
+                voice_profile: None,
+                voice_bitrate: None,
+                user_limit: None,
+                created_by: user,
+            };
+            let channel = channels::insert(self.by.conn, new).await?.id;
+            channels::mark_app_chat(self.by.conn, channel, app, round, opens).await?;
+            channel
+        };
+        let mut members = channels::members(self.by.conn, channel).await?;
+        // The same rule as for what the others added. An app that gets its
+        // chat in an update has some who added theirs before.
+        if sees_others(list, false, true) {
+            let place = Place {
+                app,
+                list: name,
+                round,
+            };
+            for (user, _) in apps::adders(self.by.conn, place).await? {
+                if !members.contains(&user) {
+                    channels::add_member(self.by.conn, channel, user).await?;
+                    members.push(user);
+                }
+            }
+        }
+        self.joined = Some(Joined {
+            channel,
+            members,
+            opens,
+        });
         Ok(())
     }
 

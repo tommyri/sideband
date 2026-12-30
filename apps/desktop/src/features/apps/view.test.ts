@@ -242,3 +242,37 @@ it('reads a dot before a text and a cell that stands out', () => {
   expect(why([{ text: 'a', dot: 'red' }])).toBe('view[0].dot must be a colour such as #ffcf70.')
   expect(why([{ column: [], marked: 1 }])).toBe('view[0].marked must be true or false.')
 })
+
+it('a press can start a reply about something in the app', () => {
+  const about = { list: 'dives', id: 'd1', row: 2 }
+  expect(checkView([{ button: 'Reply', about }])).toEqual([
+    { kind: 'action', label: 'Reply', main: false, action: { about } },
+  ])
+  expect(
+    checkView([{ column: [{ text: 'Pavlova' }], about: { list: 'dives', id: 'd1' } }]),
+  ).toEqual([
+    {
+      kind: 'column',
+      parts: [{ kind: 'text', text: 'Pavlova', style: 'body' }],
+      talks: { about: { list: 'dives', id: 'd1', row: null } },
+    },
+  ])
+  for (const [wrong, says] of [
+    [{ about: 'dives' }, 'must be { list, id }'],
+    [{ about: { list: 'dives' } }, 'needs a list and an id'],
+    [{ about: { ...about, row: -1 } }, 'must be a number from 0'],
+    [{ about: { ...about, who: 'mina' } }, 'can’t have “who”'],
+    [{ about, does: 'press' }, 'both does and about'],
+  ] as const)
+    expect(() => checkView([{ button: 'Reply', ...wrong }])).toThrow(says)
+})
+
+it('a button can open the room of the app', () => {
+  expect(checkView([{ button: 'Open dive', opens: 'room' }])).toEqual([
+    { kind: 'action', label: 'Open dive', main: false, action: { opens: 'room' } },
+  ])
+  expect(() => checkView([{ button: 'Open', opens: 'chat' }])).toThrow('can only be')
+  expect(() => checkView([{ button: 'Open', opens: 'room', does: 'press' }])).toThrow(
+    'either a link or something it does',
+  )
+})

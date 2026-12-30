@@ -10,7 +10,7 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 use bytes::Bytes;
 use serde_json::{Map, Value, json};
 use sqlx::{Connection, SqliteConnection};
-use ss_core::{Id, Permissions};
+use ss_core::{ChannelKind, Id, Permissions};
 use ss_proto::{
     v1::{self, ack, app_change},
     validate::id_from_bytes,
@@ -23,16 +23,19 @@ use crate::{
         App, KEPT_MS,
         change::{Change, Changing, MAX_APP, MAX_CHANGES},
         file::{self, AppFile, Problem},
-        may_use, rounds,
+        may_use,
+        post::Posts,
+        rounds,
         update::{self, Added},
         watch::Watches,
     },
     db::{
         self, NewAuditEntry,
         apps::{self, AppInfo},
-        audit_log, roles,
+        audit_log, channels, roles,
     },
-    perms::PermissionService,
+    events::EventBus,
+    perms::{AppRoom, PermissionService},
     registry::ConnectionRegistry,
 };
 
@@ -53,10 +56,24 @@ impl Apps {
     pub(crate) fn start(
         perms: Arc<PermissionService>,
         registry: Arc<ConnectionRegistry>,
+        bus: EventBus,
         mut stop: watch::Receiver<bool>,
     ) -> Self {
         let watches = Arc::new(Watches::new(Arc::clone(&perms), registry));
         watches.start(stop.clone());
+        let posts = Posts {
+            perms: Arc::clone(&perms),
+            watches: Arc::clone(&watches),
+            bus,
+        };
+        let mut stopped = stop.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = stopped.changed() => {}
+                () = posts.run() => {}
+            }
+        });
         let old = (Arc::clone(&perms), Arc::clone(&watches));
         tokio::spawn(async move {
             tokio::select! {
@@ -172,8 +189,17 @@ impl Apps {
                 now: watches.now(),
                 round: round.as_deref(),
             };
-            changing.apply(changes).await?;
+            let joined = changing.apply(changes).await?;
             tx.commit().await.map_err(db::Error::from)?;
+            // With the writer held, so what is patched is never older than
+            // what is there.
+            if let Some(chat) = joined {
+                let room = AppRoom {
+                    only_for: app.only_for,
+                    opens: chat.opens,
+                };
+                perms.set_app_chat(chat.channel, &chat.members, room);
+            }
             watches.touch(id);
             Ok(())
         })
@@ -210,6 +236,7 @@ impl Apps {
         actor: Id,
         bytes: Bytes,
         only_for: Option<Vec<Id>>,
+        posts_in: Option<Id>,
     ) -> Result<Id, Refusal> {
         self.require_manager(actor)?;
         let file = read_file(bytes.clone()).await?;
@@ -221,9 +248,14 @@ impl Apps {
         roles_exist(&mut tx, only_for.as_deref()).await?;
         apps::insert(&mut tx, id, &file, &bytes, actor, self.watches.now()).await?;
         apps::set_access(&mut tx, id, only_for.as_deref()).await?;
+        if let Some(channel) = posts_in {
+            self.may_post(&mut tx, actor, file.rules.post.is_some(), channel)
+                .await?;
+            apps::set_post_channel(&mut tx, id, posts_in, self.watches.now()).await?;
+        }
         let details = json!({
             "name": file.rules.name, "version": file.version, "author": file.author,
-            "roleIds": role_names(only_for.as_deref()),
+            "roleIds": role_names(only_for.as_deref()), "postsIn": posts_in.map(|id| id.to_string()),
         });
         audit(&mut tx, Some(actor), "app.install", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
@@ -283,6 +315,11 @@ impl Apps {
             return Err(Error::Invalid("choose everyone or some roles, not both"));
         }
         let only_for = (!command.everyone).then_some(roles);
+        let posts_in = command
+            .post_channel_id
+            .as_deref()
+            .map(|id| id_from_bytes(id).map_err(|_| Error::Invalid("channel id must be 16 bytes")))
+            .transpose()?;
         let mut writer = self.perms.pool().write().await;
         self.require_manager(actor)?;
         let mut tx = writer.begin().await.map_err(db::Error::from)?;
@@ -292,11 +329,22 @@ impl Apps {
         }
         roles_exist(&mut tx, only_for.as_deref()).await?;
         apps::set_access(&mut tx, id, only_for.as_deref()).await?;
+        if posts_in != app.post_channel {
+            if let Some(channel) = posts_in {
+                let installed = App::load(&mut tx, id).await?.ok_or(UNKNOWN)?;
+                self.may_post(&mut tx, actor, installed.rules.post.is_some(), channel)
+                    .await?;
+            }
+            apps::set_post_channel(&mut tx, id, posts_in, self.watches.now()).await?;
+        }
         let details = json!({
             "name": app.name, "roleIds": role_names(only_for.as_deref()),
+            "postsIn": posts_in.map(|id| id.to_string()),
         });
         audit(&mut tx, Some(actor), "app.access", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }
@@ -312,6 +360,8 @@ impl Apps {
         let details = json!({ "name": app.name });
         audit(&mut tx, Some(actor), "app.remove", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }
@@ -324,9 +374,13 @@ impl Apps {
         let mut tx = writer.begin().await.map_err(db::Error::from)?;
         let app = self.removed(&mut tx, id).await?;
         apps::set_removed(&mut tx, id, None).await?;
+        // What closed while it was away gets no post.
+        apps::set_post_channel(&mut tx, id, app.post_channel, self.watches.now()).await?;
         let details = json!({ "name": app.name });
         audit(&mut tx, Some(actor), "app.restore", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }
@@ -426,6 +480,35 @@ impl Apps {
             return Err(Problem::new("cant_update", text).into());
         }
         Ok((before, added))
+    }
+
+    /// Whether `actor` may let an app post in `channel`. It has to be one they
+    /// could write in themselves.
+    async fn may_post(
+        &self,
+        conn: &mut SqliteConnection,
+        actor: Id,
+        posts: bool,
+        channel: Id,
+    ) -> Result<(), Error> {
+        if !posts {
+            return Err(Error::Invalid("this app doesn't post"));
+        }
+        self.perms
+            .check(actor, Some(channel), Permissions::VIEW_CHANNEL)
+            .map_err(|_| Error::NotFound("unknown channel"))?;
+        self.perms
+            .check(actor, Some(channel), Permissions::SEND_MESSAGES)
+            .map_err(|_| Error::Forbidden("you can't write in that channel"))?;
+        let there = channels::get(conn, channel)
+            .await?
+            .filter(|channel| channel.deleted_at.is_none())
+            .ok_or(Error::NotFound("unknown channel"))?;
+        if there.kind == ChannelKind::Text {
+            Ok(())
+        } else {
+            Err(Error::Invalid("not a text channel"))
+        }
     }
 
     /// For the routes, before they read a file.

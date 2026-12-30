@@ -3,16 +3,18 @@
 import type { ReactNode } from 'react'
 import type { AppRole } from '../../../lib/generated/AppRole'
 import type { ServerApp } from '../../../lib/generated/ServerApp'
-import type { Roles } from '../../apps/api'
+import type { Choices } from '../../apps/api'
 import type { AppFile } from '../../apps/file'
 import { useTime } from '../../display/time'
-import { AppFooter, AppHeading, Powers, WhoCanUseIt } from './AppParts'
+import { AppFooter, AppHeading, Powers, WhereItPosts, WhoCanUseIt } from './AppParts'
 import { asksAnew } from './powers'
 import { TryApp } from './TryApp'
 import { rolesOf, sameRoles, takesAway } from './words'
 
 interface Shared {
   known: AppRole[]
+  /** Those it can post in. */
+  channels: { id: string; name: string }[]
   /** Something is being saved. */
   busy: boolean
   /** Nothing can be saved now. */
@@ -21,14 +23,51 @@ interface Shared {
   back: () => void
 }
 
+function Settings({
+  choices,
+  choose,
+  known,
+  channels,
+  posts,
+  busy,
+  children,
+}: Pick<Shared, 'known' | 'channels' | 'busy'> & {
+  choices: Choices
+  choose: (choices: Choices) => void
+  posts: boolean
+  children?: ReactNode
+}) {
+  return (
+    <div className="app-settings">
+      <WhoCanUseIt
+        roles={choices.roles}
+        choose={(roles) => choose({ ...choices, roles })}
+        known={known}
+        disabled={busy}
+      >
+        {children}
+      </WhoCanUseIt>
+      {posts && (
+        <WhereItPosts
+          channel={choices.channel}
+          choose={(channel) => choose({ ...choices, channel })}
+          channels={channels}
+          disabled={busy}
+        />
+      )}
+    </div>
+  )
+}
+
 export function ReviewPage({
   app,
   trying,
   setTrying,
-  roles,
+  choices,
   choose,
   install,
   known,
+  channels,
   busy,
   paused,
   notice,
@@ -37,11 +76,11 @@ export function ReviewPage({
   app: AppFile
   trying: boolean
   setTrying: (trying: boolean) => void
-  roles: Roles
-  choose: (roles: Roles) => void
+  choices: Choices
+  choose: (choices: Choices) => void
   install: () => void
 }) {
-  const nobody = roles?.length === 0
+  const nobody = choices.roles?.length === 0
   const go = (
     <button
       type="button"
@@ -100,7 +139,7 @@ export function ReviewPage({
           )}
           <Powers rules={app.rules} />
         </div>
-        <WhoCanUseIt {...{ roles, choose, known }} disabled={busy} />
+        <Settings {...{ choices, choose, known, channels }} posts={!!app.rules.post} busy={busy} />
       </div>
       <AppFooter
         says={nobody ? 'Choose at least one role.' : 'Only install apps from people you trust.'}
@@ -118,7 +157,7 @@ export function ManagePage({
   app,
   file,
   addedBy,
-  roles,
+  choices,
   edited,
   choose,
   reset,
@@ -128,6 +167,7 @@ export function ManagePage({
   remove,
   checking,
   known,
+  channels,
   busy,
   paused,
   notice,
@@ -137,9 +177,9 @@ export function ManagePage({
   file?: AppFile
   addedBy: string
   /** As chosen here, saved or not. */
-  roles: Roles
+  choices: Choices
   edited: boolean
-  choose: (roles: Roles) => void
+  choose: (choices: Choices) => void
   reset: () => void
   save: () => void
   open: () => void
@@ -149,6 +189,7 @@ export function ManagePage({
 }) {
   const { addedOn } = useTime()
   const settings = app.settings!
+  const { roles } = choices
   const nobody = roles?.length === 0 && !sameRoles(roles, rolesOf(settings))
   return (
     <>
@@ -170,11 +211,11 @@ export function ManagePage({
           )}
         </AppHeading>
         {notice}
-        <WhoCanUseIt {...{ roles, choose, known }} disabled={busy}>
+        <Settings {...{ choices, choose, known, channels }} posts={!!file?.rules.post} busy={busy}>
           {edited && !nobody && takesAway(rolesOf(settings), roles) && (
             <p>{app.name} disappears for everyone else. What they’ve added stays.</p>
           )}
-        </WhoCanUseIt>
+        </Settings>
         {file && <Powers rules={file.rules} />}
       </div>
       {edited ? (
@@ -224,7 +265,7 @@ export function UpdatePage({
   paused,
   notice,
   back,
-}: Omit<Shared, 'known'> & {
+}: Omit<Shared, 'known' | 'channels'> & {
   app: ServerApp
   /** The version that is here. */
   old?: AppFile

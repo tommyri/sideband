@@ -233,9 +233,7 @@ impl Input {
         let views = match (event, self) {
             (ClientEvent::Removed { .. }, _) => return store.clear_access(state),
             (ClientEvent::MessagesChanged { channel }, input) => {
-                if !state.channels.contains_key(channel)
-                    && !state.direct_messages.contains_key(channel)
-                {
+                if state.conversation(*channel).is_none() {
                     return;
                 }
                 if let Self::Message(key, before, newest) = input {
@@ -281,6 +279,10 @@ impl Input {
             (ClientEvent::MembersChanged, _) => vec![Members],
             (ClientEvent::VoiceChanged, _) => vec![Call],
             (ClientEvent::ServerSettingsChanged(_), _) => vec![View::Status],
+            (ClientEvent::AppWatchEnded(_), _) => vec![Unread],
+            (ClientEvent::AppUpdate(update), _) if update.reset || update.chat.is_some() => {
+                vec![Unread]
+            }
             _ => return,
         };
         store.publish(state, views);

@@ -52,7 +52,7 @@ const sea = (wide) => [
     y: (i * SURFACE) / 5,
     fill,
   })),
-  { circle: 37, x: wide * 0.61, y: 104, fill: '#ffdf9f' },
+  { circle: 37, x: wide * 0.61, y: 48, fill: '#ffdf9f' },
   {
     path: 'M-1600 140L0 138L100 109L224 148L335 135L470 178L-1600 178Z',
     fill: '#6f9fae',
@@ -194,7 +194,8 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
             round: 3.5,
             fill: color(points),
             says: answer || 'No answer typed in',
-            more: `Round ${i + 1}, ${points} points`,
+            more: `Round ${i + 1}, ${points} points. Reply`,
+            about: { list: 'dives', id, row: i },
             moves: 'enter',
             waits: sink(sum),
             takes: 250,
@@ -266,6 +267,81 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
   }
 }
 
+// The card in chat ----------------------------------------------------------
+
+/** Room for this many side by side in the card. */
+const FACES = 8
+
+const card = (data, sealed) => {
+  const { round, dives } = data
+  const top = dives.all.slice().sort((a, b) => total(b) - total(a))
+  const some = sealed ? dives.who.slice(0, FACES).map((by) => ({ by })) : top.slice(0, FACES)
+  const lane = 440 / Math.max(1, some.length)
+  const deepest = sealed ? 1 : Math.max(100, total(top[0]))
+  const depth = (points) => 34 + (96 * points) / deepest
+  const bands = [...WATER, ...DEEP.slice(0, 4)]
+  const scene = {
+    title: `Dive ${number(round)}`,
+    says: sealed
+      ? 'The sea, with everyone who has dived at the surface.'
+      : 'How deep everyone went.',
+    shows: [0, 0, 520, 176],
+    color: SKY[1],
+    scene: [
+      { box: [5000, 200], x: -1600, y: -170, fill: SKY[1] },
+      ...bands.map((fill, i) => ({
+        path: swell(30 + (146 * i) / bands.length, i * 1.7, i ? 2 : 1.5),
+        fill,
+      })),
+      ...some.map(({ by, prompts }, i) => {
+        const x = 40 + lane * (i + 0.5)
+        if (sealed) return { person: by, id: by, x, y: 30, wide: 34, more: 'Dived' }
+        let sum = 0
+        const score = total({ prompts })
+        return [
+          prompts.map(({ points }) => {
+            const from = depth(sum)
+            sum += points
+            return (
+              points > 0 && {
+                box: [5, Math.max(1.5, depth(sum) - from - 1.5)],
+                x: x - 2.5,
+                y: from,
+                round: 2.5,
+                fill: color(points),
+              }
+            )
+          }),
+          { person: by, id: by, x, y: depth(score) + 8, wide: 34, more: metres(score) },
+        ]
+      }),
+    ].flat(3),
+  }
+  const count = dives.who.length
+  const title = !round.open
+    ? `Dive ${number(round)} has closed`
+    : dives.waiting.length
+      ? `${count} of ${count + dives.waiting.length} are in for dive ${number(round)}`
+      : `Everyone${sealed ? ' else is' : '’s'} in for dive ${number(round)}`
+  const best = sealed ? [] : top.filter((dive) => total(dive) === total(top[0]))
+  const lucky = top.flatMap(({ by, prompts }) =>
+    prompts.flatMap(({ points }, i) => (points === 100 ? [{ by, n: i + 1 }] : [])),
+  )
+  return [
+    scene,
+    { text: title, as: 'title' },
+    sealed && { text: 'Add your dive to see how deep they went.', as: 'note' },
+    best.length === 1 && {
+      row: [{ person: best[0].by }, { text: `went deepest: ${metres(total(best[0]))}` }],
+    },
+    best.length > 1 && { text: `${best.length} went equally deep: ${metres(total(best[0]))}` },
+    ...lucky
+      .slice(0, 2)
+      .map(({ by, n }) => ({ row: [{ person: by }, { text: `got a krillion in round ${n}` }] })),
+    { button: 'Open dive', opens: 'room' },
+  ]
+}
+
 // The catch -----------------------------------------------------------------
 
 const ROUNDS = [0, 1, 2, 3, 4, 5, 6]
@@ -306,7 +382,7 @@ const catches = ({ dives, me, round }) => {
       ],
       ...ROUNDS.map((n) => [
         `${n + 1}`,
-        ...some.map(({ by, prompts }) => {
+        ...some.map(({ id, by, prompts }) => {
           const { answer, points } = prompts[n]
           const says = [
             points,
@@ -315,6 +391,7 @@ const catches = ({ dives, me, round }) => {
           ]
           return {
             marked: points === best[n],
+            about: { list: 'dives', id, row: n },
             column: [
               { text: answer || 'No answer', as: answer ? 'strong' : 'note' },
               {
@@ -440,6 +517,10 @@ app({
       one: 'dive',
     },
   },
+  // Behind the same seal as the dives.
+  chat: { name: 'Answers', follows: 'dives' },
+  // Once a day, when everyone is in or the day has closed.
+  post: { says: 'Today’s dive is open', about: 'dives' },
   forms: {
     dive: {
       adds: 'dives',
@@ -473,6 +554,9 @@ app({
           ? `Closed · ${count} dived`
           : 'Closed · Nobody dived',
     }
+    // The message comes when someone has dived.
+    if (where === 'card')
+      return dives.who.length ? card(data, sealed) : [{ text: 'Nobody dived', as: 'title' }]
     const play = { button: 'Play Krillion', link: 'https://krillion.io' }
     const sceneNow = depths(data, waiting, sealed)
     const add = { button: 'Add my dive', form: 'dive', main: true }

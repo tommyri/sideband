@@ -141,11 +141,17 @@ pub(crate) fn read(file: &[u8]) -> Result<AppFile, Problem> {
     source(&app)?;
     image(&app, "icon", ICON)?;
     image(&app, "picture", PICTURE)?;
+    let places = places(&app)?;
+    if rules.post.is_some() && !places.iter().any(|place| place == "card") {
+        return Err(mistake(
+            "places: must have card, because the app shows as one in its post",
+        ));
+    }
     Ok(AppFile {
         name_id: name_id(text(&app, "id")?)?,
         version: version(text(&app, "version")?)?,
         author,
-        places: places(&app)?,
+        places,
         plain,
         rules,
         key,

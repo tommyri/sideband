@@ -1,15 +1,26 @@
 // What an app can and can't do, in words (#87). Sideband writes this from the
 // rules in the file, which the server keeps to. The author can't change it.
-import type { Rules } from '../../apps/file'
+import type { ListRules, Rules } from '../../apps/file'
 
 export interface Power {
   title: string
   text: string
 }
 
-export function can({ data }: Rules): Power[] {
+export const POSTS = 'Post in one channel'
+/** The server waits when the post would tell something. */
+const closesFirst = (list?: ListRules) => list?.see === 'closed' || list?.shows !== 'who'
+
+export function can({ data, post }: Rules): Power[] {
   const lists = Object.values(data ?? {})
   const powers: Power[] = []
+  if (post)
+    powers.push({
+      title: POSTS,
+      text: closesFirst(data?.[post.about])
+        ? 'When the round closes.'
+        : 'When everyone’s in or the round closes.',
+    })
   if (lists.some(({ see }) => see === 'added' || see === 'closed'))
     powers.push({
       title: 'Keep answers sealed',
@@ -25,7 +36,7 @@ export function can({ data }: Rules): Power[] {
       title: 'Keep things for one member',
       text: 'Only the one who added them sees them.',
     })
-  if (!powers.length)
+  if (!lists.length)
     powers.push({ title: 'Show its own room', text: 'It keeps nothing that members do.' })
   return powers
 }

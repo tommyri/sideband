@@ -72,7 +72,7 @@ bot to fetch the server's status and an app to show it.
 5. **Sharing in chat** ([#241](https://github.com/tommyri/sideband/issues/241)), then the
    [store](#the-store).
 
-Krillion reads screenshots too. Its sealed chat and post in the channel are next. The week,
+Krillion reads screenshots too, and its sealed chat and its post in a channel are built. The week,
 trophies and look-alikes come after its first week. Their designs stay approved. Voice rooms
 wait too.
 
@@ -206,8 +206,8 @@ shared screen. Windows and Linux aren't tested yet.
 
 **Drawing, people and the places outside voice are built.** [What an app shows](notes/app-views.md)
 and the [scene format](notes/scene-format.md) are the reference for authors. Voice rooms come next.
-An [installed app](#managing-apps) shows in all of them except as a card in chat, which comes with
-[posts](notes/app-data.md#a-post-when-its-done). With the
+An [installed app](#managing-apps) shows in all of them, and as a card in chat in
+[its posts](notes/app-data.md#a-post-when-its-done). With the
 real drawing code, the largest scene allowed, changing all the time, held 57 to 60 pictures
 a second on the same Mac. Sideband took a new one from the app 3 to 5 times a second.
 
@@ -548,8 +548,8 @@ An **Apps** page in the server settings, for those with **Manage apps**. The
 [design](../design/README.md#desktop-prototypes) was approved and built on
 29 December 2026. [An app's file](notes/app-file.md) says what an author puts in it.
 
-**Where it posts comes later,** together with [the post itself](notes/app-data.md#a-post-when-its-done).
-Until then no app can post, and the server refuses one that wants to. The page leaves the choice out.
+**Where it posts** shows for an app that has [a post](notes/app-data.md#a-post-when-its-done). It starts with the
+first text channel, and **Nowhere** turns the posts off. Whoever chooses must be able to write in the channel.
 
 - **Look before installing.** Choosing a file shows the app's picture, what it can and can't do,
   who can use it and where it posts. Sideband writes the list from the app's own rules, so an

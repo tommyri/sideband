@@ -6,12 +6,15 @@ export function AppTable({
   part: { title, says, columns, rows, numbers },
   children,
   person,
+  reply,
 }: {
   part: TablePart
   /** Draws a cell that is more than a value. */
   children: (cell: NonNullable<Cell>, column: number) => ReactNode
   /** Draws someone who has a column. */
   person: (part: PersonPart) => ReactNode
+  /** Draws a way to say something about a cell. */
+  reply: (cell: Extract<Cell, { kind: 'row' | 'column' }>, column: number) => ReactNode
 }) {
   const frame = useRef<HTMLDivElement>(null)
   // The keyboard only needs to stop here when there is more to the side.
@@ -57,7 +60,10 @@ export function AppTable({
                       cell.kind === 'plain' ? (
                         cell.text
                       ) : (
-                        children(cell, x)
+                        <>
+                          {children(cell, x)}
+                          {cell.kind === 'column' && cell.talks && reply(cell, x)}
+                        </>
                       )
                     ) : columns.length ? (
                       <span className="app-nothing" aria-hidden="true">

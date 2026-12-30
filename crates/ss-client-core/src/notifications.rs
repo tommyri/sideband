@@ -191,7 +191,8 @@ pub fn alert(
             .as_ref()
             .is_some_and(|own| own.id == author.id)
     });
-    if own {
+    // What an app posts can wait until someone looks.
+    if own || message.app_post.is_some() {
         return None;
     }
     let mentioned = state.alerts_me(message);
@@ -223,7 +224,7 @@ pub fn room_preview(
     if prefs.hide_room_previews
         || !prefs.sounds(server)
         || !can_open(state, channel)
-        || state.direct_messages.contains_key(&channel)
+        || !state.channels.contains_key(&channel)
     {
         return None;
     }

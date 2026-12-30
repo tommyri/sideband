@@ -1,0 +1,266 @@
+/* The chat beside an app (#246). */
+.app-with-chat {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.app-with-chat > div {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.app-with-chat > [hidden] {
+  display: none;
+}
+.app-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  color: var(--text);
+}
+.app-with-chat > div:not([hidden]) + .app-chat {
+  flex: 0 0 386px;
+  border-left: 1px solid var(--border);
+}
+.app-chat > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 62px;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+.app-chat > header:has(> button:first-child) {
+  padding-left: 8px;
+}
+.app-chat > header > svg {
+  flex: none;
+  color: var(--mint);
+}
+.app-chat > header:has(+ .app-chat-sealed) > svg {
+  color: var(--secondary);
+}
+.app-chat > header > h2 {
+  flex: auto;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-chat > header > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.app-chat > header > button:hover {
+  background: var(--panel-hover);
+}
+.app-chat > .chat {
+  flex: 1;
+  min-height: 0;
+}
+
+.app-chat > .app-chat-who {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 12px 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--voice-tint);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text);
+}
+.app-chat-who > span {
+  display: flex;
+  flex: none;
+}
+.app-chat-who .participant-avatar {
+  --avatar-size: 24px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--voice-tint);
+  font-size: 10px;
+}
+.app-chat-who .participant-avatar + .participant-avatar {
+  margin-left: -7px;
+}
+
+.app-chat-sealed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 24px 44px;
+  overflow-y: auto;
+  text-align: center;
+}
+.app-chat-shapes {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  align-self: stretch;
+  margin: 0 -28px auto;
+}
+.app-chat-shapes > span {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--panel-raised);
+  opacity: 0.75;
+}
+.app-chat-shapes > span::before,
+.app-chat-shapes > span::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 44px;
+  width: 96px;
+  height: 10px;
+  border-radius: 5px;
+  background: inherit;
+}
+.app-chat-shapes > span::after {
+  top: 22px;
+  width: 212px;
+  height: 12px;
+}
+.app-chat-shapes > span:nth-child(2) {
+  opacity: 0.55;
+}
+.app-chat-shapes > span:nth-child(3) {
+  opacity: 0.35;
+}
+.app-chat-lock {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 24px 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel-raised);
+}
+.app-chat-sealed > strong {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.app-chat .app-chat-sealed > p {
+  max-width: 320px;
+  margin: 6px 0 auto;
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 21px;
+}
+@media (max-height: 560px) {
+  .app-chat-shapes {
+    display: none;
+  }
+}
+
+/* What a message is about */
+.app-quote {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 5px 14px 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  font-size: 14px;
+  line-height: 20px;
+}
+.message-content > .app-quote {
+  margin: 3px 0 5px;
+}
+.app-quote > .participant-avatar {
+  --avatar-size: 24px;
+  flex: none;
+  font-size: 10px;
+}
+.app-quote > span:not(.participant-avatar) {
+  flex: 1;
+  min-width: 0;
+}
+.app-quote > span > :is(small, span) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-quote small {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+.app-quote > strong {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.chat-about {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chat-about > .app-quote {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+.chat-about > button {
+  flex: none;
+}
+
+/* Say something about a cell in a table */
+.app-table td:has(> .app-reply) {
+  position: relative;
+}
+.app-reply {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--secondary);
+  opacity: 0;
+  cursor: pointer;
+}
+.app-table td:hover > .app-reply,
+.app-reply:focus-visible {
+  opacity: 1;
+}
+.app-reply:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+@media (hover: none) {
+  .app-reply {
+    opacity: 1;
+  }
+}

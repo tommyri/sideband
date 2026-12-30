@@ -1,5 +1,6 @@
 // What the checks of a view and of a scene share. All of it reads data from
 // code we don't trust.
+import type { BridgeAbout } from '../../lib/generated/BridgeAbout'
 
 /** Plain data: what goes into an app and what comes out. */
 export type Data = null | boolean | number | string | Data[] | { [name: string]: Data }
@@ -16,6 +17,19 @@ export interface OpensForm {
   form: string
   id: string
 }
+
+/** Pressing it opens the chat beside the app, with this above the message. */
+export interface Talks {
+  about: BridgeAbout
+}
+
+/** Pressing it goes to the app's own room. */
+export interface Opens {
+  opens: 'room'
+}
+
+/** What a press can do. */
+export type Press = Action | OpensForm | Talks | Opens
 
 const MAX_ACTION = 100
 /** New lines, and characters that turn the direction of the text around. */
@@ -51,7 +65,20 @@ export function oneLine(value: string): string {
 }
 
 /** What pressing the part does, if anything. */
-export function action(part: Raw, at: string): Action | undefined {
+export function action(part: Raw, at: string): Action | Talks | undefined {
+  const about = field(part, 'about')
+  if (about !== null && about !== false) {
+    if (field(part, 'does') !== null) throw new Error(`${at} can’t have both does and about.`)
+    if (!isRaw(about)) throw new Error(`${at}.about must be { list, id }.`)
+    const extra = Object.keys(about).find((name) => !['list', 'id', 'row'].includes(name))
+    if (extra) throw new Error(`${at}.about can’t have “${extra}”.`)
+    const [list, id] = [text(about, 'list', `${at}.about`), text(about, 'id', `${at}.about`)]
+    const row = field(about, 'row')
+    if (!list || !id) throw new Error(`${at}.about needs a list and an id.`)
+    if (row !== null && !(Number.isInteger(row) && (row as number) >= 0))
+      throw new Error(`${at}.about.row must be a number from 0.`)
+    return { about: { list, id, row: row as number | null } }
+  }
   const name = text(part, 'does', at)
   if (name.length > MAX_ACTION) throw new Error(`${at}.does is too long.`)
   return name ? { name, value: field(part, 'with') } : undefined

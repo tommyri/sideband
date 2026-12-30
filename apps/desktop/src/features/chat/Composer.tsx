@@ -17,8 +17,9 @@ import {
   type ReplyDraft,
 } from './navigation'
 import { completeOptions, completionAt, wrapSelection, type ChatMember } from './rich-model'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { DraftField, type DraftInput } from './DraftField'
+import type { BridgeAbout } from '../../lib/generated/BridgeAbout'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { refreshEmojiSet } from '../emoji/emojiSets'
@@ -49,6 +50,8 @@ type Props = {
   editLast?: () => void
   canAttach?: boolean
   draftIdentity?: string
+  drawAbout?: (about: BridgeAbout) => ReactNode
+  write?: string
 }
 
 /** Holds the uploads of the new message, so that they keep running while the
@@ -89,6 +92,8 @@ function MessageBox({
   canAttach = false,
   uploads,
   opened,
+  drawAbout,
+  write,
 }: Props & {
   draftIdentity: string
   uploads: ReturnType<typeof useUploads>
@@ -100,6 +105,7 @@ function MessageBox({
   const saved = useChatDraft(draftIdentity, (draft) => draft)
   const draft = edited ? (edit?.text ?? edited.content) : saved.text
   const gif = target?.kind === 'edit' ? null : saved.gif
+  const about = target?.kind === 'edit' ? null : saved.about
   const busy = saved.sending
   const removed = saved.removedLinks ?? []
   const unavailable = target?.kind === 'reply' && target.message.deleted
@@ -232,6 +238,7 @@ function MessageBox({
           sendRefs,
           gif?.id,
           target?.message.id ?? null,
+          about ?? null,
           uploads.items.map((i) => i.source),
         ])
         await uploads.send((attachmentIds) =>
@@ -241,6 +248,7 @@ function MessageBox({
             content,
             emojiSelections: sendRefs,
             ...(gif && { gifId: gif.id }),
+            ...(about && { about }),
             replyTo: target?.message.id ?? null,
             attachmentIds,
             nonce: draftNonce(draftIdentity, identity),
@@ -259,6 +267,7 @@ function MessageBox({
           ...(now.startsWith(sentText) && { removedLinks: [] }),
           selections: trackEmoji(now, rest, 0, readSelections(draftIdentity), catalog.byName),
           reply: null,
+          about: null,
           gif: null,
         })
         setCursor(rest.length)
@@ -446,6 +455,7 @@ function MessageBox({
         onCursor={setCursor}
         describedBy={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
         disabled={disabled}
+        write={write}
         busy={busy}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
@@ -562,6 +572,24 @@ function MessageBox({
             }}
           >
             Remove
+          </button>
+        </div>
+      )}
+      {about && drawAbout && (
+        <div className="chat-about">
+          <span className="sr-only">About</span>
+          {drawAbout(about)}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Don’t say what it’s about"
+            disabled={busy}
+            onClick={() => {
+              updateDraft(draftIdentity, { about: null })
+              input.current?.focus()
+            }}
+          >
+            <X size={17} />
           </button>
         </div>
       )}

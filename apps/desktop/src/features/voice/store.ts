@@ -303,6 +303,7 @@ export function applyViewUpdates(server: string, { stamp, data }: Updates) {
           const badge = badges.get(row.id)
           return badge ? { ...row, ...badge } : row
         }),
+        appChats: part.appChats,
       }
     }
   }
