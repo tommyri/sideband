@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { makeAppFile } from '../../../scripts/app-file.mjs'
+import { openChannels } from './channels.mjs'
 
 let browser, vite, krillion
 before(async () => {
@@ -118,7 +119,7 @@ async function open(t, { size = 'desktop', theme } = {}) {
   await someone('mina')
   await someone('owen', 0, true)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  if (size === 'compact') await button('Channels').click()
+  await openChannels(page)
   const line = page.locator('.app-line')
   await line.waitFor()
   const enter = async () => {
