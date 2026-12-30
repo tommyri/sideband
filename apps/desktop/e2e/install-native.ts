@@ -285,9 +285,15 @@ function tell(only?: number) {
         },
       }
     })
+    // The same seal as the list it follows, and none before someone added.
+    const follows = rulesOf(kept).chat?.follows
+    const chat =
+      follows && lists.some(({ name, entries }) => name === follows && entries.length)
+        ? `answers ${round.day}`
+        : null
     emit({
       kind: 'update',
-      update: { watchId, reset: true, more: false, round, manager: true, lists },
+      update: { watchId, reset: true, more: false, round, manager: true, lists, chat },
     })
   }
 }

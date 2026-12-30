@@ -31,6 +31,7 @@ import { useNewLine } from './useNewLine'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
 import {
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -40,6 +41,7 @@ import {
   useState,
 } from 'react'
 import { elementScroll, useVirtualizer } from '@tanstack/react-virtual'
+import type { BridgeAbout } from '../../lib/generated/BridgeAbout'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
@@ -78,6 +80,8 @@ export function Chat({
   place = name,
   ownConversation = false,
   position,
+  drawAbout,
+  write,
 }: {
   server: string
   channel: string
@@ -92,6 +96,10 @@ export function Chat({
   /** The member's direct message with themselves. */
   ownConversation?: boolean
   position?: RefObject<ReadingPosition | null>
+  /** Draws what a message is about, in the chat beside an app. */
+  drawAbout?: (about: BridgeAbout) => ReactNode
+  /** What the empty message box says. */
+  write?: string
 }) {
   const time = useTime()
   const held = useRef<string | null>(null)
@@ -709,6 +717,7 @@ export function Chat({
                       </span>
                     </button>
                   )}
+                  {!message.deleted && message.about && drawAbout?.(message.about)}
                   {message.deleted ? (
                     <p className="chat-deleted">Message deleted</p>
                   ) : app ? (
@@ -925,6 +934,8 @@ export function Chat({
         disabled={view ? !view.canSend : acceptingSends}
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
+        drawAbout={drawAbout}
+        write={write}
         cancel={() => {
           if (editing) discardEdit(draftId, editing.id)
           else updateDraft(draftId, { reply: null })

@@ -309,7 +309,14 @@ class Live {
       addedBy: app.installedBy,
       save: save(known),
       rules: file.rules,
-      ...(look && { earlier: { data: viewData(file.rules, look, this.user), save: save(look) } }),
+      ...(known.chat && { chat: known.chat }),
+      ...(look && {
+        earlier: {
+          data: viewData(file.rules, look, this.user),
+          save: save(look),
+          ...(look.chat && { chat: look.chat }),
+        },
+      }),
       ...(known.round && { goTo: (day) => this.look(app.id, day) }),
     }
   }

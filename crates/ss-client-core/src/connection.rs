@@ -628,9 +628,7 @@ fn is_new_live_message(view: &crate::State, message: &v1::Message) -> bool {
             .any(|cached| cached.id == message.id)
             && !unannounced(cache)
     }) && view
-        .channels
-        .get(&channel)
-        .or_else(|| view.direct_messages.get(&channel))
+        .conversation(channel)
         .is_none_or(|channel| channel.last_message_id.as_ref() != Some(&message.id))
 }
 

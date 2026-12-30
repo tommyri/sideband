@@ -158,6 +158,8 @@ pub struct Message {
     pub topic_id: Option<Id>,
     /// The posts this message stands for, when several went out as one.
     pub group: Option<ss_proto::v1::PostGroup>,
+    /// What it is about, in the chat beside an app.
+    pub about: Option<About>,
     /// When the message was created.
     pub created_at: Timestamp,
     /// Last edit time.
@@ -333,3 +335,14 @@ pub struct Setting {
 
 /// Stands in for a secret in `Debug` output.
 pub(crate) const REDACTED: &str = "<redacted>";
+
+/// An entry in the app that a chat stands beside.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct About {
+    /// The list's name in the app.
+    pub list: String,
+    /// The entry, as text.
+    pub id: String,
+    /// A row in it, from 0. `None` is all of the entry.
+    pub row: Option<u32>,
+}

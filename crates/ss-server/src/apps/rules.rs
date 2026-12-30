@@ -37,6 +37,15 @@ pub(crate) struct Rules {
     pub name: String,
     pub round: Option<Rounds>,
     pub lists: BTreeMap<String, List>,
+    pub chat: Option<Chat>,
+}
+
+/// The chat beside the app, one for each round.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Chat {
+    pub name: String,
+    /// The list whose seal it follows.
+    pub follows: String,
 }
 
 #[derive(Debug, Clone)]
@@ -138,7 +147,7 @@ pub(crate) fn parse(text: &str) -> Checked<Rules> {
     let value: Value =
         serde_json::from_str(text).map_err(|error| format!("the rules aren't JSON: {error}"))?;
     let app = Part::new("app", &value)?;
-    app.only(&["format", "name", "round", "data"])?;
+    app.only(&["format", "name", "round", "data", "chat"])?;
     if app.map.get("format").and_then(Value::as_u64) != Some(1) {
         return Err("app.format: must be 1".into());
     }
@@ -155,7 +164,16 @@ pub(crate) fn parse(text: &str) -> Checked<Rules> {
             lists.insert(name.clone(), list(&part, round.is_some())?);
         }
     }
-    let rules = Rules { name, round, lists };
+    let chat = app
+        .part("chat")?
+        .map(|part| chat(&part, &lists))
+        .transpose()?;
+    let rules = Rules {
+        name,
+        round,
+        lists,
+        chat,
+    };
     rules.pointers()?;
     Ok(rules)
 }
@@ -229,6 +247,28 @@ fn round(part: &Part<'_>) -> Checked<Rounds> {
         .and_then(rounds::zone)
         .ok_or_else(|| part.wrong("in", "must be a time zone, such as \"Europe/Oslo\""))?;
     Ok(Rounds { weekday, at, zone })
+}
+
+fn chat(part: &Part<'_>, lists: &BTreeMap<String, List>) -> Checked<Chat> {
+    part.only(&["name", "follows"])?;
+    let name = part.label("name")?;
+    let follows = part
+        .text("follows")?
+        .ok_or_else(|| part.wrong("follows", "is required: the list whose seal it follows"))?;
+    match lists.get(follows) {
+        None => Err(part.wrong("follows", "isn't a list in this app")),
+        Some(list) if !list.rounds => {
+            Err(part.wrong("follows", "must be a list that lasts for a round"))
+        }
+        Some(list) if list.see == See::Owner => Err(part.wrong(
+            "follows",
+            "can't be a list that only its owners see: nobody could answer",
+        )),
+        Some(_) => Ok(Chat {
+            name,
+            follows: follows.to_owned(),
+        }),
+    }
 }
 
 const WEEK: [&str; 7] = [
@@ -650,7 +690,18 @@ mod tests {
         for (path, value, says) in [
             ("/format", json!(2), "app.format"),
             ("/name", json!("  "), "app.name"),
-            ("/chat", json!({}), "app.chat: isn't known"),
+            ("/post", json!({}), "app.post: isn't known"),
+            ("/chat", json!({}), "app.chat.name"),
+            (
+                "/chat",
+                json!({ "name": "Answers" }),
+                "app.chat.follows: is required",
+            ),
+            (
+                "/chat",
+                json!({ "name": "Answers", "follows": "films" }),
+                "app.chat.follows: isn't a list",
+            ),
             ("/round/in", json!("Norway"), "app.round.in"),
             ("/round/at", json!("9:00"), "app.round.at"),
             ("/round/on", json!("monday"), "app.round.on"),
@@ -717,6 +768,23 @@ mod tests {
             ("/round", Value::Null),
         ] {
             assert!(with(path, value.clone()).is_err(), "{path} {value}");
+        }
+    }
+
+    #[test]
+    fn a_chat_follows_a_list_that_more_than_its_owner_sees() {
+        let chat = json!({ "name": "Answers", "follows": "dives" });
+        let rules = with("/chat", chat.clone()).unwrap();
+        assert_eq!(rules.chat.unwrap().follows, "dives");
+        for (see, lasts) in [("owner", "round"), ("everyone", "always")] {
+            let mut rules = krillion();
+            rules["chat"] = chat.clone();
+            let dives = rules["data"]["dives"].as_object_mut().unwrap();
+            dives.insert("see".into(), json!(see));
+            dives.insert("lasts".into(), json!(lasts));
+            dives.remove("shows");
+            let error = parse(&rules.to_string()).unwrap_err();
+            assert!(error.contains("app.chat.follows"), "{error}");
         }
     }
 

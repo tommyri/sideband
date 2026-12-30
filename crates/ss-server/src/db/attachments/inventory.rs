@@ -51,7 +51,7 @@ fn id_list(ids: &[Id]) -> String {
 fn query(visible: &[Id]) -> QueryBuilder<Sqlite> {
     let mut q = QueryBuilder::new(
         "WITH visible AS (SELECT id FROM channels WHERE deleted_at IS NULL
-          AND kind NOT IN (3, 4) AND id IN (SELECT unhex(value) FROM json_each(",
+          AND kind NOT IN (3, 4, 5) AND id IN (SELECT unhex(value) FROM json_each(",
     );
     q.push_bind(id_list(visible)).push("))) ");
     q

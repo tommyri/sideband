@@ -5,9 +5,9 @@
 
 use serde_json::Value;
 use sqlx::SqliteConnection;
-use ss_core::Id;
+use ss_core::{Id, Timestamp};
 
-use super::{Error, db};
+use super::{Error, channels, db, messages};
 use crate::apps::file::AppFile;
 
 /// An installed app.
@@ -272,8 +272,20 @@ pub(crate) async fn set_access(
     Ok(())
 }
 
-/// Removes an app with everything it keeps. `false` when it isn't there.
+/// Removes an app with everything it keeps, its chats too. `false` when it
+/// isn't there.
 pub(crate) async fn delete(conn: &mut SqliteConnection, id: Id) -> Result<bool, Error> {
+    let chats: Vec<Id> = db(sqlx::query_scalar(
+        "SELECT channel_id FROM app_chats WHERE app_id = ?",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await)?;
+    for chat in chats {
+        let now = Timestamp::now();
+        channels::soft_delete(conn, chat, now).await?;
+        messages::soft_delete_all(conn, chat, now).await?;
+    }
     Ok(db(sqlx::query("DELETE FROM apps WHERE id = ?")
         .bind(id)
         .execute(&mut *conn)

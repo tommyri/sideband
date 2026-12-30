@@ -292,6 +292,27 @@ pub(crate) fn direct_wire(
     Ok(wire)
 }
 
+/// The chat beside an app for `user`, who may read it.
+pub(crate) async fn app_chat(
+    perms: &PermissionService,
+    conn: &mut sqlx::SqliteConnection,
+    user: Id,
+    channel: &db::Channel,
+) -> Result<v1::AppChat, db::Error> {
+    let last = messages::latest_id(conn, channel.id).await?;
+    let mut wire = wire_channel(channel, &[], last)?;
+    wire.effective_permissions = perms
+        .channel_permissions(user, channel.id)
+        .ok()
+        .map(|p| p.bits());
+    let only = HashSet::from([channel.id]);
+    let read_state = read_states_for(conn, user, &only, true).await?.pop();
+    Ok(v1::AppChat {
+        channel: Some(wire),
+        read_state,
+    })
+}
+
 /// Loads one live DM `user` belongs to, for announcing a conversation the
 /// session was never sent. `None` when it is gone or `user` left it.
 pub(crate) async fn direct_channel(
@@ -574,6 +595,7 @@ fn proto_kind(kind: ChannelKind) -> v1::ChannelKind {
         ChannelKind::Voice => v1::ChannelKind::Voice,
         ChannelKind::Dm => v1::ChannelKind::Dm,
         ChannelKind::GroupDm => v1::ChannelKind::GroupDm,
+        ChannelKind::App => v1::ChannelKind::App,
         _ => v1::ChannelKind::Unspecified,
     }
 }

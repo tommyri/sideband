@@ -13,15 +13,23 @@ const NOTHING: AppFactsView = { count: null, who: null, waiting: null }
 export interface Known {
   manager: boolean
   round: AppRoundView | null
+  /** The channel of the chat beside it, when this member may read it. */
+  chat: string | null
   lists: Record<string, { entries: AppEntryView[]; facts: AppFactsView }>
 }
-export const nothingKnown = (): Known => ({ manager: false, round: null, lists: {} })
+export const nothingKnown = (): Known => ({
+  manager: false,
+  round: null,
+  chat: null,
+  lists: {},
+})
 
 /** One update after another, into `known`. */
 export function learn(known: Known, update: AppUpdateView): Known {
   const next = update.reset ? nothingKnown() : { ...known, lists: { ...known.lists } }
   if (update.round) next.round = update.round
   if (update.manager !== null) next.manager = update.manager
+  if (update.chat) next.chat = update.chat
   for (const { name, entries, removed, facts } of update.lists) {
     const old = next.lists[name] ?? { entries: [], facts: NOTHING }
     const all = new Map(old.entries.map((entry) => [entry.id, entry]))

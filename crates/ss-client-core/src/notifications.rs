@@ -223,7 +223,7 @@ pub fn room_preview(
     if prefs.hide_room_previews
         || !prefs.sounds(server)
         || !can_open(state, channel)
-        || state.direct_messages.contains_key(&channel)
+        || !state.channels.contains_key(&channel)
     {
         return None;
     }

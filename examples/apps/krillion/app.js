@@ -194,7 +194,8 @@ const depths = ({ dives, me, round }, waiting, sealed) => {
             round: 3.5,
             fill: color(points),
             says: answer || 'No answer typed in',
-            more: `Round ${i + 1}, ${points} points`,
+            more: `Round ${i + 1}, ${points} points. Reply`,
+            about: { list: 'dives', id, row: i },
             moves: 'enter',
             waits: sink(sum),
             takes: 250,
@@ -306,7 +307,7 @@ const catches = ({ dives, me, round }) => {
       ],
       ...ROUNDS.map((n) => [
         `${n + 1}`,
-        ...some.map(({ by, prompts }) => {
+        ...some.map(({ id, by, prompts }) => {
           const { answer, points } = prompts[n]
           const says = [
             points,
@@ -315,6 +316,7 @@ const catches = ({ dives, me, round }) => {
           ]
           return {
             marked: points === best[n],
+            about: { list: 'dives', id, row: n },
             column: [
               { text: answer || 'No answer', as: answer ? 'strong' : 'note' },
               {
@@ -440,6 +442,8 @@ app({
       one: 'dive',
     },
   },
+  // Behind the same seal as the dives.
+  chat: { name: 'Answers', follows: 'dives' },
   forms: {
     dive: {
       adds: 'dives',

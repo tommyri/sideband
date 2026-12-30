@@ -72,7 +72,7 @@ bot to fetch the server's status and an app to show it.
 5. **Sharing in chat** ([#241](https://github.com/tommyri/sideband/issues/241)), then the
    [store](#the-store).
 
-Krillion reads screenshots too. Its sealed chat and post in the channel are next. The week,
+Krillion reads screenshots too, and its sealed chat is built. Its post in the channel is next. The week,
 trophies and look-alikes come after its first week. Their designs stay approved. Voice rooms
 wait too.
 

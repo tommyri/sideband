@@ -138,6 +138,17 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
             .map(crate::topics::topic)
             .transpose()?,
         group: message.group.clone().map(Into::into),
+        about: message
+            .about
+            .as_ref()
+            .map(|about| {
+                Ok::<_, ApiError>(crate::types::BridgeAbout {
+                    list: about.list.clone(),
+                    id: display(&about.entry_id)?,
+                    row: about.row,
+                })
+            })
+            .transpose()?,
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,

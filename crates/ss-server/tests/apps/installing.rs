@@ -131,7 +131,7 @@ impl World {
 }
 
 impl Device {
-    async fn watch_apps(&mut self) {
+    pub(crate) async fn watch_apps(&mut self) {
         let before = self.apps.len();
         self.manage(Msg::WatchApps(v1::WatchApps {})).await.unwrap();
         while self.apps.len() == before {
@@ -168,13 +168,13 @@ impl Device {
     }
 }
 
-fn restore(app: Id) -> Msg {
+pub(crate) fn restore(app: Id) -> Msg {
     Msg::RestoreApp(v1::RestoreApp {
         app_id: id_to_bytes(app),
     })
 }
 
-fn delete(app: Id) -> Msg {
+pub(crate) fn delete(app: Id) -> Msg {
     Msg::DeleteApp(v1::DeleteApp {
         app_id: id_to_bytes(app),
     })

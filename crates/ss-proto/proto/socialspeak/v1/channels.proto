@@ -18,6 +18,9 @@ enum ChannelKind {
   CHANNEL_KIND_VOICE = 3;
   CHANNEL_KIND_DM = 4;
   CHANNEL_KIND_GROUP_DM = 5;
+  // The chat beside an app, in one round. Never in `Snapshot` or a channel
+  // event: only `AppUpdate.chat` tells about it.
+  CHANNEL_KIND_APP = 6;
 }
 
 // Encoder profile for a voice channel. See docs/plan/02-protocol.md section 4.

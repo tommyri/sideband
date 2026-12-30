@@ -185,7 +185,7 @@ pub enum ClientEvent {
         followed: bool,
     },
     /// What this member may see of an app they watch, or what changed in it.
-    AppUpdate(ss_proto::v1::AppUpdate),
+    AppUpdate(Box<ss_proto::v1::AppUpdate>),
     /// An app they watched is gone, or they can't use it any more. Holds the
     /// `watch_id`.
     AppWatchEnded(u32),

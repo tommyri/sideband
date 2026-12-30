@@ -19,6 +19,8 @@ pub enum ChannelKind {
     Dm = 3,
     /// `4`. A group direct message.
     GroupDm = 4,
+    /// `5`. The chat beside an app, in one round. The server decides who is in it.
+    App = 5,
 }
 
 impl ChannelKind {
@@ -45,6 +47,7 @@ impl TryFrom<i64> for ChannelKind {
             2 => Ok(Self::Voice),
             3 => Ok(Self::Dm),
             4 => Ok(Self::GroupDm),
+            5 => Ok(Self::App),
             _ => Err(CoreError::UnknownChannelKind(value)),
         }
     }
@@ -62,6 +65,7 @@ mod tests {
             (ChannelKind::Voice, 2, false),
             (ChannelKind::Dm, 3, true),
             (ChannelKind::GroupDm, 4, true),
+            (ChannelKind::App, 5, false),
         ];
         for (kind, discriminant, direct) in kinds {
             assert_eq!(kind.as_i64(), discriminant);
@@ -73,8 +77,8 @@ mod tests {
             Err(CoreError::UnknownChannelKind(-1))
         );
         assert_eq!(
-            ChannelKind::try_from(5),
-            Err(CoreError::UnknownChannelKind(5))
+            ChannelKind::try_from(6),
+            Err(CoreError::UnknownChannelKind(6))
         );
     }
 }

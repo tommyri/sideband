@@ -12,8 +12,8 @@ what. The server keeps it and enforces the rules, so a mistake in an app can't r
 belong to [its file](app-file.md).
 
 **First comes what the small Krillion needs:** lists, `each`, `see`, `shows`, `change`, rounds, forms with
-`check`, and `earlier`. Values, actions, the chat, the post and looking back follow, but the format has room for
-them from the start.
+`check`, and `earlier`. The chat is built too. Values, actions, the post and looking back follow, but the format
+has room for them from the start.
 
 ## A shared list
 
@@ -209,8 +209,15 @@ list's seal: whoever can't see the
 entries can't see the chat, search it, get a notification from it or see that it has anything new. Use a
 plural word, because Sideband writes "Answers are sealed". The chat goes on after the round closes.
 
-`{ button: "Reply", about: "dives", id }` opens the chat with that entry above the message. With `row: 3`
-it is the fourth row in it. In a scene, `about` works as `does` does.
+- **The list must last for a round,** and can't be one where only owners see their own.
+- An app that gets a chat in an update lets in everyone who had already added theirs. An update can't move the
+  chat to another list.
+- A round gets its chat when someone adds the first entry. Before that there is nothing to read.
+- With 860 pixels or more, the chat stands beside the app. With less, a button in the app's header opens it on top.
+
+`{ button: "Reply", about: { list: "dives", id } }` opens the chat with that entry above the message. With
+`row: 3` it is the fourth row in it. In a [scene](scene-format.md#press-it-or-point-at-it) and on a `column` in
+[a table](app-views.md#tables-and-lists), `about` works the same way.
 
 ### A post when it's done
 

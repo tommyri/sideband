@@ -37,11 +37,12 @@ use crate::{
     db::{
         self,
         apps::{self, AppInfo, Entry, Place},
-        users,
+        channels, users,
     },
     handlers::Error,
     perms::PermissionService,
     registry::ConnectionRegistry,
+    snapshot,
 };
 
 /// Apps and rounds one connection follows at once.
@@ -111,6 +112,7 @@ struct Listed {
 #[derive(Debug, PartialEq)]
 struct Sent {
     round: Option<v1::AppRound>,
+    chat: Option<Id>,
     manager: bool,
     lists: BTreeMap<String, SentList>,
 }
@@ -126,6 +128,7 @@ struct SentList {
 #[derive(Debug)]
 struct View {
     round: Option<v1::AppRound>,
+    chat: Option<(Id, v1::AppChat)>,
     manager: bool,
     lists: BTreeMap<String, Seen>,
 }
@@ -585,11 +588,42 @@ impl Looking<'_> {
             };
             lists.insert(name.clone(), Seen { entries, facts });
         }
+        let chat = match round {
+            Some(round) if app.rules.chat.is_some() => {
+                Box::pin(self.chat(app.id, &round.day.to_string(), user)).await?
+            }
+            _ => None,
+        };
         Ok(View {
+            chat,
             round: round.map(|round| wire_round(round, is_open)),
             manager: self.perms.holds(user, None, Permissions::MANAGE_APPS),
             lists,
         })
+    }
+
+    /// The chat beside the app, if there is one that `user` may read. The
+    /// permission says so, as for everything in the chat.
+    async fn chat(
+        &mut self,
+        app: Id,
+        round: &str,
+        user: Id,
+    ) -> Result<Option<(Id, v1::AppChat)>, db::Error> {
+        let Some(id) = channels::app_chat(self.conn, app, round).await? else {
+            return Ok(None);
+        };
+        let reads = self.perms.holds(user, Some(id), Permissions::VIEW_CHANNEL);
+        let channel = if reads {
+            channels::get(self.conn, id).await?
+        } else {
+            None
+        };
+        let Some(channel) = channel else {
+            return Ok(None);
+        };
+        let chat = snapshot::app_chat(self.perms, self.conn, user, &channel).await?;
+        Ok(Some((id, chat)))
     }
 
     async fn share(
@@ -646,6 +680,7 @@ impl View {
     fn sent(&self) -> Sent {
         Sent {
             round: self.round.clone(),
+            chat: self.chat.as_ref().map(|(id, _)| *id),
             manager: self.manager,
             lists: self
                 .lists
@@ -685,6 +720,11 @@ fn updates(watch_id: u32, before: Option<&Sent>, view: &View) -> Vec<v1::AppUpda
             .is_none_or(|before| before.manager != view.manager)
             .then_some(view.manager),
         lists: Vec::new(),
+        chat: view
+            .chat
+            .as_ref()
+            .filter(|(id, _)| before.and_then(|before| before.chat) != Some(*id))
+            .map(|(_, chat)| chat.clone()),
     };
     let mut parts = Parts {
         size: 0,
@@ -725,7 +765,12 @@ fn updates(watch_id: u32, before: Option<&Sent>, view: &View) -> Vec<v1::AppUpda
     }
     let mut updates = parts.updates;
     let first = &updates[0];
-    if !first.reset && first.round.is_none() && first.manager.is_none() && first.lists.is_empty() {
+    if !first.reset
+        && first.round.is_none()
+        && first.manager.is_none()
+        && first.chat.is_none()
+        && first.lists.is_empty()
+    {
         return Vec::new();
     }
     let last = updates.len() - 1;

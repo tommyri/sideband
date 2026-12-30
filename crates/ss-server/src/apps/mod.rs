@@ -48,7 +48,7 @@ pub(crate) struct App {
     pub id: Id,
     pub rules: Rules,
     /// The roles that may use it. `None` is everyone.
-    only_for: Option<Vec<Id>>,
+    pub only_for: Option<Vec<Id>>,
 }
 
 impl App {

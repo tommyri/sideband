@@ -21,35 +21,30 @@ the [test page](#try-it).
 ```js
 app({
   view: ({ where, hungry, log }) => {
-    if (where === "line")
-      return { text: hungry ? "Hungry" : "Full and happy", waits: hungry };
-    const feed = { button: "Feed Pip", does: "feed", main: hungry };
-    if (where === "card") return [{ text: "Pip", as: "title" }, feed];
+    if (where === 'line') return { text: hungry ? 'Hungry' : 'Full and happy', waits: hungry }
+    const feed = { button: 'Feed Pip', does: 'feed', main: hungry }
+    if (where === 'card') return [{ text: 'Pip', as: 'title' }, feed]
     return [
       {
         tabs: [
-          { tab: "Attic", parts: [{ text: "Pip", as: "title" }] },
+          { tab: 'Attic', parts: [{ text: 'Pip', as: 'title' }] },
           {
-            tab: "Diary",
+            tab: 'Diary',
             parts: [
               {
-                title: "Latest",
-                columns: ["Who", "What", "Berries"],
-                table: log.map(({ who, what, berries }) => [
-                  { person: who },
-                  what,
-                  berries,
-                ]),
+                title: 'Latest',
+                columns: ['Who', 'What', 'Berries'],
+                table: log.map(({ who, what, berries }) => [{ person: who }, what, berries]),
               },
             ],
           },
         ],
         end: [feed],
       },
-    ];
+    ]
   },
-  actions: { feed: () => [{ set: "hungry", to: false }] },
-});
+  actions: { feed: () => [{ set: 'hungry', to: false }] },
+})
 ```
 
 An app doesn't have to be in every place. The author picks which. A press in one place changes all of them.
@@ -100,6 +95,7 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 - A column's name can be `{ person }` instead of a text.
 - A cell is a text, a number, `{ person }`, `{ text, as }`, a button, or a `column` of texts. An empty one shows “–”.
 - `{ column: […], marked: true }` makes a cell stand out. Say why in words too.
+- `about` on a `column` gives the cell a button that replies to it in [the app's chat](app-data.md#a-chat-behind-the-seal).
 - Columns that only hold numbers stand to the right.
 - **Without `columns` it's a plain list.** That fits beside chat.
 

@@ -24,8 +24,10 @@ export interface InstalledApp {
   save: Save
   /** What the app says about its data. Its forms need it. */
   rules?: Rules
+  /** The channel of the chat beside it, when this member may read it. */
+  chat?: string
   /** The earlier round this member looks at, in every place but the channel list and chat. */
-  earlier?: { data: Raw; save: Save }
+  earlier?: { data: Raw; save: Save; chat?: string }
   /** Shows the round that started on `day`, or the open one. */
   goTo?: (day: string | null) => void
   /** The member who added it. */

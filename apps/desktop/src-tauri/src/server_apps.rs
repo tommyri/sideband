@@ -106,6 +106,8 @@ pub struct AppUpdateView {
     pub round: Option<AppRoundView>,
     pub manager: Option<bool>,
     pub lists: Vec<AppListView>,
+    /// The channel of the chat beside it, when this member may read it.
+    pub chat: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -257,6 +259,7 @@ fn update_view(update: v1::AppUpdate) -> AppUpdateView {
             open: round.open,
         }),
         manager: update.manager,
+        chat: update.chat.and_then(|chat| shown(&chat.channel?.id)),
         lists: update
             .lists
             .into_iter()
@@ -281,7 +284,7 @@ fn event_view(event: ClientEvent) -> Option<AppsEvent> {
             apps: apps.into_iter().filter_map(server_app).collect(),
         }),
         ClientEvent::AppUpdate(update) => Some(AppsEvent::Update {
-            update: update_view(update),
+            update: update_view(*update),
         }),
         ClientEvent::AppWatchEnded(watch_id) => Some(AppsEvent::Ended { watch_id }),
         ClientEvent::Connection(ConnectionState::Connected) => Some(AppsEvent::Again),

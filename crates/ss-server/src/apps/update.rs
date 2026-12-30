@@ -16,6 +16,11 @@ pub(crate) fn compare(old: &Rules, new: &Rules) -> Result<Added, String> {
     if old.round != new.round {
         return Err("app.round: can't change in an update".into());
     }
+    if let (Some(was), Some(is)) = (&old.chat, &new.chat)
+        && was.follows != is.follows
+    {
+        return Err("app.chat.follows: can't change in an update".into());
+    }
     let mut added = Vec::new();
     for (name, was) in &old.lists {
         let at = format!("app.data.{name}");
@@ -116,7 +121,11 @@ mod tests {
                     "list": { "tip": { "entry": "Tip", "list": "tips" } },
                     "see": "owner", "lasts": "always",
                 },
+                "guesses": {
+                    "list": { "guess": { "text": "Guess" } }, "see": "everyone",
+                },
             },
+            "chat": { "name": "Answers", "follows": "dives" },
         })
     }
 
@@ -137,6 +146,8 @@ mod tests {
     #[test]
     fn a_new_version_can_add_and_change_words() {
         assert_eq!(with("/name", Some(json!("Krill"))), Ok(vec![]));
+        assert_eq!(with("/chat/name", Some(json!("Talk"))), Ok(vec![]));
+        assert_eq!(with("/chat", None), Ok(vec![]));
         let field = json!({ "text": "Where", "optional": true });
         assert_eq!(
             with("/data/dives/list/place", Some(field)),
@@ -160,6 +171,7 @@ mod tests {
         for (at, value, expected) in [
             ("/round/at", Some(json!("01:00")), "app.round"),
             ("/round/in", Some(json!("Europe/Oslo")), "app.round"),
+            ("/chat/follows", Some(json!("guesses")), "app.chat.follows"),
             (
                 "/data/dives/shows",
                 Some(json!("who")),

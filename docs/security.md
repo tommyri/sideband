@@ -771,6 +771,12 @@ Nobody gets around it in Sideband, also not administrators and the owner:
 - The server's clock decides, in the transaction that saves. An entry in a closed round is refused,
   and a clock set back by less than an hour doesn't open the round again while the server runs.
 
+**An app's chat has the seal of its list.** It is a channel of its own kind, so messages, search, pictures and
+notifications all ask the same permission check. Before the round closes, only those who may see the others' entries
+pass it, and no role or permission changes that, also not for the owner. To everyone else the chat doesn't exist,
+and nobody is told that it got something new. A reply to an entry is checked: it must be in that list and round.
+Taking the app away closes its chats too.
+
 What the seal can't do:
 
 - **Whoever runs the server can read its database,** also what is sealed. Backups hold it too.

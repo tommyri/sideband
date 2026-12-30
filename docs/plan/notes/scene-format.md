@@ -15,31 +15,31 @@ A scene is one part of a [view](app-views.md), beside texts, buttons, tables and
 app({
   view: ({ fed }) => [
     {
-      title: "Pip’s attic",
-      says: fed ? "Pip is asleep." : "Pip is hungry and the bowl is empty.",
+      title: 'Pip’s attic',
+      says: fed ? 'Pip is asleep.' : 'Pip is hungry and the bowl is empty.',
       shows: [0, 0, 400, 300],
-      color: "#3b335c",
+      color: '#3b335c',
       scene: [
-        { box: [400, 80], y: 220, fill: "#7c5560" },
-        { circle: 60, x: 200, y: 170, fill: "#7e6bb8" },
+        { box: [400, 80], y: 220, fill: '#7c5560' },
+        { circle: 60, x: 200, y: 170, fill: '#7e6bb8' },
         {
-          id: "bowl",
+          id: 'bowl',
           box: [70, 24],
           x: 290,
           y: 240,
           round: 8,
-          fill: "#4fb3a5",
-          says: "Berry bowl",
-          more: "Feed Pip",
-          does: "feed",
+          fill: '#4fb3a5',
+          says: 'Berry bowl',
+          more: 'Feed Pip',
+          does: 'feed',
         },
-        { person: "mina", id: "mina", x: 70, y: 220, moves: "travel" },
-        { label: "Pip", x: 200, y: 60, as: "title" },
+        { person: 'mina', id: 'mina', x: 70, y: 220, moves: 'travel' },
+        { label: 'Pip', x: 200, y: 60, as: 'title' },
       ],
     },
   ],
-  actions: { feed: () => [{ set: "fed", to: true }] },
-});
+  actions: { feed: () => [{ set: 'fed', to: true }] },
+})
 ```
 
 | Field      | What it is                                                                                |
@@ -80,6 +80,7 @@ has a `fallback`.
 Give a circle, box, path or group a name in `says`, and it can be pointed at. `more` is a second line. Add
 `does`, and pressing it runs that action. `with` is a value for the action, as for a button.
 
+- `about` instead of `does` opens [the app's chat](app-data.md#a-chat-behind-the-seal) to reply to something.
 - Something that can be pressed must have a name.
 - Something with a name can't be inside something else with a name.
 - **Give it an `id`.** That is how Sideband keeps the keyboard in place when the picture changes.

@@ -32,7 +32,7 @@ use crate::{
         apps::{self, AppInfo},
         audit_log, roles,
     },
-    perms::PermissionService,
+    perms::{AppRoom, PermissionService},
     registry::ConnectionRegistry,
 };
 
@@ -172,8 +172,17 @@ impl Apps {
                 now: watches.now(),
                 round: round.as_deref(),
             };
-            changing.apply(changes).await?;
+            let joined = changing.apply(changes).await?;
             tx.commit().await.map_err(db::Error::from)?;
+            // With the writer held, so what is patched is never older than
+            // what is there.
+            if let Some(chat) = joined {
+                let room = AppRoom {
+                    only_for: app.only_for,
+                    opens: chat.opens,
+                };
+                perms.set_app_chat(chat.channel, &chat.members, room);
+            }
             watches.touch(id);
             Ok(())
         })
@@ -297,6 +306,8 @@ impl Apps {
         });
         audit(&mut tx, Some(actor), "app.access", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }
@@ -312,6 +323,8 @@ impl Apps {
         let details = json!({ "name": app.name });
         audit(&mut tx, Some(actor), "app.remove", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }
@@ -327,6 +340,8 @@ impl Apps {
         let details = json!({ "name": app.name });
         audit(&mut tx, Some(actor), "app.restore", id, &details).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        // Who may read its chats follows from this.
+        self.perms.reload().await?;
         self.changed(id);
         Ok(())
     }

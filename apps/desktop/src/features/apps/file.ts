@@ -48,6 +48,8 @@ export interface Rules {
   name: string
   round?: { every: 'day' | 'week'; on?: string; at: string; in: string }
   data?: Record<string, ListRules>
+  /** The chat beside it, behind the seal of the list it follows. */
+  chat?: { name: string; follows: string }
 }
 
 export interface AppFile {

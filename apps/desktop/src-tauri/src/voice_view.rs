@@ -160,6 +160,9 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub older_dm_unread: Option<u32>,
+    /// The chats beside apps that this member may read.
+    #[ts(as = "Option<Vec<ConversationBadge>>", optional)]
+    pub app_chats: Vec<ConversationBadge>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub supports_private_rooms: Option<bool>,
@@ -402,7 +405,7 @@ fn identity(state: &State, profile_id: Option<String>) -> Option<ConnectedIdenti
     })
 }
 
-#[derive(Serialize, TS)]
+#[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ConversationBadge {
@@ -428,6 +431,8 @@ pub enum ViewData {
     Unread {
         total: u32,
         badges: Vec<ConversationBadge>,
+        #[serde(rename = "appChats")]
+        app_chats: Vec<ConversationBadge>,
     },
     Channels {
         channels: Vec<ChannelView>,
@@ -452,6 +457,23 @@ pub enum ViewData {
 pub struct Updates {
     stamp: ViewStamp,
     data: Vec<ViewData>,
+}
+
+fn badge(state: &State, key: Id) -> ConversationBadge {
+    ConversationBadge {
+        id: key.to_string(),
+        unread: unread::is_unread(state, key),
+        mentions: visible_mentions(state, key),
+        unread_count: unread::unread_count(state, key),
+    }
+}
+
+fn app_chats(state: &State) -> Vec<ConversationBadge> {
+    state
+        .app_chats
+        .keys()
+        .map(|&key| badge(state, key))
+        .collect()
 }
 
 // A read of one projection must never construct the others. In particular,
@@ -486,18 +508,14 @@ pub fn updates(
             .channels
             .keys()
             .chain(direct)
-            .map(|&key| ConversationBadge {
-                id: key.to_string(),
-                unread: unread::is_unread(state, key),
-                mentions: visible_mentions(state, key),
-                unread_count: unread::unread_count(state, key),
-            })
+            .map(|&key| badge(state, key))
             .collect();
         data.push(ViewData::Unread {
             total: unread::unread_conversations(state)
                 .try_into()
                 .unwrap_or(u32::MAX),
             badges,
+            app_chats: app_chats(state),
         });
     }
     if keys.contains(&ViewKey::Channels) {
@@ -593,6 +611,7 @@ pub fn snapshot(
         direct_messages: crate::dm::views(state)?,
         more_direct_messages: state.direct_messages_next.is_some(),
         older_dm_unread: state.older_dm_unread,
+        app_chats: app_chats(state),
         members: members(state, server, storage, &authority)?,
         participants: participants(state)?,
         active_voice,

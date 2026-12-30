@@ -3,7 +3,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AppForm } from './AppForm'
 import { AppView } from './AppView'
-import type { Action, Data, OpensForm, Raw } from './check'
+import type { BridgeAbout } from '../../lib/generated/BridgeAbout'
+import type { Data, Press, Raw } from './check'
 import type { Rules } from './file'
 import { readForm, type Form } from './forms'
 import type { Save } from './installed'
@@ -29,6 +30,8 @@ export interface AppPlaceProps {
   rules?: Rules
   /** Shows another round: the one that started on `day`, or the open one. */
   goTo?: (day: string | null) => void
+  /** Starts a message in the chat beside it, if it has one. */
+  talk?: (about: BridgeAbout) => void
   openProfile: (user: string) => void
   offline?: boolean
   /** Who to ask when it keeps stopping. Not when that is you, or someone who left. */
@@ -37,7 +40,7 @@ export interface AppPlaceProps {
 
 export function AppPlace(props: AppPlaceProps) {
   const { server, id, name, icon, code, data, where, save, openProfile, offline, addedBy } = props
-  const { rules, goTo } = props
+  const { rules, goTo, talk } = props
   const place = useRef<HTMLDivElement>(null)
   const visible = useVisible(place)
   const {
@@ -49,7 +52,11 @@ export function AppPlace(props: AppPlaceProps) {
   } = useApp({ id, code, data }, visible, askView)
   const [open, setOpen] = useState<{ name: string; form: Form; entry: string } | null>(null)
   const send = useCallback(
-    async (action: Action | OpensForm) => {
+    async (action: Press) => {
+      if ('about' in action) {
+        // While someone tries an app, there is nobody to talk to.
+        return talk?.(action.about)
+      }
       if (!('form' in action)) return save(await act(action))
       const { form: name, id: entry } = action
       try {
@@ -62,7 +69,7 @@ export function AppPlace(props: AppPlaceProps) {
         throw error
       }
     },
-    [act, question, rules, save],
+    [act, question, rules, save, talk],
   )
   const round = data.round as { day: string; open: boolean } | undefined
   const days = rules?.round?.every === 'week' ? 7 : 1

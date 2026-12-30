@@ -10,4 +10,8 @@ reset: boolean,
 /**
  * Another part follows. Show nothing new until the last one.
  */
-more: boolean, round: AppRoundView | null, manager: boolean | null, lists: Array<AppListView>, };
+more: boolean, round: AppRoundView | null, manager: boolean | null, lists: Array<AppListView>, 
+/**
+ * The channel of the chat beside it, when this member may read it.
+ */
+chat: string | null, };

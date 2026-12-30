@@ -470,7 +470,7 @@ impl Server {
                             let connection = timeout(OPEN_TIMEOUT, incoming.accept())
                                 .await
                                 .map_err(|_| Error::Timeout)??;
-                            server.session(connection).await
+                            Box::pin(server.session(connection)).await
                         }
                         .await;
                         if let Err(error) = result {
@@ -1515,6 +1515,10 @@ async fn announce_channel(
     msg: &server_envelope::Msg,
     channel: Id,
 ) -> Result<(), Error> {
+    // The device hears about this one from the app it stands beside.
+    if server.perms.is_app_chat(channel) {
+        return Ok(());
+    }
     if view.refresh_at.is_some() {
         sync_channels(server, context, view, outbound).await?;
     }

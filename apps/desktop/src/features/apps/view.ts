@@ -11,9 +11,9 @@ import {
   line,
   oneLine,
   text,
-  type Action,
   type Data,
-  type OpensForm,
+  type Press,
+  type Talks,
   type Raw,
 } from './check'
 import { checkScene, color, type Scene } from './scene-format'
@@ -23,9 +23,9 @@ export type AppPart =
   /** `dot` is the colour of a dot before it. */
   | { kind: 'text'; text: string; style: CardText; dot?: string }
   | { kind: 'link'; label: string; link: string }
-  | { kind: 'action'; label: string; main: boolean; action: Action | OpensForm }
-  /** `marked` makes a cell in a table stand out. */
-  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean }
+  | { kind: 'action'; label: string; main: boolean; action: Press }
+  /** `marked` makes a cell in a table stand out, and `talks` is what a reply to it is about. */
+  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean; talks?: Talks }
   | { kind: 'scene'; scene: Scene }
   | PersonPart
   | {
@@ -56,7 +56,7 @@ export type Cell =
   | { kind: 'plain'; text: string }
   | Extract<AppPart, { kind: 'text' | 'action' | 'link' | 'person' }>
   /** Texts below each other. */
-  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean }
+  | { kind: 'row' | 'column'; parts: AppPart[]; marked?: boolean; talks?: Talks }
 
 /** What stands below the app's name in the channel list. */
 export interface Line {
@@ -77,9 +77,9 @@ const MAX_ROWS = 200
 const STYLES: Record<string, CardText> = { title: 'title', note: 'note', strong: 'strong' }
 const FIELDS: Record<string, string[]> = {
   text: ['text', 'as', 'dot', 'fallback'],
-  button: ['button', 'link', 'does', 'with', 'form', 'id', 'main', 'fallback'],
+  button: ['button', 'link', 'does', 'with', 'form', 'id', 'about', 'main', 'fallback'],
   row: ['row', 'fallback'],
-  column: ['column', 'marked', 'fallback'],
+  column: ['column', 'marked', 'about', 'fallback'],
   scene: ['scene', 'title', 'says', 'shows', 'color', 'fallback'],
   person: ['person', 'fallback'],
   tabs: ['tabs', 'start', 'end', 'fallback'],
@@ -136,7 +136,10 @@ export function checkView(view: Data): AppPart[] {
         const parts = list(field(part, kind), `${at}.${kind}`, depth + 1)
         const marked = field(part, 'marked') ?? false
         if (typeof marked !== 'boolean') throw new Error(`${at}.marked must be true or false.`)
-        return parts.length ? { kind, parts, ...(marked && { marked }) } : undefined
+        const talks = action(part, at) as Talks | undefined
+        return parts.length
+          ? { kind, parts, ...(marked && { marked }), ...(talks && { talks }) }
+          : undefined
       }
       case 'person': {
         const user = text(part, 'person', at)
@@ -269,7 +272,7 @@ function button(part: Raw, at: string): AppPart | undefined {
   const id = text(part, 'id', at)
   if (id && !form) throw new Error(`${at}.id is only for a form.`)
   const does = form ? { form, id } : action(part, at)
-  if (!link === !does || (form && field(part, 'does') !== null))
+  if (!link === !does || (form && ['does', 'about'].some((name) => field(part, name) !== null)))
     throw new Error(`${at} needs either a link or something it does.`)
   if (!does) return { kind: 'link', label, link: address(link, at) }
   const main = field(part, 'main') ?? false

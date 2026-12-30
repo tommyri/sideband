@@ -293,6 +293,74 @@ describe('Krillion', () => {
       assert.equal(await count(page), 1)
     })
 
+  for (const size of ['desktop', 'compact'])
+    test(`the answers open with your own dive, ${size}`, async (t) => {
+      const { page, button, enter, shot, form, fill, number } = await open(t, { size })
+      const today = await page.evaluate(() => server.today())
+      const say = (...message) =>
+        page.evaluate(
+          ([channel, message]) => window.sayInApp(channel, ...message),
+          [`answers ${today}`, message],
+        )
+      const about = (who, row) => ({ list: 'dives', id: `${who} ${today}`, row })
+      await say('Mina', '85 for Skam. I’ll take it.', about('mina', 4), 200)
+      await say('Owen', 'I said Apple. We don’t talk about it.', undefined, 170)
+      await enter()
+      const chat = page.getByRole('region', { name: 'Answers', exact: true })
+      if (size === 'compact') {
+        // There is room for one of them.
+        assert.equal(await chat.count(), 0)
+        await button('Answers').click()
+        await page.locator('.app-place').waitFor({ state: 'hidden' })
+      }
+      await chat.getByText('Answers are sealed').waitFor()
+      await chat
+        .getByText('Mina and Owen are comparing answers. Add your dive to read along.')
+        .waitFor()
+      assert.equal(await page.getByText('85 for Skam').count(), 0)
+      await shot('answers-sealed')
+      if (size === 'compact') await button('Back to Krillion').click()
+
+      await button('Add my dive').click()
+      await fill()
+      await button('Share dive').click()
+      await form.waitFor({ state: 'hidden' })
+      await page.locator('.scene:not([data-moving])').waitFor()
+      if (size === 'compact') await button('Answers').click()
+      await chat.getByText('Only the three who have added a dive').waitFor()
+      const first = chat.getByRole('listitem').filter({ hasText: '85 for Skam' })
+      await first.getByText('Mina · Round 5').waitFor()
+      await first.getByText('Skam', { exact: true }).waitFor()
+      await shot('answers')
+      if (size === 'compact') await button('Back to Krillion').click()
+
+      // A reply keeps the answer it is about.
+      await page.getByRole('tab', { name: 'Catch' }).click()
+      const cell = page.getByRole('cell').filter({ hasText: 'Pavlova' })
+      await cell.hover()
+      await cell.getByRole('button', { name: 'Reply about Pavlova' }).click()
+      const box = chat.getByRole('textbox')
+      await chat.locator('.chat-about').getByText('Mina · Round 1').waitFor()
+      await page.waitForFunction(() => document.activeElement?.closest('.app-chat'))
+      await box.pressSequentially('Always Pavlova')
+      await shot('answers-reply')
+      await page.keyboard.press('Enter')
+      const sent = chat.getByRole('listitem').filter({ hasText: 'Always Pavlova' })
+      await sent.getByText('Pavlova', { exact: true }).waitFor()
+      assert.equal(await chat.locator('.chat-about').count(), 0)
+      const input = await page.evaluate(() => window.compactCall.messagesSent.at(-1))
+      assert.deepEqual(input.about, about('mina', 0))
+      assert.equal(input.channelId, `answers ${today}`)
+
+      // Yesterday has its own, which everyone can read now.
+      if (size === 'compact') await button('Back to Krillion').click()
+      await button('Earlier').click()
+      await page.getByText(`Dive ${number - 1}`, { exact: true }).waitFor()
+      if (size === 'compact') await button('Answers').click()
+      await chat.getByText('This dive has closed. Everyone can read it.').waitFor()
+      assert.equal(await chat.getByText('Always Pavlova').count(), 0)
+    })
+
   test('a dive whose answer got lost is there once', async (t) => {
     const { page, button, enter, form, fill, status } = await open(t)
     await enter()

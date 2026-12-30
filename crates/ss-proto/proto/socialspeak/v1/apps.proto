@@ -2,6 +2,9 @@ syntax = "proto3";
 
 package socialspeak.v1;
 
+import "socialspeak/v1/channels.proto";
+import "socialspeak/v1/messages.proto";
+
 // Which apps a server has, what an app keeps there, and who sees it.
 // Rules: docs/plan/notes/app-data.md. The file: docs/plan/notes/app-file.md.
 //
@@ -95,6 +98,17 @@ message AppUpdate {
   optional bool manager = 5;
   // The lists where something changed.
   repeated AppListUpdate lists = 6;
+  // The chat beside the app in this round, once this member may read it.
+  // `reset` forgets the one from before.
+  optional AppChat chat = 7;
+}
+
+// The chat beside an app. Send and read messages in it as in any channel.
+message AppChat {
+  // Of kind `CHANNEL_KIND_APP`, with its newest message.
+  Channel channel = 1;
+  // This member's place in it, with `unread_count`.
+  ReadState read_state = 2;
 }
 
 // A round.

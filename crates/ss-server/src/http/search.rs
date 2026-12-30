@@ -113,7 +113,12 @@ async fn search_messages(
         .perms
         .visible_channels(user)
         .into_iter()
-        .filter(|id| filter.channel.is_none_or(|channel| channel == *id))
+        // A chat beside an app is found from that chat only.
+        .filter(|id| {
+            filter
+                .channel
+                .map_or_else(|| !state.perms.is_app_chat(*id), |channel| channel == *id)
+        })
         .collect();
     let mut conn = state
         .perms

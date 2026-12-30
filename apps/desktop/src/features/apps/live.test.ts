@@ -68,6 +68,7 @@ const update = (watchId: number, by: string, more = {}): AppsEvent => ({
     more: false,
     round: { day: '2026-12-29', opens: 1, closes: 2, open: true },
     manager: false,
+    chat: null,
     lists: [
       {
         name: 'dives',

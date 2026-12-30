@@ -424,6 +424,9 @@ pub struct SendMessageInput {
     pub reply_to: Option<String>,
     #[ts(optional)]
     pub gif_id: Option<String>,
+    /// Only in the chat beside an app.
+    #[ts(optional)]
+    pub about: Option<BridgeAbout>,
     pub attachment_ids: Vec<String>,
     pub nonce: Option<String>,
 }
@@ -507,6 +510,21 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub group: Option<BridgeGroup>,
+    /// What it is about, in the chat beside an app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub about: Option<BridgeAbout>,
+}
+
+/// An entry in the app that a chat stands beside.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct BridgeAbout {
+    pub list: String,
+    pub id: String,
+    /// A row in it, from 0. `None` is all of the entry.
+    pub row: Option<u32>,
 }
 
 #[allow(

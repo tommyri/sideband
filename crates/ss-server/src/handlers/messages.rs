@@ -103,31 +103,10 @@ impl Messages {
         let content = body(&command.content, has_media)?;
         let card = self.card(actor, &content, &command.card)?;
         let topic = self.topic(actor, command.topic.as_ref())?;
+        let about = command.about.as_ref().map(about).transpose()?;
         let nonce = nonce(command.nonce.as_deref())?;
         let (mentioned, everyone) = parse_mentions(&content)?;
-        self.allow(
-            actor,
-            channel_id,
-            Permissions::VIEW_CHANNEL,
-            "unknown channel",
-        )?;
-        self.allow(
-            actor,
-            channel_id,
-            Permissions::SEND_MESSAGES,
-            "missing send messages",
-        )?;
-        if has_media {
-            self.check_media(actor, channel_id, command)?;
-        }
-        if everyone {
-            self.allow(
-                actor,
-                channel_id,
-                Permissions::MENTION_EVERYONE,
-                "missing mention everyone",
-            )?;
-        }
+        self.may_send(actor, channel_id, everyone, command)?;
         let mut conn = self.perms.pool().write().await;
         let channel = self.require_chat(&mut conn, actor, channel_id).await?;
         if let Some(reply) = already_sent(&mut conn, actor, nonce.as_deref()).await? {
@@ -137,6 +116,9 @@ impl Messages {
         // A retry of an accepted post must return its original message ID.
         self.check_posting(&mut conn, actor, &channel).await?;
         let reply_to = reply_target(&mut conn, channel_id, command.reply_to.as_deref()).await?;
+        if let Some(about) = &about {
+            Box::pin(entry_is_here(&mut conn, channel_id, about)).await?;
+        }
         let mentions = known_users(&mut conn, &mentioned).await?;
         let files = claimable_files(&mut conn, actor, &command.attachment_ids).await?;
         self.sends
@@ -173,6 +155,9 @@ impl Messages {
         .await
         .map_err(binding_error)?;
         let id = stored.id;
+        if let Some((_, about)) = about {
+            messages::set_about(&mut tx, &mut stored, about).await?;
+        }
         link_files(&mut tx, &files, id).await?;
         // Every message in a DM alerts already.
         let followers = match topic {
@@ -205,6 +190,40 @@ impl Messages {
             ack: ack::Result::MessageId(id_to_bytes(id)),
             events: vec![event],
         })
+    }
+
+    /// The permissions that `command` needs.
+    fn may_send(
+        &self,
+        actor: Id,
+        channel_id: Id,
+        everyone: bool,
+        command: &v1::SendMessage,
+    ) -> Result<(), Error> {
+        self.allow(
+            actor,
+            channel_id,
+            Permissions::VIEW_CHANNEL,
+            "unknown channel",
+        )?;
+        self.allow(
+            actor,
+            channel_id,
+            Permissions::SEND_MESSAGES,
+            "missing send messages",
+        )?;
+        if command.gif_id.is_some() || !command.attachment_ids.is_empty() {
+            self.check_media(actor, channel_id, command)?;
+        }
+        if everyone {
+            self.allow(
+                actor,
+                channel_id,
+                Permissions::MENTION_EVERYONE,
+                "missing mention everyone",
+            )?;
+        }
+        Ok(())
     }
 
     /// The checked card to store. Empty without one, or when every part was.
@@ -470,10 +489,11 @@ impl Messages {
             .last_read_message_id;
         let (unread_count, mention_count) =
             messages::unread(&mut conn, channel_id, actor, read).await?;
-        // Unread message counts are for DMs and group DMs (`dm-unread-counts`).
+        // Unread message counts are for DMs, group DMs (`dm-unread-counts`)
+        // and the chats beside apps.
         let direct = channels::get(&mut conn, channel_id)
             .await?
-            .is_some_and(|channel| matches!(channel.kind, ChannelKind::Dm | ChannelKind::GroupDm));
+            .is_some_and(|channel| channel.kind.is_direct() || channel.kind == ChannelKind::App);
         Ok(CommandReply {
             ack: ack::Result::Empty(v1::Empty::default()),
             events: vec![server_envelope::Msg::ReadStateUpdated(
@@ -604,9 +624,46 @@ pub(crate) async fn to_proto_with_refs(
         test: message.test,
         topic,
         group: message.group.clone(),
+        about: message.about.as_ref().and_then(|about| {
+            Some(v1::AppEntryRef {
+                list: about.list.clone(),
+                entry_id: id_to_bytes(about.id.parse().ok()?),
+                row: about.row,
+            })
+        }),
         // Per viewer: filled on history and search reads only.
         reactions: Vec::new(),
     })
+}
+
+fn about(sent: &v1::AppEntryRef) -> Result<(Id, db::About), Error> {
+    let id = required_id(&sent.entry_id, "entry id must be 16 bytes")?;
+    let about = db::About {
+        list: sent.list.clone(),
+        id: id.to_string(),
+        row: sent.row,
+    };
+    Ok((id, about))
+}
+
+/// Whether `about` is in the app and the round that this chat stands beside.
+/// Whoever reads the chat may see that round, so this tells nothing new.
+async fn entry_is_here(
+    conn: &mut sqlx::SqliteConnection,
+    channel: Id,
+    (id, about): &(Id, db::About),
+) -> Result<(), Error> {
+    const GONE: Error = Error::NotFound("what this is about isn't there");
+    let (app, round) = channels::app_of_chat(conn, channel).await?.ok_or(GONE)?;
+    let follows = db::apps::get(conn, app)
+        .await?
+        .and_then(|row| crate::apps::rules::parse(&row.rules).ok())
+        .and_then(|rules| rules.chat)
+        .is_some_and(|chat| chat.follows == about.list);
+    let here = db::apps::entry(conn, app, *id)
+        .await?
+        .is_some_and(|entry| entry.list == about.list && entry.round == round);
+    if follows && here { Ok(()) } else { Err(GONE) }
 }
 
 fn wire_preview(preview: db::LinkPreview) -> v1::LinkPreview {

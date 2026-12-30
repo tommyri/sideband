@@ -771,7 +771,7 @@ html [data-scheme='dark'] .chat-rich {
 }
 
 /* Keep a usable writing area when chat shares the window with a call. */
-.workspace-panel > .chat {
+:is(.workspace-panel, .app-chat) > .chat {
   min-width: 0;
   padding: 12px 14px 16px;
   background: var(--panel);
@@ -869,26 +869,26 @@ html [data-scheme='dark'] .chat-rich {
   }
 }
 @container (max-width:390px) {
-  .workspace-panel .chat-editor {
+  :is(.workspace-panel, .app-chat) .chat-editor {
     grid-template-columns: 1fr auto;
     padding: 10px;
     gap: 12px;
   }
-  .workspace-panel .chat-editor :is(textarea, .chat-draft) {
+  :is(.workspace-panel, .app-chat) .chat-editor :is(textarea, .chat-draft) {
     grid-column: 1/-1;
     grid-row: 1;
     font-size: 16px;
   }
-  .workspace-panel .chat-editor:has(.chat-target) :is(textarea, .chat-draft) {
+  :is(.workspace-panel, .app-chat) .chat-editor:has(.chat-target) :is(textarea, .chat-draft) {
     grid-row: 2;
   }
-  .workspace-panel .chat-send > span {
+  :is(.workspace-panel, .app-chat) .chat-send > span {
     clip-path: none;
     position: static;
     width: auto;
     height: auto;
   }
-  .workspace-panel .chat-editor .chat-send {
+  :is(.workspace-panel, .app-chat) .chat-editor .chat-send {
     width: auto;
     padding: 0 10px;
   }

@@ -223,6 +223,14 @@ fn topic(sample: &Sample) -> ss_proto::v1::Topic {
     }
 }
 
+fn about(sample: &Sample) -> ss_proto::v1::AppEntryRef {
+    ss_proto::v1::AppEntryRef {
+        list: sample.text.clone(),
+        entry_id: sample.blob2.clone(),
+        row: Some(sample.pick),
+    }
+}
+
 fn message(sample: &Sample) -> Message {
     Message {
         emoji_refs: emoji_bindings(sample).refs,
@@ -250,6 +258,7 @@ fn message(sample: &Sample) -> Message {
         webhook_name: sample.flag.then(|| sample.text.clone()),
         test: sample.flag,
         topic: sample.flag.then(|| topic(sample)),
+        about: sample.flag.then(|| about(sample)),
         group: sample.flag.then(|| ss_proto::v1::PostGroup {
             count: sample.pick,
             label: sample.text.clone(),
@@ -462,6 +471,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
                 name: sample.text.clone(),
                 id: Some(sample.text2.clone()),
             }),
+            about: sample.flag.then(|| about(sample)),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
             emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
@@ -784,6 +794,10 @@ fn app_update(sample: &Sample) -> ss_proto::v1::AppUpdate {
             open: sample.flag,
         }),
         manager: sample.flag.then_some(false),
+        chat: sample.flag.then(|| ss_proto::v1::AppChat {
+            channel: Some(channel(sample)),
+            read_state: Some(read_state(sample)),
+        }),
         lists: vec![AppListUpdate {
             name: sample.text2.clone(),
             entries: vec![AppEntry {

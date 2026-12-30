@@ -269,6 +269,25 @@ export function connectRoom(options) {
       previews: linkPreview ? [linkPreview] : [],
     },
   ]
+  /** What is said in the chats beside apps, by `channelId`. */
+  const appMessages = []
+  const inApp = (channel) => channel?.startsWith('answers ')
+  window.sayInApp = (channelId, author, content, about, minutesAgo = 0) => {
+    const id = `04${String(appMessages.length).padStart(4, '0')}`
+    appMessages.push({
+      ...message,
+      channelId,
+      id,
+      authorId: author.toLowerCase(),
+      authorName: author,
+      username: author.toLowerCase(),
+      createdAt: Date.now() - minutesAgo * 60_000,
+      content,
+      about,
+    })
+    messagesChanged(channelId)
+    return id
+  }
   let replyOriginal = 'visible'
   function messagesChanged(channel = 'general') {
     publish({ ...conversation, channel })
@@ -764,7 +783,8 @@ export function connectRoom(options) {
             stamp: stamp({ ...conversation, channel: args.channelId }, { kind: 'permissions' }),
             reactions: !!message.reactions,
             canReact: !!message.reactions,
-            messages: messages.flatMap((row) => {
+            messages: (inApp(args.channelId) ? appMessages : messages).flatMap((row) => {
+              if (inApp(args.channelId)) return row.channelId === args.channelId ? [row] : []
               if (roomChat && row.channelId !== args.channelId) return []
               if (row.id !== message.id || replyOriginal === 'visible') return [row]
               if (replyOriginal === 'deleted') return [{ ...row, content: '', deleted: true }]
@@ -872,6 +892,13 @@ export function connectRoom(options) {
         case 'send_message':
           if (sendDelay) await new Promise((resolve) => setTimeout(resolve, sendDelay))
           window.compactCall.messagesSent.push(args.input)
+          if (inApp(args.input.channelId))
+            return window.sayInApp(
+              args.input.channelId,
+              'Jules',
+              args.input.content,
+              args.input.about,
+            )
           messages.push({
             ...message,
             channelId: args.input.channelId,

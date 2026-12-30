@@ -17,9 +17,7 @@ pub fn newest_message(state: &State, channel: Id) -> Option<&Bytes> {
         .get(&channel)
         .and_then(|cache| cache.ordered().last().map(|m| &m.id));
     let known = state
-        .channels
-        .get(&channel)
-        .or_else(|| state.direct_messages.get(&channel))
+        .conversation(channel)
         .and_then(|c| c.last_message_id.as_ref());
     cached.max(known)
 }
@@ -64,7 +62,8 @@ pub fn counts_dm_unread(state: &State) -> bool {
         .is_some_and(|server| server.features.iter().any(|f| f == DM_UNREAD_COUNTS))
 }
 
-/// Messages someone else wrote after the read cursor in a DM or group DM:
+/// Messages someone else wrote after the read cursor in a DM, a group DM or
+/// the chat beside an app:
 /// the server's count, kept current by live messages, deletions and reads on
 /// any device. `None` when the server does not report counts, or for a
 /// conversation announced with history since sign-in, until it is read;
@@ -72,7 +71,7 @@ pub fn counts_dm_unread(state: &State) -> bool {
 #[must_use]
 pub fn unread_count(state: &State, channel: Id) -> Option<u32> {
     (counts_dm_unread(state)
-        && state.direct_messages.contains_key(&channel)
+        && (state.direct_messages.contains_key(&channel) || state.app_chats.contains_key(&channel))
         && state.unread_counted.contains(&channel))
     .then(|| {
         state

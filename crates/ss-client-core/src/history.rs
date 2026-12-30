@@ -335,6 +335,7 @@ struct Message {
     test: bool,
     topic: Option<v1::Topic>,
     group: Option<v1::PostGroup>,
+    about: Option<About>,
     #[serde(default)]
     reactions: Vec<Reaction>,
     next_reactions: Option<String>,
@@ -376,11 +377,29 @@ impl Message {
             test: self.test,
             topic: self.topic,
             group: self.group,
+            about: self.about.map(About::into_wire).transpose()?,
             reactions: self
                 .reactions
                 .into_iter()
                 .map(Reaction::into_wire)
                 .collect::<Result<_, _>>()?,
+        })
+    }
+}
+/// `Message.about`: the entry of an app that a message in its chat is about.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct About {
+    list: String,
+    entry_id: String,
+    row: Option<u32>,
+}
+impl About {
+    fn into_wire(self) -> Result<v1::AppEntryRef, Error> {
+        Ok(v1::AppEntryRef {
+            list: self.list,
+            entry_id: bytes(&self.entry_id)?,
+            row: self.row,
         })
     }
 }

@@ -1,10 +1,12 @@
 //! What apps keep (#243, `docs/plan/notes/app-data.md`): the seal, rounds,
 //! limits, and updates that carry only what changed. `installing` has how they
-//! come and go (#87).
+//! come and go (#87), and `chat` the chat beside an app.
 //!
 //! Members here talk to a real server, and cheat by sending what an unchanged
 //! Sideband never would.
 
+#[path = "apps/chat.rs"]
+mod chat;
 mod common;
 #[path = "apps/installing.rs"]
 mod installing;
@@ -79,6 +81,8 @@ struct Device {
     ended: BTreeSet<u32>,
     apps: Vec<v1::AppsUpdated>,
     shown: BTreeMap<u32, Shown>,
+    /// Everything it is told about messages and channels.
+    heard: Vec<Event>,
 }
 
 /// What a device shows of one app.
@@ -87,6 +91,7 @@ struct Shown {
     round: Option<v1::AppRound>,
     manager: bool,
     lists: BTreeMap<String, ShownList>,
+    chat: Option<v1::AppChat>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -181,6 +186,7 @@ impl World {
             ended: BTreeSet::new(),
             apps: Vec::new(),
             shown: BTreeMap::new(),
+            heard: Vec::new(),
         };
         let hello = device.stream.signed(account.login.clone());
         match device.command(Msg::Hello(hello)).await {
@@ -277,7 +283,10 @@ impl Device {
                 None
             }
             msg if frame.request_id != 0 => Some((frame.request_id, msg)),
-            _ => None,
+            msg => {
+                self.heard.push(msg);
+                None
+            }
         }
     }
 
@@ -377,6 +386,9 @@ impl Shown {
             self.round = update.round;
         }
         self.manager = update.manager.unwrap_or(self.manager);
+        if update.chat.is_some() {
+            self.chat = update.chat;
+        }
         for list in update.lists {
             let shown = self.lists.entry(list.name).or_default();
             for id in list.removed {

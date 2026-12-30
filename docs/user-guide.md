@@ -1345,6 +1345,17 @@ everything. If the new version asks for more, that is marked **New**.
 **Remove** takes the app away from everyone. For 7 days, **Bring it back** returns
 it with everything in it. After that, or with **Delete now**, it is gone for good.
 
+### Chat in an app
+
+Some apps have a chat of their own beside them, such as Krillion’s **Answers**. It
+is sealed until you have added yours, so nobody spoils it for you. You don’t see
+what is written there, get a notification or find it in search before that. When
+the round closes, it opens for everyone who can use the app.
+
+Each round has its own chat, and earlier ones stay with their round. Point at an
+answer in the app and choose **Reply** to write about it. In a narrow window the
+chat covers the app; use the button at the top to go back and forth.
+
 ### Move members between voice rooms
 
 With **Move members**, drag a person’s name in the channel list onto another

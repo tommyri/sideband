@@ -471,6 +471,12 @@ fn message_json(message: &v1::Message) -> Value {
     if let Some(group) = &message.group {
         value.insert("group".into(), json!(group));
     }
+    if let Some(about) = &message.about {
+        value.insert(
+            "about".into(),
+            json!({ "list": about.list, "entryId": b64(&about.entry_id), "row": about.row }),
+        );
+    }
     if let Some(reply) = &message.reply_to {
         value.insert("replyTo".into(), json!(b64(reply)));
     }

@@ -22,7 +22,7 @@ use std::{
 use arc_swap::ArcSwap;
 use ss_core::{ChannelKind, Id, PermissionOverride, Permissions};
 
-use crate::db::{self, EVERYONE_ROLE_ID, bots, channels, roles};
+use crate::db::{self, EVERYONE_ROLE_ID, apps, bots, channels, roles};
 
 /// Bits a bot never holds, whatever its roles and scopes: bots do not join
 /// voice in v1.
@@ -101,11 +101,22 @@ pub(crate) struct RoomPreview {
 
 #[derive(Clone)]
 struct ChannelView {
+    /// Set on the chat beside an app. One without it is closed to everyone.
+    app: Option<AppRoom>,
     invited: Option<HashSet<Id>>,
     admins: HashSet<Id>,
     kind: ChannelKind,
     members: HashSet<Id>,
     overrides: HashMap<Id, PermissionOverride>,
+}
+
+/// Who may read the chat beside an app.
+#[derive(Clone)]
+pub(crate) struct AppRoom {
+    /// The roles that may use the app. `None` is everyone.
+    pub only_for: Option<Vec<Id>>,
+    /// Until then only for its members.
+    pub opens: i64,
 }
 
 impl Patches {
@@ -152,6 +163,8 @@ impl Drop for ReloadStart<'_> {
 /// snapshot.
 #[derive(Clone)]
 struct Snapshot {
+    /// For its clock: a chat beside an app opens at a time.
+    pool: Arc<db::Pool>,
     roles: Arc<HashMap<Id, RoleView>>,
     grants: Arc<HashMap<Id, Vec<Id>>>,
     channels: HashMap<Id, Arc<ChannelView>>,
@@ -233,7 +246,26 @@ impl PermissionService {
     /// it after committing a DM create, add, or leave. A reload whose read
     /// began before this call re-applies it when it stores.
     pub fn set_direct(&self, channel: Id, kind: ChannelKind, members: &[Id]) {
+        self.patch(channel, kind, members, None);
+    }
+
+    /// As [`Self::set_direct`], for the chat beside an app.
+    pub(crate) fn set_app_chat(&self, channel: Id, members: &[Id], app: AppRoom) {
+        self.patch(channel, ChannelKind::App, members, Some(app));
+    }
+
+    /// Whether this is the chat beside an app.
+    pub(crate) fn is_app_chat(&self, channel: Id) -> bool {
+        self.cache
+            .load()
+            .channels
+            .get(&channel)
+            .is_some_and(|view| view.kind == ChannelKind::App)
+    }
+
+    fn patch(&self, channel: Id, kind: ChannelKind, members: &[Id], app: Option<AppRoom>) {
         let view = Arc::new(ChannelView {
+            app,
             kind,
             invited: None,
             admins: HashSet::new(),
@@ -443,7 +475,7 @@ impl PermissionService {
         matches!(
             kind,
             ChannelKind::Text | ChannelKind::Dm | ChannelKind::GroupDm
-        ) || (kind == ChannelKind::Voice && !self.is_bot(user))
+        ) || (matches!(kind, ChannelKind::Voice | ChannelKind::App) && !self.is_bot(user))
     }
 
     /// Editor metadata is private to signed-in human managers.
@@ -704,6 +736,9 @@ impl Snapshot {
         view: &ChannelView,
         ids: &[Id],
     ) -> Result<Permissions, AccessError> {
+        if view.kind == ChannelKind::App {
+            return self.resolve_app(user, view, ids);
+        }
         if view
             .invited
             .as_ref()
@@ -736,11 +771,38 @@ impl Snapshot {
     }
 }
 
+impl Snapshot {
+    /// The chat beside an app follows the seal of what the app keeps. No role
+    /// opens it, not even an administrator's.
+    fn resolve_app(
+        &self,
+        user: Id,
+        view: &ChannelView,
+        ids: &[Id],
+    ) -> Result<Permissions, AccessError> {
+        let app = view.app.as_ref().ok_or(AccessError::NotFound)?;
+        let may_use = !self.bots.contains_key(&user)
+            && app
+                .only_for
+                .as_ref()
+                .is_none_or(|roles| roles.iter().any(|role| ids.contains(role)));
+        let sees = view.members.contains(&user) || self.pool.now().as_millis() >= app.opens;
+        if !may_use || !sees {
+            return Err(AccessError::NotFound);
+        }
+        // Someone who moderates can take away what they can read.
+        let moderates = self
+            .resolve_server(user, ids)
+            .intersection(Permissions::MANAGE_MESSAGES);
+        Ok(Permissions::DIRECT_MESSAGE.union(moderates))
+    }
+}
+
 const fn empty_override() -> PermissionOverride {
     PermissionOverride::new(Permissions::empty(), Permissions::empty())
 }
 
-async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
+async fn load(pool: &Arc<db::Pool>) -> Result<Snapshot, db::Error> {
     use sqlx::Connection;
     let mut reader = pool.read().await?;
     let mut conn = reader.begin().await?;
@@ -764,6 +826,7 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
         channel_views.insert(
             channel.id,
             ChannelView {
+                app: None,
                 kind: channel.kind,
                 invited: None,
                 admins: HashSet::new(),
@@ -771,6 +834,21 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
                 overrides: HashMap::new(),
             },
         );
+    }
+    let mut only_for = HashMap::new();
+    for (channel, app, opens) in channels::app_chats(&mut conn).await? {
+        if let std::collections::hash_map::Entry::Vacant(roles) = only_for.entry(app) {
+            let row = apps::get(&mut conn, app)
+                .await?
+                .ok_or(db::Error::NotFound)?;
+            roles.insert(row.only_for);
+        }
+        if let Some(view) = channel_views.get_mut(&channel) {
+            view.app = Some(AppRoom {
+                only_for: only_for[&app].clone(),
+                opens,
+            });
+        }
     }
     for (channel, user) in channels::private_grants(&mut conn).await? {
         if let Some(view) = channel_views.get_mut(&channel) {
@@ -796,6 +874,7 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
     let bot_scopes = bots::scopes(&mut conn).await?.into_iter().collect();
     conn.commit().await?;
     Ok(Snapshot {
+        pool: Arc::clone(pool),
         roles: Arc::new(role_views),
         grants: Arc::new(grants),
         bots: Arc::new(bot_scopes),
