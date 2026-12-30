@@ -118,7 +118,6 @@ async function open(t, { size = 'desktop', theme } = {}) {
   await someone('mina')
   await someone('owen', 0, true)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  if (size === 'compact') await button('Channels').click()
   const line = page.locator('.app-line')
   await line.waitFor()
   const enter = async () => {
@@ -393,7 +392,6 @@ describe('Krillion', () => {
       await fill()
       await button('Share dive').click()
       await form.waitFor({ state: 'hidden' })
-      if (size === 'compact') await button('Channels').click()
       await page
         .getByRole('button', { name: /general/ })
         .first()

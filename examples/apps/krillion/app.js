@@ -52,7 +52,7 @@ const sea = (wide) => [
     y: (i * SURFACE) / 5,
     fill,
   })),
-  { circle: 37, x: wide * 0.61, y: 104, fill: '#ffdf9f' },
+  { circle: 37, x: wide * 0.61, y: 48, fill: '#ffdf9f' },
   {
     path: 'M-1600 140L0 138L100 109L224 148L335 135L470 178L-1600 178Z',
     fill: '#6f9fae',
