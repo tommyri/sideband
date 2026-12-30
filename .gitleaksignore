@@ -5,3 +5,8 @@
 5e189410aaace68a8f55109e2ee7ea7a0c4a6d6b:apps/desktop/src/features/admin/emoji/model.ts:generic-api-key:49
 # Deliberately malformed Nostr links in the preview rejection test.
 a9e3dbffa2a1b2ca47581cf21d761a0cf9d58834:apps/desktop/src/features/chat/rich-links.test.tsx:generic-api-key:127
+# Made-up feed token in the tests that keep a feed's key out of its card.
+8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/tests.rs:generic-api-key:136
+8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/tests.rs:generic-api-key:348
+8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/feeds_tests.rs:generic-api-key:178
+8d597f5f93e829e85775279a4af8df478b990d29:crates/ss-server/src/previews/feeds_tests.rs:generic-api-key:199
