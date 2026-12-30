@@ -53,17 +53,36 @@ interface Look extends Copy {
   day: string
 }
 
+/** A round that cards in chat show. */
+interface Held {
+  app: string
+  day: string
+  /** How many show it. */
+  cards: number
+  /** While it's open, it comes with the app. */
+  look: Look | null
+}
+
 let watches = 0
 
 class Live {
   private readonly shown = new Map<string, Copy>()
   private readonly next = new Map<string, Copy>()
   private readonly looks = new Map<string, Look>()
+  private readonly held = new Map<string, Held>()
+  private readonly holders = new Map<string, NonNullable<InstalledApp['hold']>>()
   /** The connection each file that isn't here yet was asked for on. */
   private readonly reading = new Map<string, number>()
   private built = new Map<
     string,
-    { app: ServerApp; whole: Known; look?: Known; file: AppFile; made: InstalledApp }
+    {
+      app: ServerApp
+      whole: Known
+      look?: Known
+      rounds: [string, Known][]
+      file: AppFile
+      made: InstalledApp
+    }
   >()
   private list: ServerApp[] = []
   private connection = 0
@@ -121,6 +140,7 @@ class Live {
     yield* this.shown.values()
     yield* this.next.values()
     yield* this.looks.values()
+    for (const { look } of this.held.values()) if (look) yield look
   }
 
   private hearList(apps: ServerApp[]) {
@@ -138,6 +158,14 @@ class Live {
       else {
         look.hash = hash
         this.watch(id, look)
+      }
+    }
+    for (const held of this.held.values()) {
+      const hash = usable.get(held.app)?.hash
+      if (hash === undefined) this.release(held)
+      else if (held.look) {
+        held.look.hash = hash
+        this.watch(held.app, held.look)
       }
     }
     for (const app of apps) this.read(app)
@@ -172,6 +200,7 @@ class Live {
   private hearEnd(watch: number) {
     for (const kept of [this.shown, this.next, this.looks])
       for (const [id, copy] of kept) if (copy.watch === watch) kept.delete(id)
+    for (const held of this.held.values()) if (held.look?.watch === watch) held.look = null
     this.show()
   }
 
@@ -182,6 +211,54 @@ class Live {
     if (copy) void unwatchApp(this.server, copy.watch).catch(() => {})
   }
 
+  private release(held: Held) {
+    if (held.look) void unwatchApp(this.server, held.look.watch).catch(() => {})
+    held.look = null
+  }
+
+  /** A card shows the round of `day`, until the answer is called. */
+  private hold(app: string, day: string) {
+    const key = JSON.stringify([app, day])
+    const held = this.held.get(key) ?? { app, day, cards: 0, look: null }
+    this.held.set(key, held)
+    held.cards++
+    this.show()
+    return () => {
+      if (--held.cards) return
+      this.held.delete(key)
+      this.release(held)
+      this.show()
+    }
+  }
+
+  /** The same function each time, so that a card asks once. */
+  private holds(app: string) {
+    let hold = this.holders.get(app)
+    if (!hold) this.holders.set(app, (hold = (day) => this.hold(app, day)))
+    return hold
+  }
+
+  /** The rounds of cards that are here. The open one is in `open` already. */
+  private roundsOf(app: string, open: Copy, before?: Known): [string, Known][] {
+    const rounds: [string, Known][] = []
+    for (const held of this.held.values()) {
+      const { day } = held
+      if (held.app !== app) continue
+      if (open.whole!.round?.day === day) {
+        this.release(held)
+        continue
+      }
+      if (!held.look) {
+        // When it closes, it stays as it was until the server has said how it is.
+        const whole = before?.round?.day === day ? before : null
+        held.look = newLook(open.hash, day, whole)
+        this.watch(app, held.look)
+      }
+      if (held.look.whole) rounds.push([day, held.look.whole])
+    }
+    return rounds
+  }
+
   /** Shows an earlier round, or the open one again. */
   private look(id: string, day: string | null) {
     const open = this.shown.get(id)
@@ -189,14 +266,7 @@ class Live {
     this.drop(this.looks, id)
     // Days are written so that they sort by date.
     if (day !== null && open.known.round && day < open.known.round.day) {
-      const look = {
-        hash: open.hash,
-        day,
-        watch: ++watches,
-        asked: 0,
-        known: nothingKnown(),
-        whole: null,
-      }
+      const look = newLook(open.hash, day)
       this.looks.set(id, look)
       this.watch(id, look)
     }
@@ -278,9 +348,16 @@ class Live {
       // Until the round someone chose is here, the one before it stays.
       const chosen = this.looks.get(app.id)
       const look = chosen && (chosen.whole ?? old?.look)
-      const same = old?.app === app && old.whole === whole && old.file === file && old.look === look
-      const made = same ? old.made : this.make(app, file, whole, look)
-      built.set(app.id, same ? old : { app, whole, look, file, made })
+      const rounds = this.roundsOf(app.id, copy, old?.whole)
+      const same =
+        old?.app === app &&
+        old.whole === whole &&
+        old.file === file &&
+        old.look === look &&
+        old.rounds.length === rounds.length &&
+        old.rounds.every(([day, known], at) => rounds[at]![0] === day && rounds[at]![1] === known)
+      const made = same ? old.made : this.make(app, file, whole, look, rounds)
+      built.set(app.id, same ? old : { app, whole, look, rounds, file, made })
     }
     const before = [...this.built.values()]
     const now = [...built.values()]
@@ -292,35 +369,51 @@ class Live {
       )
   }
 
-  private make(app: ServerApp, file: AppFile, known: Known, look?: Known): InstalledApp {
+  private make(
+    app: ServerApp,
+    file: AppFile,
+    known: Known,
+    look: Known | undefined,
+    rounds: [string, Known][],
+  ): InstalledApp {
     const save =
       ({ round }: Known): Save =>
       async (changes, id) => {
         const wanted = wantedChanges(changes, id)
         if (wanted.length) await changeApp(this.server, app.id, round?.day ?? null, wanted)
       }
+    const round = (known: Known) => ({
+      data: viewData(file.rules, known, this.user),
+      save: save(known),
+      ...(known.chat && { chat: known.chat }),
+    })
     return {
       id: app.id,
       name: file.name,
       icon: file.icon,
       places: file.places,
       code: file.code,
-      data: viewData(file.rules, known, this.user),
+      ...round(known),
       addedBy: app.installedBy,
-      save: save(known),
       rules: file.rules,
-      ...(known.chat && { chat: known.chat }),
-      ...(look && {
-        earlier: {
-          data: viewData(file.rules, look, this.user),
-          save: save(look),
-          ...(look.chat && { chat: look.chat }),
-        },
+      ...(look && { earlier: round(look) }),
+      ...(known.round && {
+        rounds: Object.fromEntries(rounds.map(([day, known]) => [day, round(known)])),
+        hold: this.holds(app.id),
+        goTo: (day) => this.look(app.id, day),
       }),
-      ...(known.round && { goTo: (day) => this.look(app.id, day) }),
     }
   }
 }
+
+const newLook = (hash: string, day: string, whole: Known | null = null): Look => ({
+  hash,
+  day,
+  watch: ++watches,
+  asked: 0,
+  known: whole ?? nothingKnown(),
+  whole,
+})
 
 const lanes = Array.from({ length: AT_ONCE }, () => Promise.resolve() as Promise<unknown>)
 let lane = 0

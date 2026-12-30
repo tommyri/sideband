@@ -6,25 +6,28 @@ import { runVoice, useVoiceStore } from '../voice/store'
 import { AppChat } from './AppChat'
 import { AppIcon } from './AppIcon'
 import { AppPlace } from './AppPlace'
-import { fitChat, hasChat, talkAbout, useChatShown, type ChatPlace } from './chats'
-import type { InstalledApp } from './installed'
+import { fitChat, hasChat, openRoom, talkAbout, useChatShown, type ChatPlace } from './chats'
+import { roundIn, type InstalledApp } from './installed'
 import { OpenProfile } from './profile'
 
 export function InstalledPlace({
   server,
   app,
   where,
+  day,
 }: {
   server: string
   app: InstalledApp
   where: 'card' | 'beside' | 'room'
+  /** The round of a card. It has to be here. */
+  day?: string
 }) {
   const openProfile = useContext(OpenProfile)
   const connected = useAppStore(
     (s) => s.servers.find(({ id }) => id === server)?.status.kind === 'connected',
   )
-  // A card in chat always shows how things are now.
-  const { data: here, save } = (where !== 'card' && app.earlier) || app
+  const { data: here, save } =
+    (where !== 'card' ? app.earlier : day === undefined ? app : roundIn(app, day)) ?? app
   const data = useMemo(() => ({ ...here, where }), [here, where])
   const adder = useVoiceStore((s) => {
     const view = app.addedBy === undefined ? undefined : s.views[server]
@@ -44,7 +47,8 @@ export function InstalledPlace({
       rules={app.rules}
       goTo={where === 'card' ? undefined : app.goTo}
       offline={!connected}
-      talk={hasChat(app) ? (about) => talkAbout(server, app, where, about) : undefined}
+      talk={hasChat(app) ? (about) => talkAbout(server, app, where, about, day) : undefined}
+      openRoom={() => openRoom(server, app, where === 'card' ? day : undefined)}
       addedBy={
         adder && {
           name,

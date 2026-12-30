@@ -1,7 +1,8 @@
 // The apps on each server, and where this member keeps one open (#244).
 // live.ts fills it, through setApps.
 import { create } from 'zustand'
-import type { Data, Raw } from './check'
+import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
+import { isRaw, type Data, type Raw } from './check'
 import type { Rules } from './file'
 
 /** Where an app can show. Its author picks which. */
@@ -28,6 +29,10 @@ export interface InstalledApp {
   chat?: string
   /** The earlier round this member looks at, in every place but the channel list and chat. */
   earlier?: { data: Raw; save: Save; chat?: string }
+  /** Earlier rounds that cards in chat show, by the day they started. */
+  rounds?: Record<string, { data: Raw; save: Save; chat?: string }>
+  /** Keeps the round of a card here until the answer is called. */
+  hold?: (day: string) => () => void
   /** Shows the round that started on `day`, or the open one. */
   goTo?: (day: string | null) => void
   /** The member who added it. */
@@ -36,8 +41,6 @@ export interface InstalledApp {
 
 interface Apps {
   apps: Record<string, InstalledApp[]>
-  /** The app a message shows as a card, by server and message. */
-  posts: Record<string, Record<string, string>>
   /** The app beside chat, by server and account. */
   beside: Record<string, string>
 }
@@ -54,28 +57,27 @@ function readBeside(): Record<string, string> {
   return {}
 }
 
-export const useApps = create<Apps>(() => ({ apps: {}, posts: {}, beside: readBeside() }))
+export const useApps = create<Apps>(() => ({ apps: {}, beside: readBeside() }))
 
-export function setApps(server: string, apps: InstalledApp[], posts: Record<string, string> = {}) {
-  useApps.setState((old) => ({
-    apps: { ...old.apps, [server]: apps },
-    posts: { ...old.posts, [server]: posts },
-  }))
+export function setApps(server: string, apps: InstalledApp[]) {
+  useApps.setState((old) => ({ apps: { ...old.apps, [server]: apps } }))
 }
 
 const NONE: InstalledApp[] = []
 export const useInstalled = (server: string) => useApps((s) => s.apps[server] ?? NONE)
 
-/** Finds the app that a message shows, if it is still installed. */
+/** Finds the app that posted a message, if this member can use it. */
 export function usePosted(server: string) {
-  const posts = useApps((s) => s.posts[server])
   const apps = useInstalled(server)
-  return (message: string) => {
-    const id = posts?.[message]
-    return id === undefined
-      ? undefined
-      : apps.find((app) => app.id === id && app.places.includes('card'))
-  }
+  return ({ appPost }: Pick<BridgeMessage, 'appPost'>) =>
+    appPost && apps.find((app) => app.id === appPost.app && app.places.includes('card'))
+}
+
+/** What a card in chat shows: the open round, or the earlier one it is about. */
+export function roundIn(app: InstalledApp, day: string) {
+  const open = app.data.round
+  // An app without rounds shows how things are now.
+  return !open || (isRaw(open) && open.day === day) ? app : app.rounds?.[day]
 }
 
 const besideKey = (server: string, user: string) => JSON.stringify([server, user])

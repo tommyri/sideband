@@ -149,6 +149,8 @@ async fn check_update(
 struct InstallQuery {
     /// Role ids with commas between them. Absent is everyone.
     roles: Option<String>,
+    /// The channel that gets its posts. Absent is nowhere.
+    channel: Option<String>,
 }
 
 async fn install(
@@ -163,9 +165,18 @@ async fn install(
         .map(|roles| roles.split(',').map(str::parse).collect::<Result<_, _>>())
         .transpose()
         .map_err(|_| answer(HttpError::BadRequest("roles must be ULIDs")))?;
+    let posts_in = query
+        .channel
+        .map(|channel| channel.parse())
+        .transpose()
+        .map_err(|_| answer(HttpError::BadRequest("channel must be a ULID")))?;
     let _open = state.transfers.enter(user).map_err(answer)?;
     let bytes = body(sent).await.map_err(answer)?;
-    let app = state.server.apps().install(user, bytes, only_for).await;
+    let app = state
+        .server
+        .apps()
+        .install(user, bytes, only_for, posts_in)
+        .await;
     let app = app.map_err(|error| answer(Failure(error)))?;
     Ok((StatusCode::CREATED, Json(json!({ "id": app.to_string() }))).into_response())
 }

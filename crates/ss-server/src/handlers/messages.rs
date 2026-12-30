@@ -631,6 +631,12 @@ pub(crate) async fn to_proto_with_refs(
                 row: about.row,
             })
         }),
+        app_post: message.app_post.as_ref().and_then(|post| {
+            Some(v1::AppPost {
+                app_id: id_to_bytes(post.app.parse().ok()?),
+                round: post.round.clone(),
+            })
+        }),
         // Per viewer: filled on history and search reads only.
         reactions: Vec::new(),
     })

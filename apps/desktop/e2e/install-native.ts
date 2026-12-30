@@ -110,7 +110,7 @@ const code = `const host = app
     })
 ${ocean}
 }`
-export function makeFile({ version = '1.0', extra = false, ...more } = {}) {
+export function makeFile({ version = '1.0', extra = false, post = false, ...more } = {}) {
   return JSON.stringify({
     sideband: 1,
     app: JSON.stringify({
@@ -136,8 +136,9 @@ export function makeFile({ version = '1.0', extra = false, ...more } = {}) {
           },
           ...(extra && { cheers: { list: { text: { text: 'Cheer', max: 80 } }, see: 'everyone' } }),
         },
+        ...(post && { post: { says: 'Today’s dive is open', about: 'dives' } }),
       },
-      places: ['line', 'room'],
+      places: ['line', ...(post ? ['card'] : []), 'room'],
       icon,
       picture: sea,
       code,
@@ -205,7 +206,12 @@ export const server = {
     { id: 'mod', name: 'Mod' },
     { id: 'game', name: 'Game night' },
   ],
-  add(file = makeFile(), by = 'jules', roles: string[] | null = null) {
+  add(
+    file = makeFile(),
+    by = 'jules',
+    roles: string[] | null = null,
+    channel: string | null = null,
+  ) {
     const { rules, version, author, places } = JSON.parse(JSON.parse(file).app)
     const app: ServerApp = {
       id: `app${server.apps.length + 1}`,
@@ -220,6 +226,7 @@ export const server = {
         revision: 1,
         everyone: !roles,
         roleIds: roles ?? [],
+        postChannel: channel,
         installedAt: Date.now(),
         removedAt: null,
         deletesAt: null,
@@ -365,18 +372,23 @@ const changes: Record<string, (args: Args) => unknown> = {
     }
     if (!server.loses) tell()
   },
-  install_app: ({ file, roles }) => server.add(file as string, 'jules', roles as string[] | null),
+  install_app: ({ file, roles, channel }) =>
+    server.add(file as string, 'jules', roles as string[] | null, channel as string | null),
   update_app({ appId, file }) {
     const { version } = JSON.parse(JSON.parse(file as string).app)
     find(appId).file = file as string
     server.change(appId as string, { version, hash: `Krillion ${version}` })
   },
-  set_app_access({ appId, revision, roles }) {
+  set_app_access({ appId, revision, roles, channel }) {
     if (find(appId).app.settings!.revision !== revision) throw failure('conflict')
     server.change(
       appId as string,
       {},
-      { everyone: !roles, roleIds: [...((roles as string[]) ?? [])].sort() },
+      {
+        everyone: !roles,
+        roleIds: [...((roles as string[]) ?? [])].sort(),
+        postChannel: channel as string | null,
+      },
     )
   },
   remove_app: ({ appId }) =>

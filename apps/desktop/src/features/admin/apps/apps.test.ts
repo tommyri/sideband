@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { ListRules } from '../../apps/file'
 import { asksAnew, can } from './powers'
 import { nameIn, whyNot } from './problems'
-import { sameRoles, takesAway, whoCanUse } from './words'
+import { sameChoices, sameRoles, takesAway, whoCanUse } from './words'
 
 const rules = (...sees: ListRules['see'][]) => ({
   name: 'Krillion',
@@ -16,7 +16,19 @@ test('what an app can do comes from its rules', () => {
     'Share what members add',
     'Keep things for one member',
   ])
+  const post = { says: 'Open', about: 'list0' }
+  const [posts] = can({ ...rules('added'), post })
+  expect(posts).toEqual({ title: 'Post in one channel', text: 'When the round closes.' })
+  const shown = { list0: { list: {}, see: 'added' as const, shows: 'who' as const } }
+  expect(can({ name: 'Krillion', data: shown, post })[0]!.text).toMatch('everyone’s in or')
   expect(titles(can({ name: 'Clock' }))).toEqual(['Show its own room'])
+})
+
+test('another channel is another choice', () => {
+  const choices = { roles: null, channel: 'general' }
+  expect(sameChoices(choices, { ...choices })).toBe(true)
+  expect(sameChoices(choices, { ...choices, channel: null })).toBe(false)
+  expect(sameChoices(choices, { ...choices, roles: [] })).toBe(false)
 })
 
 test('an update tells what is new', () => {

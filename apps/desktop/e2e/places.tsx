@@ -1,7 +1,7 @@
 // All of Sideband with three apps in it, without a server:
 // http://localhost:1420/e2e/places.html. Apps run in the real worker. Only
 // native code, the server and its members are made up. places.mjs tests it.
-import { POSTS, world } from './places-native'
+import { world } from './places-native'
 import '../src/features/display/display.css'
 import App from '../src/App'
 import { StrictMode } from 'react'
@@ -27,7 +27,6 @@ const show = () =>
   setApps(
     SERVER,
     Object.entries(APPS).map(([id, app]) => ({ id, ...app, data, save, addedBy: 'owen' })),
-    POSTS,
   )
 /** One place changes it, and every other place shows it. */
 async function save(changes: Data) {

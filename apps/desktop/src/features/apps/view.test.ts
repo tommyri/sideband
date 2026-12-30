@@ -266,3 +266,13 @@ it('a press can start a reply about something in the app', () => {
   ] as const)
     expect(() => checkView([{ button: 'Reply', ...wrong }])).toThrow(says)
 })
+
+it('a button can open the room of the app', () => {
+  expect(checkView([{ button: 'Open dive', opens: 'room' }])).toEqual([
+    { kind: 'action', label: 'Open dive', main: false, action: { opens: 'room' } },
+  ])
+  expect(() => checkView([{ button: 'Open', opens: 'chat' }])).toThrow('can only be')
+  expect(() => checkView([{ button: 'Open', opens: 'room', does: 'press' }])).toThrow(
+    'either a link or something it does',
+  )
+})

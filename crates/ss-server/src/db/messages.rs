@@ -17,7 +17,7 @@ use super::{
     convert::{changed, stamp, stamp_opt},
     db,
     emoji_refs::{self, Binding},
-    model::{About, Message},
+    model::{About, AppPost, Message},
 };
 
 /// Fields stored on insert. The repository sets the id and `created_at` and
@@ -42,10 +42,10 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, app_post, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, app_post, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, app_post, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, about, app_post, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
 /// Looks up each unread message's own mention: `message_mentions` and
 /// `message_followers` are indexed by message first, so finding a user's
@@ -197,6 +197,23 @@ pub(crate) async fn set_about(
         .execute(&mut *tx)
         .await)?;
     message.about = Some(about);
+    Ok(())
+}
+
+/// Stores the app and the round that a message shows, in the transaction that
+/// wrote it.
+pub(crate) async fn set_app_post(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+    post: AppPost,
+) -> Result<(), Error> {
+    let json = serde_json::to_string(&post).map_err(|_| Error::Corrupt("message app post"))?;
+    db(sqlx::query("UPDATE messages SET app_post = ? WHERE id = ?")
+        .bind(json)
+        .bind(message.id)
+        .execute(&mut *tx)
+        .await)?;
+    message.app_post = Some(post);
     Ok(())
 }
 
@@ -694,6 +711,7 @@ struct MessageRow {
     topic_id: Option<Id>,
     post_group: Option<String>,
     about: Option<String>,
+    app_post: Option<String>,
     created_at: i64,
     edited_at: Option<i64>,
     deleted_at: Option<i64>,
@@ -728,6 +746,13 @@ impl MessageRow {
                 serde_json::from_str(&json)
                     .inspect_err(|error| {
                         tracing::warn!(%error, message_id = %self.id, "what a message is about is not readable");
+                    })
+                    .ok()
+            }),
+            app_post: self.app_post.and_then(|json| {
+                serde_json::from_str(&json)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, message_id = %self.id, "the app a message shows is not readable");
                     })
                     .ok()
             }),

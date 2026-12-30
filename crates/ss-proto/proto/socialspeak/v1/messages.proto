@@ -176,6 +176,19 @@ message Message {
   optional PostGroup group = 19;
   // What the message is about, in the chat beside an app.
   optional AppEntryRef about = 20;
+  // The app that posted this, and the round to show in place of `content`.
+  // Then there is no author, and `webhook_name` is what the app is called.
+  // Such a message makes no sound and shows no notification.
+  optional AppPost app_post = 21;
+}
+
+// A message that an app gets when a round is done. Draw the app's card for
+// that round. Someone who can't use the app reads `content`.
+message AppPost {
+  // The app.
+  bytes app_id = 1;
+  // `AppRound.day`.
+  string round = 2;
 }
 
 // An entry in the app that a chat stands beside.

@@ -1332,13 +1332,15 @@ in the file has run:
 - **Try it first** runs it with pretend friends. Nothing is saved, and only you
   see it.
 - **Who can use it** is everyone, or the roles you choose.
+- **Where it posts** is the channel that gets the app’s messages, if it has any.
+  Choose **Nowhere** to go without.
 - **Install** makes it show for them at once. **Tell** then writes a message in
   your first text channel, and you decide whether to send it.
 
 Only install apps from people you trust. Sideband checks that nobody changed the
 file after its author signed it, but not whether the app is any good.
 
-**Manage** changes who can use an app. Members who lose it keep what they added.
+**Manage** changes who can use an app and where it posts. Members who lose it keep what they added.
 **Update from a file** takes a new version from the same author, and keeps
 everything. If the new version asks for more, that is marked **New**.
 
@@ -1355,6 +1357,14 @@ the round closes, it opens for everyone who can use the app.
 Each round has its own chat, and earlier ones stay with their round. Point at an
 answer in the app and choose **Reply** to write about it. In a narrow window the
 chat covers the app; use the button at the top to go back and forth.
+
+### Posts from an app
+
+An app can post one message in a channel when a round is done. Krillion does it
+when everyone is in, or the next morning when the dive has closed. It makes no
+sound and shows no notification. The card in it shows how that dive is now, and
+follows the seal: until you have added yours, you only see who is in. **Open
+dive** takes you to it.
 
 ### Move members between voice rooms
 

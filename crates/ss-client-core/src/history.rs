@@ -336,6 +336,7 @@ struct Message {
     topic: Option<v1::Topic>,
     group: Option<v1::PostGroup>,
     about: Option<About>,
+    app_post: Option<AppPost>,
     #[serde(default)]
     reactions: Vec<Reaction>,
     next_reactions: Option<String>,
@@ -378,6 +379,15 @@ impl Message {
             topic: self.topic,
             group: self.group,
             about: self.about.map(About::into_wire).transpose()?,
+            app_post: self
+                .app_post
+                .map(|post| {
+                    Ok::<_, Error>(v1::AppPost {
+                        app_id: bytes(&post.app_id)?,
+                        round: post.round,
+                    })
+                })
+                .transpose()?,
             reactions: self
                 .reactions
                 .into_iter()
@@ -386,6 +396,14 @@ impl Message {
         })
     }
 }
+/// `Message.app_post`: the app and the round that a message shows.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppPost {
+    app_id: String,
+    round: String,
+}
+
 /// `Message.about`: the entry of an app that a message in its chat is about.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

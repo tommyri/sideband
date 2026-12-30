@@ -77,7 +77,7 @@ const MAX_ROWS = 200
 const STYLES: Record<string, CardText> = { title: 'title', note: 'note', strong: 'strong' }
 const FIELDS: Record<string, string[]> = {
   text: ['text', 'as', 'dot', 'fallback'],
-  button: ['button', 'link', 'does', 'with', 'form', 'id', 'about', 'main', 'fallback'],
+  button: ['button', 'link', 'does', 'with', 'form', 'id', 'about', 'opens', 'main', 'fallback'],
   row: ['row', 'fallback'],
   column: ['column', 'marked', 'about', 'fallback'],
   scene: ['scene', 'title', 'says', 'shows', 'color', 'fallback'],
@@ -271,9 +271,12 @@ function button(part: Raw, at: string): AppPart | undefined {
   const form = line(part, 'form', at, MAX_LABEL)
   const id = text(part, 'id', at)
   if (id && !form) throw new Error(`${at}.id is only for a form.`)
-  const does = form ? { form, id } : action(part, at)
-  if (!link === !does || (form && ['does', 'about'].some((name) => field(part, name) !== null)))
+  const opens = text(part, 'opens', at)
+  if (opens && opens !== 'room') throw new Error(`${at}.opens can only be 'room'.`)
+  const acts = action(part, at)
+  if ([link, form, opens, acts].filter(Boolean).length !== 1)
     throw new Error(`${at} needs either a link or something it does.`)
+  const does: Press | undefined = opens ? { opens: 'room' } : form ? { form, id } : acts
   if (!does) return { kind: 'link', label, link: address(link, at) }
   const main = field(part, 'main') ?? false
   if (typeof main !== 'boolean') throw new Error(`${at}.main must be true or false.`)

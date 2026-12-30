@@ -149,6 +149,16 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                 })
             })
             .transpose()?,
+        app_post: message
+            .app_post
+            .as_ref()
+            .map(|post| {
+                Ok::<_, ApiError>(crate::types::BridgeAppPost {
+                    app: display(&post.app_id)?,
+                    round: post.round.clone(),
+                })
+            })
+            .transpose()?,
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,

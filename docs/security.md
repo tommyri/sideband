@@ -777,6 +777,11 @@ pass it, and no role or permission changes that, also not for the owner. To ever
 and nobody is told that it got something new. A reply to an entry is checked: it must be in that list and round.
 Taking the app away closes its chats too.
 
+**What an app posts tells nothing sealed.** The server writes the message from the rules, with the same words each
+time, and the author's code has no part in it. It comes before the round closes only if the app shows who is in
+anyway. The card is drawn on each member's device from what that member may see. Someone with *Manage apps* chooses
+the channel, and must be able to write there.
+
 What the seal can't do:
 
 - **Whoever runs the server can read its database,** also what is sealed. Backups hold it too.

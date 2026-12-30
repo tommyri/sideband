@@ -514,6 +514,20 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub about: Option<BridgeAbout>,
+    /// The app that posted it. Its card for this round shows in place of the words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub app_post: Option<BridgeAppPost>,
+}
+
+/// A message that an app gets when a round is done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct BridgeAppPost {
+    pub app: String,
+    /// The date the round started.
+    pub round: String,
 }
 
 /// An entry in the app that a chat stands beside.

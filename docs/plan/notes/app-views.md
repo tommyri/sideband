@@ -64,6 +64,8 @@ A view is a list of these. They can be put inside each other freely.
 | `{ tabs: […], start: […], end: […] }` | [Tabs](#tabs).                                                                                                                                                                                    |
 | `{ title: 'Latest', table: […], … }`  | [A table or a list](#tables-and-lists).                                                                                                                                                           |
 
+A button with `opens: 'room'` goes to the app's own room. On a card, it shows the round of that card.
+
 `null` and `false` are left out, so `hungry && { … }` works. Unknown parts and fields are refused, unless
 the part has a `fallback`. That text shows instead.
 
@@ -101,7 +103,7 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 
 ## What Sideband takes care of
 
-- **A card shows how things are now**, also in an old message, and marks nothing as unread. It never gets
+- **A card shows how its round is now**, also in an old message, and marks nothing as unread. It never gets
   lower while it shows, so the chat doesn't jump.
 - **The panel beside chat stays** until the member closes it, also after a restart. Members and Search cover
   it for as long as they are open. In the app's own room it's away.

@@ -17,7 +17,7 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`AppEntryRef`](#appentryref), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`AppPost`](#apppost), [`AppEntryRef`](#appentryref), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
@@ -199,7 +199,7 @@ No fields.
 
 ### `SetAppAccess`
 
-Choose who can use an app. Needs MANAGE_APPS.
+Choose who can use an app and where it posts. Needs MANAGE_APPS.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
@@ -207,6 +207,7 @@ Choose who can use an app. Needs MANAGE_APPS.
 | `revision` | 2 | `uint32` |  | `AppSettings.revision` of what the manager was looking at. Refused with `CONFLICT` if someone changed or updated the app since. |
 | `everyone` | 3 | `bool` |  | Everyone, or only those with one of `role_ids`. |
 | `role_ids` | 4 | `bytes` | `repeated` | At least one, unless it is for everyone. Then none. |
+| `post_channel_id` | 5 | `bytes` | `optional` | The text channel that gets the app's posts. Absent is nowhere. Another one than before must be one this member can write in. |
 
 ### `RemoveApp`
 
@@ -284,6 +285,7 @@ What someone who manages an app sees of it.
 | `installed_at` | 4 | `int64` |  | When it was installed, in Unix milliseconds. |
 | `removed_at` | 5 | `int64` | `optional` | When it was removed. Then nobody can use it. |
 | `deletes_at` | 6 | `int64` | `optional` | When it is deleted for good, if it was removed. |
+| `post_channel_id` | 7 | `bytes` | `optional` | The channel that gets its posts. Absent is nowhere. |
 
 ## auth.proto
 
@@ -1494,6 +1496,17 @@ A text message.
 | `topic` | 18 | [`Topic`](#topic) | `optional` | What members can follow to hear about more posts like this one. |
 | `group` | 19 | [`PostGroup`](#postgroup) | `optional` | Set when the message stands for posts that went out together. |
 | `about` | 20 | [`AppEntryRef`](#appentryref) | `optional` | What the message is about, in the chat beside an app. |
+| `app_post` | 21 | [`AppPost`](#apppost) | `optional` | The app that posted this, and the round to show in place of `content`. Then there is no author, and `webhook_name` is what the app is called. Such a message makes no sound and shows no notification. |
+
+### `AppPost`
+
+A message that an app gets when a round is done. Draw the app's card for
+that round. Someone who can't use the app reads `content`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `app_id` | 1 | `bytes` |  | The app. |
+| `round` | 2 | `string` |  | `AppRound.day`. |
 
 ### `AppEntryRef`
 

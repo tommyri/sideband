@@ -259,6 +259,10 @@ fn message(sample: &Sample) -> Message {
         test: sample.flag,
         topic: sample.flag.then(|| topic(sample)),
         about: sample.flag.then(|| about(sample)),
+        app_post: sample.flag.then(|| ss_proto::v1::AppPost {
+            app_id: sample.blob.clone(),
+            round: sample.text.clone(),
+        }),
         group: sample.flag.then(|| ss_proto::v1::PostGroup {
             count: sample.pick,
             label: sample.text.clone(),
@@ -702,6 +706,7 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             revision: sample.pick,
             everyone: sample.flag,
             role_ids: vec![sample.blob2.clone()],
+            post_channel_id: opt_blob(sample),
         }),
         59 => client_envelope::Msg::RemoveApp(ss_proto::v1::RemoveApp {
             app_id: sample.blob.clone(),
@@ -773,6 +778,7 @@ fn apps_updated(sample: &Sample) -> ss_proto::v1::AppsUpdated {
                 installed_at: i64::from(sample.pick),
                 removed_at: sample.flag.then_some(0),
                 deletes_at: Some(i64::from(sample.extra)),
+                post_channel_id: sample.flag.then(|| sample.blob.clone()),
             }),
         }],
     }

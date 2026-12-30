@@ -630,7 +630,7 @@ export function Chat({
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
             const author = message.authorName || message.username || 'Unknown author'
-            const app = message.app && !message.deleted ? posted(message.id) : undefined
+            const app = message.app && !message.deleted ? posted(message) : undefined
             const original = message.replyTo ? byId.get(message.replyTo) : undefined
             const quote = original && !original.deleted ? replyPreview(original) : null
             const quotedAuthor = quote && (quote.authorName || original?.username)
@@ -723,7 +723,14 @@ export function Chat({
                   ) : app ? (
                     <>
                       <p className="chat-card-text sr-only">{message.content}</p>
-                      <AppPost server={server} message={message.id} app={app} />
+                      <AppPost
+                        server={server}
+                        message={message.id}
+                        app={app}
+                        day={message.appPost!.round}
+                      >
+                        <p className="chat-content">{message.content}</p>
+                      </AppPost>
                     </>
                   ) : message.card ? (
                     <>

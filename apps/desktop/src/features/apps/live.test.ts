@@ -233,3 +233,37 @@ test('an earlier day is asked for apart, and today goes on', async () => {
   expect(shown()[0]!.earlier).toBeUndefined()
   expect(mocked.unwatchApp).toHaveBeenCalledTimes(2)
 })
+
+test('a card keeps its own round, also when the next one starts', async () => {
+  const round = (day: string, open: boolean) => ({ day, opens: 1, closes: 2, open })
+  const [today, tomorrow] = ['2026-12-29', '2026-12-30']
+  await hear({ kind: 'list', apps: [app()] })
+  const open = watch()
+  await hear(update(open, 'mina'))
+  const { hold } = shown()[0]!
+  let release = () => {}
+  await act(async () => void (release = hold!(today)))
+  const again = hold!(today)
+  // The open round is here already.
+  expect(mocked.watchApp).toHaveBeenCalledOnce()
+
+  await hear(update(open, 'alex', { round: round(tomorrow, true) }))
+  const card = watch()
+  expect(mocked.watchApp).toHaveBeenLastCalledWith(id(), 'krillion', card, today)
+  expect(shown()[0]!.hold).toBe(hold)
+  const dives = (by: string) => ({ data: { dives: { all: [{ by }] } } })
+  expect(shown()[0]).toMatchObject({ ...dives('alex'), rounds: { [today]: dives('mina') } })
+  await hear(update(card, 'owen', { round: round(today, false) }))
+  expect(shown()[0]).toMatchObject({ ...dives('alex'), rounds: { [today]: dives('owen') } })
+
+  // A new connection asks for it again, and the last card lets it go.
+  await hear({ kind: 'again' })
+  mocked.watchApp.mockClear()
+  await hear({ kind: 'list', apps: [app()] })
+  expect(mocked.watchApp.mock.calls.map(([, , , day]) => day).sort()).toEqual([today, null])
+  await act(async () => again())
+  expect(mocked.unwatchApp).not.toHaveBeenCalled()
+  await act(async () => release())
+  expect(mocked.unwatchApp).toHaveBeenCalledExactlyOnceWith(id(), card)
+  expect(shown()[0]!.rounds).toEqual({})
+})

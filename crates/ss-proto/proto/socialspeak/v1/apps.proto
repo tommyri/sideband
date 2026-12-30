@@ -177,7 +177,7 @@ message AppWatchEnded {
 // after each change, until the connection closes. Bots can't.
 message WatchApps {}
 
-// Choose who can use an app. Needs MANAGE_APPS.
+// Choose who can use an app and where it posts. Needs MANAGE_APPS.
 message SetAppAccess {
   // The app.
   bytes app_id = 1;
@@ -188,6 +188,9 @@ message SetAppAccess {
   bool everyone = 3;
   // At least one, unless it is for everyone. Then none.
   repeated bytes role_ids = 4;
+  // The text channel that gets the app's posts. Absent is nowhere. Another
+  // one than before must be one this member can write in.
+  optional bytes post_channel_id = 5;
 }
 
 // Take an app away from everyone. It is kept for 7 days. Needs MANAGE_APPS.
@@ -266,4 +269,6 @@ message AppSettings {
   optional int64 removed_at = 5;
   // When it is deleted for good, if it was removed.
   optional int64 deletes_at = 6;
+  // The channel that gets its posts. Absent is nowhere.
+  optional bytes post_channel_id = 7;
 }

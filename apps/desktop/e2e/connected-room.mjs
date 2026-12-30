@@ -288,6 +288,22 @@ export function connectRoom(options) {
     messagesChanged(channelId)
     return id
   }
+  /** What an app posts in #general when a round is done. */
+  window.postFromApp = (app, round, authorName, content) => {
+    messages.push({
+      ...message,
+      channelId: 'general',
+      id: `03${String(messages.length).padStart(4, '0')}`,
+      app: true,
+      appPost: { app, round },
+      authorId: null,
+      username: null,
+      authorName,
+      content,
+      createdAt: Date.now(),
+    })
+    messagesChanged()
+  }
   let replyOriginal = 'visible'
   function messagesChanged(channel = 'general') {
     publish({ ...conversation, channel })

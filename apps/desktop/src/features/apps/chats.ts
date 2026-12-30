@@ -8,7 +8,7 @@ import { appPage } from '../channels/workspace'
 import { draftKey, focusComposer, updateDraft } from '../chat/navigation'
 import { isRaw, type Data, type Raw } from './check'
 import type { Field, Rules } from './file'
-import { useApps, type InstalledApp } from './installed'
+import { roundIn, useApps, type InstalledApp } from './installed'
 
 /** Where an app shows with its chat. */
 export type ChatPlace = 'beside' | 'room'
@@ -39,22 +39,28 @@ export const fitChat = (server: string, app: string, where: ChatPlace, wide: boo
 /** What the member looks at: the open round, or an earlier one. */
 export const roundOf = (app: InstalledApp) => app.earlier ?? app
 
+/** Goes to the app's own room, with the round that a card shows. */
+export function openRoom(server: string, app: InstalledApp, day?: string) {
+  if (!app.places.includes('room')) throw new Error('This app has no room of its own.')
+  // The open one, if that is the day.
+  if (day !== undefined) app.goTo?.(day)
+  useVoiceStore.getState().select(server, appPage(app.id))
+}
+
 /** Starts a message about something in the app, where the member can see both. */
 export function talkAbout(
   server: string,
   app: InstalledApp,
   where: 'card' | ChatPlace,
   about: BridgeAbout,
+  day?: string,
 ) {
-  const { chat } = where === 'card' ? app : roundOf(app)
+  const { chat } =
+    (where !== 'card' ? roundOf(app) : day === undefined ? app : roundIn(app, day)) ?? app
   const user = useVoiceStore.getState().views[server]?.ownUserId
   if (!chat || !user) throw new Error('The chat isn’t open to this member.')
   updateDraft(draftKey(server, user, chat), { about })
-  if (where === 'card') {
-    if (!app.places.includes('room')) throw new Error('This app has no room of its own.')
-    app.goTo?.(null)
-    useVoiceStore.getState().select(server, appPage(app.id))
-  }
+  if (where === 'card') openRoom(server, app, day)
   showChat(server, app.id, where === 'card' ? 'room' : where, true)
   // When it was open already. A chat that opens takes the keyboard by itself.
   requestAnimationFrame(() => focusComposer(document.querySelector('.app-chat')))

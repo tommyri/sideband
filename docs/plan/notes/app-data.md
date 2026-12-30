@@ -12,7 +12,7 @@ what. The server keeps it and enforces the rules, so a mistake in an app can't r
 belong to [its file](app-file.md).
 
 **First comes what the small Krillion needs:** lists, `each`, `see`, `shows`, `change`, rounds, forms with
-`check`, and `earlier`. The chat is built too. Values, actions, the post and looking back follow, but the format
+`check`, and `earlier`. The chat and the post are built too. Values, actions and looking back follow, but the format
 has room for them from the start.
 
 ## A shared list
@@ -228,10 +228,16 @@ comes when everyone's in, or else when the round closes, and not at all if nobod
   least two.
 - It waits for the round to close if `see` is `closed`, because there is nothing to look at before. The same
   goes without `shows: "who"`, because the post would tell on people.
-- The app draws it as a card, with `where: "card"` and that round. It follows the seal: someone who hasn't
+- `about` names a list that lasts for a round, and `says` is one line of at most 200 characters.
+- The app draws it as a card, with `where: "card"` and that round, so `card` must be one of
+  [its places](app-file.md). A button with `opens: "room"` goes to the app's own room with that round. It follows the seal: someone who hasn't
   added theirs gets the view without what is hidden.
 - The words are the same each time, so they can't name a winner. The card can. Notifications and search use
-  the words.
+  the words. Someone who can't use the app reads them too, instead of the card.
+- **It's quiet:** no sound, no notification and no mention. The channel gets a new message like any other.
+- Each round gets one at most, also when someone deletes it. A round that closed before the channel was chosen, or
+  while the app was removed, gets none. When a server has been off for days, only the latest round gets one.
+- Without a channel, or when it's deleted, the app posts nowhere.
 
 ## What a view gets
 

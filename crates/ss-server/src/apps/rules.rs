@@ -21,6 +21,8 @@ const MAX_LISTS: usize = 20;
 const MAX_FIELDS: usize = 20;
 const MAX_EACH: u64 = 1000;
 const MAX_LABEL: usize = 100;
+/// Characters in what an app posts.
+const MAX_SAYS: usize = 200;
 const MAX_CHOICES: usize = 50;
 /// In the message about a part this version doesn't have. A newer one may.
 pub(super) const UNKNOWN_PART: &str = "isn't known here.";
@@ -38,6 +40,15 @@ pub(crate) struct Rules {
     pub round: Option<Rounds>,
     pub lists: BTreeMap<String, List>,
     pub chat: Option<Chat>,
+    pub post: Option<Post>,
+}
+
+/// One message for each round, when it is done.
+#[derive(Debug, Clone)]
+pub(crate) struct Post {
+    pub says: String,
+    /// The list that members take part in.
+    pub about: String,
 }
 
 /// The chat beside the app, one for each round.
@@ -147,7 +158,7 @@ pub(crate) fn parse(text: &str) -> Checked<Rules> {
     let value: Value =
         serde_json::from_str(text).map_err(|error| format!("the rules aren't JSON: {error}"))?;
     let app = Part::new("app", &value)?;
-    app.only(&["format", "name", "round", "data", "chat"])?;
+    app.only(&["format", "name", "round", "data", "chat", "post"])?;
     if app.map.get("format").and_then(Value::as_u64) != Some(1) {
         return Err("app.format: must be 1".into());
     }
@@ -168,11 +179,16 @@ pub(crate) fn parse(text: &str) -> Checked<Rules> {
         .part("chat")?
         .map(|part| chat(&part, &lists))
         .transpose()?;
+    let post = app
+        .part("post")?
+        .map(|part| post(&part, &lists))
+        .transpose()?;
     let rules = Rules {
         name,
         round,
         lists,
         chat,
+        post,
     };
     rules.pointers()?;
     Ok(rules)
@@ -251,23 +267,37 @@ fn round(part: &Part<'_>) -> Checked<Rounds> {
 
 fn chat(part: &Part<'_>, lists: &BTreeMap<String, List>) -> Checked<Chat> {
     part.only(&["name", "follows"])?;
-    let name = part.label("name")?;
-    let follows = part
-        .text("follows")?
-        .ok_or_else(|| part.wrong("follows", "is required: the list whose seal it follows"))?;
-    match lists.get(follows) {
-        None => Err(part.wrong("follows", "isn't a list in this app")),
+    Ok(Chat {
+        name: part.label("name")?,
+        follows: shared(part, "follows", lists)?,
+    })
+}
+
+fn post(part: &Part<'_>, lists: &BTreeMap<String, List>) -> Checked<Post> {
+    part.only(&["says", "about"])?;
+    let says = part.text("says")?.unwrap_or_default();
+    Ok(Post {
+        says: crate::text::name(says, MAX_SAYS)
+            .map_err(|_| part.wrong("says", "must be one line of 1 to 200 characters"))?,
+        about: shared(part, "about", lists)?,
+    })
+}
+
+/// The list that `name` names. It lasts for a round, and members see what
+/// the others added at some time.
+fn shared(part: &Part<'_>, name: &str, lists: &BTreeMap<String, List>) -> Checked<String> {
+    let list = part
+        .text(name)?
+        .ok_or_else(|| part.wrong(name, "is required: the name of a list"))?;
+    match lists.get(list) {
+        None => Err(part.wrong(name, "isn't a list in this app")),
         Some(list) if !list.rounds => {
-            Err(part.wrong("follows", "must be a list that lasts for a round"))
+            Err(part.wrong(name, "must be a list that lasts for a round"))
         }
-        Some(list) if list.see == See::Owner => Err(part.wrong(
-            "follows",
-            "can't be a list that only its owners see: nobody could answer",
-        )),
-        Some(_) => Ok(Chat {
-            name,
-            follows: follows.to_owned(),
-        }),
+        Some(list) if list.see == See::Owner => {
+            Err(part.wrong(name, "can't be a list that only its owners see"))
+        }
+        Some(_) => Ok(list.to_owned()),
     }
 }
 
@@ -690,7 +720,7 @@ mod tests {
         for (path, value, says) in [
             ("/format", json!(2), "app.format"),
             ("/name", json!("  "), "app.name"),
-            ("/post", json!({}), "app.post: isn't known"),
+            ("/store", json!({}), "app.store: isn't known"),
             ("/chat", json!({}), "app.chat.name"),
             (
                 "/chat",
@@ -785,6 +815,33 @@ mod tests {
             dives.remove("shows");
             let error = parse(&rules.to_string()).unwrap_err();
             assert!(error.contains("app.chat.follows"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_post_is_one_line_about_what_members_take_part_in() {
+        let post = with("/post", json!({ "says": " It’s open ", "about": "dives" }));
+        let post = post.unwrap().post.unwrap();
+        assert_eq!((&*post.says, &*post.about), ("It’s open", "dives"));
+        for (post, at) in [
+            (json!({ "about": "dives" }), "app.post.says"),
+            (json!({ "says": "a\nb", "about": "dives" }), "app.post.says"),
+            (
+                json!({ "says": "a".repeat(201), "about": "dives" }),
+                "app.post.says",
+            ),
+            (json!({ "says": "Open" }), "app.post.about: is required"),
+            (
+                json!({ "says": "Open", "about": "tips" }),
+                "app.post.about: isn't a list",
+            ),
+            (
+                json!({ "says": "Open", "about": "dives", "at": "20:00" }),
+                "app.post",
+            ),
+        ] {
+            let error = with("/post", post).unwrap_err();
+            assert!(error.contains(at), "{error}");
         }
     }
 

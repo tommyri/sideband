@@ -88,13 +88,23 @@ impl Client {
         answer(sent(&session, request, file).await?).await
     }
 
-    /// Install an app for everyone, or only for those with one of `roles`.
-    pub async fn install_app(&self, file: Vec<u8>, roles: Option<&[Id]>) -> Result<Id, FileError> {
+    /// Install an app for everyone, or only for those with one of `roles`. Its
+    /// posts go to `channel`.
+    pub async fn install_app(
+        &self,
+        file: Vec<u8>,
+        roles: Option<&[Id]>,
+        channel: Option<Id>,
+    ) -> Result<Id, FileError> {
         let session = self.http_session()?;
         let mut url = session.apps_url([])?;
         if let Some(roles) = roles {
             let roles: Vec<_> = roles.iter().map(ToString::to_string).collect();
             url.query_pairs_mut().append_pair("roles", &roles.join(","));
+        }
+        if let Some(channel) = channel {
+            url.query_pairs_mut()
+                .append_pair("channel", &channel.to_string());
         }
         let request = session.http.post(url);
         let installed: Installed = answer(sent(&session, request, file).await?).await?;

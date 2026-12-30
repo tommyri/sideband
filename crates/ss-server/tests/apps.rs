@@ -10,6 +10,8 @@ mod chat;
 mod common;
 #[path = "apps/installing.rs"]
 mod installing;
+#[path = "apps/posts.rs"]
+mod posts;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -202,7 +204,7 @@ impl World {
 
     async fn install(&self, rules: &Value) -> Id {
         self.server
-            .install_app(self.owner.id, installing::file(rules), None)
+            .install_app(self.owner.id, installing::file(rules), None, None)
             .await
             .unwrap()
     }
@@ -1148,6 +1150,7 @@ async fn an_app_for_some_roles_isnt_there_for_others() {
             world.owner.id,
             installing::file(&krillion()),
             Some(vec![role]),
+            None,
         )
         .await
         .unwrap();
@@ -1188,7 +1191,7 @@ async fn an_app_for_some_roles_isnt_there_for_others() {
     for user in [owen.id, mina.me] {
         let may = user == mina.me;
         let file = installing::file(&krillion());
-        let installed = world.server.install_app(user, file, None).await;
+        let installed = world.server.install_app(user, file, None, None).await;
         assert_eq!(installed.is_ok(), may);
     }
     let mut owen = world.sign_in(&owen).await;

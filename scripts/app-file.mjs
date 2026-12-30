@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runInNewContext } from "node:vm";
 
-const RULES = ["format", "name", "round", "data", "chat"];
+const RULES = ["format", "name", "round", "data", "chat", "post"];
 const ABOUT = ["id", "version", "author", "places"];
 const MOST = 4 * 1024 * 1024;
 

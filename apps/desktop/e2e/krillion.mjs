@@ -361,6 +361,54 @@ describe('Krillion', () => {
       assert.equal(await chat.getByText('Always Pavlova').count(), 0)
     })
 
+  for (const size of ['desktop', 'compact'])
+    test(`the post in chat follows the seal and its own day, ${size}`, async (t) => {
+      const { page, button, shot, form, fill, number, someone } = await open(t, { size })
+      const today = await page.evaluate(() => server.today())
+      const post = (day) =>
+        page.evaluate(
+          (day) => window.postFromApp('app1', day, 'Krillion', 'Today’s dive is open'),
+          day,
+        )
+      await someone('alex')
+      const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10)
+      await post(yesterday)
+      await post(today)
+      await page
+        .getByRole('button', { name: /general/ })
+        .first()
+        .click()
+      const cards = page.getByRole('group', { name: 'Card from Krillion' })
+      const [before, now] = [cards.nth(0), cards.nth(1)]
+      await before.getByText(`Dive ${number - 1} has closed`).waitFor()
+      await before.getByText('went deepest: 3,000 m').waitFor()
+      await before.getByText('got a krillion in round 6').waitFor()
+      // It says no more than the app does.
+      await now.getByText('Add your dive to see how deep they went.').waitFor()
+      assert.equal(await now.getByText('went deepest').count(), 0)
+      await shot('post-sealed')
+
+      await now.getByRole('button', { name: 'Open dive' }).click()
+      await button('Add my dive').click()
+      await fill()
+      await button('Share dive').click()
+      await form.waitFor({ state: 'hidden' })
+      if (size === 'compact') await button('Channels').click()
+      await page
+        .getByRole('button', { name: /general/ })
+        .first()
+        .click()
+      await now.getByText(`Everyone’s in for dive ${number}`).waitFor()
+      await now.getByText('went deepest: 3,000 m').waitFor()
+      await shot('post')
+
+      // Another day starts, and the card stays with its own.
+      await page.evaluate(() => server.nextRound())
+      await now.getByText(`Dive ${number} has closed`).waitFor()
+      await before.getByRole('button', { name: 'Open dive' }).click()
+      await page.getByText(`Dive ${number - 1}`, { exact: true }).waitFor()
+    })
+
   test('a dive whose answer got lost is there once', async (t) => {
     const { page, button, enter, form, fill, status } = await open(t)
     await enter()

@@ -13,7 +13,7 @@ import {
   restoreApp,
   setAppAccess,
   updateApp,
-  type Roles,
+  type Choices,
 } from '../../apps/api'
 import { readApp, type AppFile } from '../../apps/file'
 import { putBeside } from '../../apps/installed'
@@ -29,7 +29,8 @@ import { AppNotice, type Notice } from './AppNotice'
 import { ManagePage, ReviewPage, UpdatePage } from './AppPages'
 import { AskFirst } from './AskFirst'
 import { appOf, codeOf, MAX_FILE, nameIn, whyNot } from './problems'
-import { rolesOf, sameRoles } from './words'
+import { asksAnew, POSTS } from './powers'
+import { choicesOf, sameChoices } from './words'
 import '../../apps/app-view.css'
 import './apps.css'
 
@@ -40,21 +41,21 @@ interface Chosen {
 }
 type Page =
   | { kind: 'list'; from: string | null }
-  | { kind: 'review'; file: Chosen; roles: Roles; trying: boolean }
+  | { kind: 'review'; file: Chosen; choices: Choices; trying: boolean }
   | { kind: 'manage'; id: string }
   | { kind: 'update'; id: string; file: Chosen }
 
 /** `before` is what the server had, to tell afterwards whether it was done. */
 type Change =
-  | { kind: 'install'; name: string; roles: Roles; before: string[] }
-  | { kind: 'access'; app: ServerApp; roles: Roles }
-  | { kind: 'update'; app: ServerApp; version: string }
+  | { kind: 'install'; name: string; choices: Choices; before: string[] }
+  | { kind: 'access'; app: ServerApp; choices: Choices }
+  | { kind: 'update'; app: ServerApp; version: string; posts: boolean }
   | { kind: 'remove' | 'restore' | 'delete'; app: ServerApp }
 
-/** Who can use an app, as chosen here. `base` is what it was then. */
+/** What is chosen here for an app. `base` is what it was then. */
 interface Draft {
-  roles: Roles
-  base: Roles
+  choices: Choices
+  base: Choices
   /** The server has it, but the new list isn't here yet. */
   saved: boolean
 }
@@ -102,8 +103,8 @@ export function AppManager({
   const over = Object.entries(drafts).filter(([id, draft]) => {
     const settings = apps.find((app) => app.id === id)?.settings
     if (!settings) return current
-    if (sameRoles(draft.roles, rolesOf(settings))) return true
-    return draft.saved && !sameRoles(draft.base, rolesOf(settings))
+    if (sameChoices(draft.choices, choicesOf(settings))) return true
+    return draft.saved && !sameChoices(draft.base, choicesOf(settings))
   })
   if (over.length) {
     const kept = { ...drafts }
@@ -121,6 +122,12 @@ export function AppManager({
     setAsking(null)
   }
 
+  const postsStay = ({ settings }: ServerApp) => {
+    const channel = channels.find(({ id }) => id === settings?.postChannel)
+    return channel ? ` Its posts in #${channel.name} stay.` : ''
+  }
+  const channels = view.channels.filter(({ kind }) => kind === 2)
+  const [general] = channels
   const nameOf = (id: string) => {
     if (id === me) return 'you'
     const member = view.members.find((one) => one.id === id)
@@ -139,7 +146,8 @@ export function AppManager({
   /** What to show when the server has made a change. */
   function done(change: Change) {
     if (change.kind === 'install') {
-      const { name, roles } = change
+      const { name } = change
+      const { roles } = change.choices
       setPage({ kind: 'list', from: '' })
       setNotice({
         good: true,
@@ -162,7 +170,9 @@ export function AppManager({
       setNotice({
         good: true,
         title: `${name} is updated`,
-        text: `Everyone who can use it gets version ${change.version}.`,
+        text: `Everyone who can use it gets version ${change.version}.${
+          change.posts ? ' It can post in a channel now. Choose one below.' : ''
+        }`,
       })
     } else {
       setPage({ kind: 'list', from: change.kind === 'restore' ? id : '' })
@@ -217,7 +227,7 @@ export function AppManager({
             name === change.name && installedBy === me && !change.before.includes(id),
         ),
       access: () =>
-        change.kind === 'access' && !!settings && sameRoles(rolesOf(settings), change.roles),
+        change.kind === 'access' && !!settings && sameChoices(choicesOf(settings), change.choices),
       update: () => change.kind === 'update' && !!now && now.hash !== change.app.hash,
       remove: () => !settings || settings.removedAt !== null,
       restore: () => settings?.removedAt === null,
@@ -250,7 +260,15 @@ export function AppManager({
       setPage(
         target
           ? { kind: 'update', id: target.id, file: chosen }
-          : { kind: 'review', file: chosen, roles: null, trying: false },
+          : {
+              kind: 'review',
+              file: chosen,
+              choices: {
+                roles: null,
+                channel: chosen.app.rules.post ? (general?.id ?? null) : null,
+              },
+              trying: false,
+            },
       )
     } catch (error) {
       setNotice({
@@ -287,7 +305,6 @@ export function AppManager({
     close()
   }
 
-  const general = view.channels.find(({ kind }) => kind === 2)
   /** Writes the message, but leaves sending it to them. */
   function tell(name: string) {
     if (!general) return
@@ -311,11 +328,11 @@ export function AppManager({
       )}
     </AppNotice>
   )
-  const shared = { known, busy: saving, paused, notice: shownNotice, back }
+  const shared = { known, channels, busy: saving, paused, notice: shownNotice, back }
 
   let content
   if (page.kind === 'review') {
-    const { file: chosen, roles } = page
+    const { file: chosen, choices } = page
     const { name } = chosen.app
     content = (
       <ReviewPage
@@ -323,11 +340,11 @@ export function AppManager({
         app={chosen.app}
         trying={page.trying}
         setTrying={(trying) => go({ ...page, trying })}
-        roles={roles}
-        choose={(roles) => setPage({ ...page, roles })}
+        choices={choices}
+        choose={(choices) => setPage({ ...page, choices })}
         install={() =>
-          void run({ kind: 'install', name, roles, before: apps.map(({ id }) => id) }, () =>
-            installApp(server, chosen.text, roles),
+          void run({ kind: 'install', name, choices, before: apps.map(({ id }) => id) }, () =>
+            installApp(server, chosen.text, choices),
           )
         }
       />
@@ -335,9 +352,9 @@ export function AppManager({
   } else if (page.kind === 'manage' && app?.settings) {
     const settings = app.settings
     const draft = drafts[app.id]
-    const roles = draft ? draft.roles : rolesOf(settings)
+    const choices = draft?.choices ?? choicesOf(settings)
     const changedMeanwhile =
-      draft && !draft.saved && !says && !sameRoles(draft.base, rolesOf(settings))
+      draft && !draft.saved && !says && !sameChoices(draft.base, choicesOf(settings))
     content = (
       <ManagePage
         key={app.id}
@@ -347,21 +364,21 @@ export function AppManager({
             <AppNotice
               notice={{
                 good: false,
-                title: 'Someone else changed who can use it',
+                title: 'Someone else changed this app',
                 text: 'If you save, it will be as you chose here instead.',
               }}
             />
           ),
         })}
-        {...{ app, file, roles, checking }}
+        {...{ app, file, choices, checking }}
         addedBy={nameOf(app.installedBy)}
         edited={isEdited(app.id)}
-        choose={(roles) => {
+        choose={(choices) => {
           setNotice(null)
           setSaid('')
           setDrafts({
             ...drafts,
-            [app.id]: { roles, base: draft?.base ?? rolesOf(settings), saved: false },
+            [app.id]: { choices, base: draft?.base ?? choicesOf(settings), saved: false },
           })
         }}
         reset={() => {
@@ -369,8 +386,8 @@ export function AppManager({
           setDrafts(Object.fromEntries(Object.entries(drafts).filter(([id]) => id !== app.id)))
         }}
         save={() =>
-          void run({ kind: 'access', app, roles }, () =>
-            setAppAccess(server, app.id, settings.revision, roles),
+          void run({ kind: 'access', app, choices }, () =>
+            setAppAccess(server, app.id, settings.revision, choices),
           )
         }
         open={() => open(app)}
@@ -381,13 +398,15 @@ export function AppManager({
   } else if (page.kind === 'update' && app?.settings) {
     const settings = app.settings
     const chosen = page.file
+    const posts =
+      !!file && asksAnew(file.rules, chosen.app.rules).some(({ title }) => title === POSTS)
     content = (
       <UpdatePage
         {...shared}
         {...{ app, old: file }}
         file={chosen.app}
         update={() =>
-          void run({ kind: 'update', app, version: chosen.app.version }, () =>
+          void run({ kind: 'update', app, version: chosen.app.version, posts }, () =>
             updateApp(server, app.id, settings.revision, chosen.text),
           )
         }
@@ -398,6 +417,7 @@ export function AppManager({
       <AppCards
         {...{ server, apps, nameOf, open }}
         roles={known}
+        channels={channels}
         edited={isEdited}
         paused={paused || saving || checking}
         choose={() => pick()}
@@ -465,7 +485,7 @@ export function AppManager({
             ? {
                 title: `Remove ${asking.app.name}?`,
                 text: 'Its room disappears for everyone now. You can bring it back with everything in it for 7 days.',
-                after: 'After that it’s deleted for good.',
+                after: `After that it’s deleted for good.${postsStay(asking.app)}`,
                 go: `Remove ${asking.app.name}`,
               }
             : {

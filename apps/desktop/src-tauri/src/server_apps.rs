@@ -85,6 +85,8 @@ pub struct AppSettingsView {
     pub everyone: bool,
     /// Without `everyone`, those with one of these roles can use it.
     pub role_ids: Vec<String>,
+    /// The channel that gets its posts.
+    pub post_channel: Option<String>,
     #[ts(type = "number")]
     pub installed_at: i64,
     /// Set together: it was removed, and is deleted for good later.
@@ -230,6 +232,7 @@ fn server_app(app: v1::InstalledApp) -> Option<ServerApp> {
             revision: settings.revision,
             everyone: settings.everyone,
             role_ids: all_shown(&settings.role_ids),
+            post_channel: settings.post_channel_id.as_deref().and_then(shown),
             installed_at: settings.installed_at,
             removed_at: settings.removed_at,
             deletes_at: settings.deletes_at,
@@ -492,7 +495,8 @@ fn app_change(change: AppChangeInput) -> Result<v1::AppChange, ApiError> {
     })
 }
 
-/// Choose who can use an app: everyone, or those with one of `roles`.
+/// Choose who can use an app, everyone or those with one of `roles`, and where
+/// it posts.
 #[tauri::command]
 pub async fn set_app_access(
     state: State<'_, AppState>,
@@ -500,8 +504,10 @@ pub async fn set_app_access(
     app_id: String,
     revision: u32,
     roles: Option<Vec<String>>,
+    channel: Option<String>,
 ) -> Result<(), ApiError> {
     let command = v1::SetAppAccess {
+        post_channel_id: channel.as_deref().map(wire_id).transpose()?,
         app_id: wire_id(&app_id)?,
         revision,
         everyone: roles.is_none(),
@@ -572,20 +578,23 @@ pub async fn check_app_file(
     })
 }
 
-/// Install an app for everyone, or for those with one of `roles`. Returns its id.
+/// Install an app for everyone, or for those with one of `roles`. Its posts go
+/// to `channel`. Returns its id.
 #[tauri::command]
 pub async fn install_app(
     state: State<'_, AppState>,
     server_id: String,
     file: String,
     roles: Option<Vec<String>>,
+    channel: Option<String>,
 ) -> Result<String, ApiError> {
+    let channel = channel.as_deref().map(parsed).transpose()?;
     let roles = roles
         .map(|roles| roles.iter().map(|role| parsed(role)).collect())
         .transpose()?
         .map(|roles: Vec<Id>| roles);
     let client = client(&state, &server_id)?;
-    let installed = client.install_app(file.into_bytes(), roles.as_deref());
+    let installed = client.install_app(file.into_bytes(), roles.as_deref(), channel);
     let id = installed.await.map_err(file_error)?;
     Ok(id.to_string())
 }

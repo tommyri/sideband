@@ -32,6 +32,8 @@ export interface AppPlaceProps {
   goTo?: (day: string | null) => void
   /** Starts a message in the chat beside it, if it has one. */
   talk?: (about: BridgeAbout) => void
+  /** Goes to the app's own room. */
+  openRoom?: () => void
   openProfile: (user: string) => void
   offline?: boolean
   /** Who to ask when it keeps stopping. Not when that is you, or someone who left. */
@@ -40,7 +42,7 @@ export interface AppPlaceProps {
 
 export function AppPlace(props: AppPlaceProps) {
   const { server, id, name, icon, code, data, where, save, openProfile, offline, addedBy } = props
-  const { rules, goTo, talk } = props
+  const { rules, goTo, talk, openRoom } = props
   const place = useRef<HTMLDivElement>(null)
   const visible = useVisible(place)
   const {
@@ -57,6 +59,7 @@ export function AppPlace(props: AppPlaceProps) {
         // While someone tries an app, there is nobody to talk to.
         return talk?.(action.about)
       }
+      if ('opens' in action) return openRoom?.()
       if (!('form' in action)) return save(await act(action))
       const { form: name, id: entry } = action
       try {
@@ -69,7 +72,7 @@ export function AppPlace(props: AppPlaceProps) {
         throw error
       }
     },
-    [act, question, rules, save, talk],
+    [act, question, rules, save, talk, openRoom],
   )
   const round = data.round as { day: string; open: boolean } | undefined
   const days = rules?.round?.every === 'week' ? 7 : 1

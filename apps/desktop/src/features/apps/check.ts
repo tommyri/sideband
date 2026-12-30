@@ -23,8 +23,13 @@ export interface Talks {
   about: BridgeAbout
 }
 
+/** Pressing it goes to the app's own room. */
+export interface Opens {
+  opens: 'room'
+}
+
 /** What a press can do. */
-export type Press = Action | OpensForm | Talks
+export type Press = Action | OpensForm | Talks | Opens
 
 const MAX_ACTION = 100
 /** New lines, and characters that turn the direction of the text around. */
