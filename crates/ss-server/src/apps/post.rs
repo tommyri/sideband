@@ -89,6 +89,10 @@ impl Posts {
                 }
             }
         }
+        if !waits.is_empty() {
+            // An app gets one post at a time, and its next may be due too.
+            sleep = Duration::ZERO;
+        }
         for app in waits {
             self.post(app).await?;
         }
