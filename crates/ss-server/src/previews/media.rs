@@ -56,6 +56,8 @@ const BRANDS: [&str; 13] = [
 pub(crate) struct Work {
     pub kind: Option<&'static str>,
     pub title: Option<String>,
+    /// Its own description, for `games.rs`.
+    pub about: Option<String>,
     pub author: Option<String>,
     pub count: Option<u32>,
     /// Seconds, where the page gives them in an unusual place.

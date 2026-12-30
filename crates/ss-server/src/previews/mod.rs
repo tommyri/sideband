@@ -15,6 +15,7 @@ mod extract;
 mod feeds;
 mod fetch;
 mod files;
+mod games;
 mod guard;
 mod maps;
 mod media;

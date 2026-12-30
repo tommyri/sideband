@@ -486,9 +486,11 @@ and a DM. Choose public test links without invitation codes or private tokens.
 | LP15 · Places, documents and code | In separate messages, share an Apple Maps place, an OpenStreetMap place, a public Google document, a public GitLab issue and a Gist. Then share the first three in one message. Compare desktop and a window of 760 × 600. Reload history. | Each card names the place, document or issue and says what it is. Both maps have a pin and **Open in Maps**, and the Apple map shows that place. The Gist shows its first lines in a block, one below the other. Three links give one full and two small cards on desktop, and three small ones in the small window. Live and reloaded cards agree. |
 | LP16 · Papers and events | Share an arXiv PDF link, a DOI of a publisher that needs an account, and a public Google Calendar event. | The papers have title, authors and journal or date. The event has its start with a time zone, and its place. |
 | LP17 · Private and expired | Share a Google document that only you can open, a deleted Gist and a link to a calendar feed that ends in `.ics`. Use throwaway content. | The links stay plain. No card shows a sign-in page, and the document's owner gets no access request. |
+| LP18 · Games | Share a Steam game that is on sale, on its own, and then games from Steam, GOG and Nintendo in one message. Share a removed Steam game. Compare desktop and compact widths. | A single game has a large card with name, maker, systems and artwork, and no price or sale. Several games have a large card first and small ones below; on a compact screen all three are small. The removed game stays a plain link. Every card opens the shared address. |
+| LP19 · Workshop, players and mods | Share a Steam Workshop item, a guide, a screenshot, a public profile and a missing profile, and a mod from Modrinth and one from CurseForge. | Small cards name the maker, what it is and the game. The screenshot is a large picture. The profile has its portrait. The missing profile and the CurseForge link stay plain. Nothing is downloaded or installed, and no game client starts. |
 
 For a wider check of what public sites return, run the opt-in report on the
-170 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
+198 links in `crates/ss-server/src/previews/public-links.txt`. It contacts
 those sites from your computer. It counts cards, pages it couldn't reach,
 pages without usable metadata, thumbnails from the main image or an
 alternative, failed downloads and cards without an image. Set

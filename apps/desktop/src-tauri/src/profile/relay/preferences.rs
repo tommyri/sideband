@@ -814,7 +814,7 @@ mod tests {
         }
         endpoints
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn paired_devices_exchange_choices_over_https_without_an_active_chat() {
         let world = LoopbackRelay::new().await;
         let folder = tempfile::tempdir().unwrap();

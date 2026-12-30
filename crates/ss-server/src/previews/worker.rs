@@ -193,6 +193,9 @@ async fn page_card(fetcher: &Fetcher, shared: &reqwest::Url, deadline: Instant) 
     if page.json {
         return None;
     }
+    if super::games::gone(shared, &page.url) {
+        return None;
+    }
     let landed = landed(shared, &page.url);
     if let Some(file) = page.file {
         return Some(Card {
@@ -294,6 +297,7 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
     super::documents::apply(card, url);
     super::code::apply(card, url, body);
     super::events::apply(card, url, body);
+    super::games::apply(card, url, body);
     // Last, because it reads the kind that the others have settled.
     super::media::apply(card, url);
     match url.host_str() {
@@ -338,7 +342,7 @@ fn provider_labels(card: &mut Card, url: &reqwest::Url, body: &str) {
 // Reconstruct only recognized public resource identifiers. Do not forward share
 // tokens, fragments or unrelated query parameters to a provider endpoint.
 fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
-    if let Some(endpoint) = super::media::endpoint(url) {
+    if let Some(endpoint) = super::media::endpoint(url).or_else(|| super::games::endpoint(url)) {
         return Some(endpoint);
     }
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
@@ -765,3 +769,7 @@ mod provider_tests;
 #[cfg(test)]
 #[path = "resource_tests.rs"]
 mod resource_tests;
+
+#[cfg(test)]
+#[path = "games_tests.rs"]
+mod games_tests;

@@ -6,6 +6,7 @@ use reqwest::Url;
 use ss_proto::v1::LinkDetails;
 
 use super::{
+    games,
     media::{self, Work},
     structured::{self, Structured},
     text::{clip, decode, visible},
@@ -135,7 +136,9 @@ impl MetaSlots {
         details.quote_author = more.quote_author;
         details.starts = more.starts;
         details.facts = more.facts;
+        // A game is not shown with a price, and other things are.
         if details.facts.is_empty()
+            && details.kind.as_deref() != Some(games::GAME)
             && let (Some(amount), Some(currency)) = (self.price, self.currency)
         {
             details
@@ -285,7 +288,7 @@ pub(crate) fn merge_oembed(card: &mut Card, body: &str, page: &Url) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return;
     };
-    if media::merge(card, &value, page) {
+    if media::merge(card, &value, page) || games::merge(card, &value, page) {
         return;
     }
     let text = |key: &str| {

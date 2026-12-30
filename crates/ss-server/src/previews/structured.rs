@@ -10,7 +10,7 @@ use reqwest::Url;
 use serde_json::Value;
 
 use super::{
-    media,
+    games, media,
     parse::{Card, TEXT_CHARS, TITLE_CHARS, absolute},
     text::{clip, decode, same_title},
 };
@@ -37,6 +37,7 @@ enum Family {
     Podcast,
     Gallery,
     Place,
+    Game,
 }
 
 impl Family {
@@ -55,6 +56,7 @@ impl Family {
             | "RadioEpisode" => Self::Podcast,
             "ImageGallery" | "PhotoAlbum" => Self::Gallery,
             "Place" => Self::Place,
+            "VideoGame" => Self::Game,
             "BlogPosting" | "LiveBlogPosting" | "Report" => Self::Article,
             "Festival" => Self::Event,
             _ if name.ends_with("Article") => Self::Article,
@@ -78,6 +80,7 @@ impl Family {
             Self::Podcast => "episode",
             Self::Gallery => "photoalbum",
             Self::Place => "place",
+            Self::Game => games::GAME,
         }
     }
 
@@ -294,7 +297,8 @@ fn card(
     };
     let details = &mut card.details;
     details.kind = Some(family.kind().into());
-    details.published = clip(text(row, "datePublished"), 40);
+    // The day a game came out is not the day its page was written.
+    details.published = clip(text(row, "datePublished"), 40).filter(|_| family != Family::Game);
     details.count = row
         .get("numberOfItems")
         .and_then(Value::as_u64)
@@ -302,8 +306,10 @@ fn card(
     if !matches!(family, Family::Film | Family::Recipe | Family::Event) {
         details.duration = text(row, "duration").as_deref().and_then(duration);
     }
+    let publisher = (family == Family::Game).then_some("publisher");
     let author = ["author", "byArtist", "creator", "director"]
         .into_iter()
+        .chain(publisher)
         .find_map(|key| row.get(key))
         .map_or(&[][..], each);
     details.author = authors(author).or_else(|| {
@@ -313,6 +319,10 @@ fn card(
     });
     if matches!(family, Family::Music | Family::Podcast | Family::Video) {
         card.work = media::work(row, name(row), details.author.clone());
+    }
+    if family == Family::Game {
+        card.work.title.clone_from(&card.title);
+        card.work.about.clone_from(&card.description);
     }
     if let Some(first) = author.first() {
         details.handle = clip(text(first, "alternateName"), NAME_CHARS);
@@ -412,6 +422,7 @@ fn facts(family: Family, row: &Value, title: &str) -> Vec<String> {
                 .filter(|brand| !title.to_lowercase().contains(&brand.to_lowercase())),
             row.get("offers").and_then(offer),
         ],
+        Family::Game => vec![games::systems(row)],
         Family::Book => vec![
             year(),
             number(row.get("numberOfPages"))

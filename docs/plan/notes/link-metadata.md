@@ -4,7 +4,8 @@ What the server reads to fill a link card, and which source wins. The code is
 in `crates/ss-server/src/previews/`: `parse.rs` for the page, `structured.rs`
 for JSON-LD, `media.rs` for music, podcasts and video, `feeds.rs` for RSS and
 Atom, `worker.rs` for oEmbed and known providers. Maps, documents, code,
-papers and events have [modules of their own](#maps-documents-code-papers-and-events).
+papers and events have [modules of their own](#maps-documents-code-papers-and-events),
+and so do [games and mods](#games-and-mods).
 Limits, address checks and privacy are in [Security](../../security.md#9-link-previews-ssrf).
 
 ## Order
@@ -52,7 +53,7 @@ The server takes the icon the page declares that fits 18 points best: the
 smallest of at least 48 pixels, or else the largest. An Apple touch icon counts
 as 180 pixels. SVG and ICO files are skipped, because the server only draws
 PNG, JPEG, WebP and GIF. It doesn't guess `/favicon.ico`. Without an icon the
-card has a globe. Sites that Sideband has a drawing for keep it.
+card has a globe, or a gamepad on a store for games. Sites that Sideband has a drawing for keep it.
 
 ## Files
 
@@ -84,6 +85,7 @@ Otherwise the card does without.
 | Event           | Start time. “Cancelled”, “Postponed” or “New date”. Venue, or “Online”    |
 | Book            | Year and pages. The app puts the author first                             |
 | Film and series | Year, unless the title has it. First genre and length                     |
+| Game            | Systems it runs on. Never a price                                         |
 
 A price needs an amount above zero and a three-letter currency. Prices in
 different currencies are left out. A start time with an offset is shown as
@@ -180,6 +182,49 @@ with its timestamp.
 |               | of the page, which is empty without scripts                         |
 | Feeds         | Often a picture. Podcasts have one                                  |
 
+## Games and mods
+
+`games.rs` reads the pages of stores, Steam Community, itch.io and Modrinth.
+A card is made once and shown for longer, so it has no price, sale, rating or
+number of downloads. A price also depends on the country of the server. The
+card opens the shared address, with its country and language.
+
+| Kind           | What it is                                              | Facts                                        |
+| -------------- | ------------------------------------------------------- | -------------------------------------------- |
+| `game`         | A game, an extra, a bundle, or anything sold on itch.io | “DLC”, “Soundtrack” or “Bundle”, and systems |
+| `game-item`    | A Workshop item, a guide or a community hub on Steam    | What it is, and the game                     |
+| `game-picture` | A screenshot or artwork on Steam                        | What it is. Artwork also has the game        |
+| `game-profile` | A player or a group                                     | “Profile” or “Group”                         |
+| `game-mod`     | A mod, plugin, pack or shader on Modrinth               | What it is, and its loaders or version       |
+
+A single game has a large card. Items, profiles and mods are always small. A
+screenshot is shown as a picture. The author is the developer, or the publisher
+where the site names nobody else.
+
+| Site        | Read from                                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Steam       | The name, developers and system requirements on the page. The title for sharing has the sale in it                            |
+| GOG, Xbox   | JSON-LD                                                                                                                       |
+| Nintendo    | JSON-LD in the Americas. In Europe the `<title>`, because the title for sharing is a slogan                                   |
+| PlayStation | The page's fields for name and publisher, and the labels of the first edition                                                 |
+| itch.io     | The title, “name by author”, and the table with the systems. A game for the web has “Browser”                                 |
+| Modrinth    | The page says what it is. The open API, which needs no key, gives the name, loaders and icon. Only the project's name is sent |
+
+A store that sends the visitor to its front page doesn't have that game, or not
+in the country of the server. Then there is no card.
+
+Seen on 29 December 2026, without an account or a key:
+
+| Provider                               | Limit                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Epic Games, CurseForge, Nexus Mods     | Pages and oEmbed ask servers to prove that they are a person. No card. This is not worked around |
+| Steam                                  | A package has no picture. A bundle has no systems, because each game in it has its own           |
+| Steam Community                        | A private profile has a name and a portrait. A missing or removed page has no card               |
+| Xbox                                   | Pages under `/games/` outside the store can refuse servers                                       |
+| Nintendo                               | No publisher in Europe. No description in the Americas, only words about the shop                |
+| Modrinth                               | Organizations and collections have only the site's own words. No card                            |
+| Steam, GOG, Xbox, PlayStation, itch.io | Their icon is an ICO file, or missing. The card has a gamepad                                    |
+
 ## Feeds
 
 A response is read as a feed when it starts like one, whatever its type says.
@@ -199,7 +244,7 @@ person, gets no card. That is judged by its title, and by being sent to an
 address that ends in a login page. When the page refuses the server or is such
 a page, a known oEmbed endpoint is asked instead: YouTube, YouTube Music, X,
 Bluesky, TikTok, Flickr, Vimeo, SoundCloud, Spotify, Deezer, Mixcloud and Figma,
-or Dailymotion's public API. Only the public identifier is sent, so a
+or the public API of Dailymotion or Modrinth. Only the public identifier is sent, so a
 private share key never is.
 
 Neither does a link that could answer an invitation or read someone's calendar.
