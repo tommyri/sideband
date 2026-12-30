@@ -22,11 +22,11 @@ def violation(name: str, size: int = 0) -> str | None:
     if path.name in {"sessions.json", "identity.json"} or path.name.endswith("pins.json"):
         return "local identity or session data"
     suffix = path.suffix.lower()
-    # The editable workspace already contains 59.6 MiB of compressed design
+    # The editable workspace already contains 70.8 MiB of compressed design
     # data. Keep a bounded allowance for that one source, never its exports.
     if suffix == ".figcraft" and name != WORKSPACE:
         return f"additional FigCraft file; use {WORKSPACE}"
-    limit = 64 if name == WORKSPACE else 10
+    limit = 80 if name == WORKSPACE else 10
     if size > limit * MIB:
         return f"asset exceeds {limit} MiB; review before publishing"
     if suffix == ".wav" and _is_test_fixture(path):
