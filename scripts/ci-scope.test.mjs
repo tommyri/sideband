@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { shard } from '../apps/desktop/e2e/shard.mjs'
+import { split } from '../apps/desktop/e2e/shard.mjs'
 import { changedFiles, checks, skippedChecks } from './ci-scope.mjs'
 
 const all = Object.keys(checks)
@@ -112,10 +112,20 @@ test('the browser test runners take every test exactly once', async () => {
   const workflow = await read('.github/workflows/check-frontend.yml')
   const shards = workflow.match(/shard: \[([\d, ]+)\]/)[1].split(', ')
   const [, total] = workflow.match(/TEST_SHARD: \$\{\{ matrix\.shard \}\}\/(\d+)\n/)
-  const takes = shards.map(index => shard(`${index}/${total}`))
-  for (let i = 0; i < 50; i++) assert.equal(takes.filter(take => take()).length, 1)
-  assert(shard(undefined)() && shard('')())
-  for (const value of ['0/4', '5/4', '2', 'x']) assert.throws(() => shard(value))
+  // Suites run their body at once, like node:test. Both have tests after them.
+  const register = value => {
+    const names = []
+    const { test: add, describe } = split(value, { test: name => names.push(name), describe: (name, body) => { names.push(name); body() } })
+    for (let i = 0; i < 10; i++) add(`first ${i}`)
+    for (const suite of ['one', 'two']) {
+      describe(suite, () => { for (let i = 0; i < 7; i++) add(`${suite} ${i}`) })
+      for (let i = 0; i < 9; i++) add(`after ${suite} ${i}`)
+    }
+    return names
+  }
+  assert.equal(register().length, 44)
+  assert.deepEqual(shards.flatMap(index => register(`${index}/${total}`)).sort(), register().sort())
+  for (const value of ['0/4', '5/4', '2', 'x']) assert.throws(() => split(value))
   // A file that takes test() from node:test would run on every runner.
   const folder = new URL('../apps/desktop/e2e/', import.meta.url)
   for (const file of (await readdir(folder)).filter(name => name.endsWith('.mjs') && name !== 'shard.mjs')) {
