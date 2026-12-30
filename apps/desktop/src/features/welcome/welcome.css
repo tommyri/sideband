@@ -33,7 +33,6 @@ html[data-theme='light'] [data-welcome-accent='sand'] {
   font-size: 16px;
   line-height: 24px;
   font-weight: 400;
-  scrollbar-width: thin;
 }
 .welcome-content > * + * {
   margin-top: 16px;

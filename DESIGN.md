@@ -89,11 +89,15 @@ Use Inter throughout the workspace. The desktop app bundles Inter 4.1 as a varia
 
 ## Layout
 
-At **1440 × 900**, the [workspace](docs/design/replay/workspace-redesign.md) has a 66 px rail and a 256 px channel list. Users can resize Channels from 220 to 420 px or collapse it. Both lists scroll clear of one account and call dock. Room chat, Members and Search share a right-hand panel. Joining voice shows the room’s chat in the main area. A header button shows the people instead, with chat in the panel. In a small window, starting to watch a share closes that chat. A voice room’s row shows a chat icon on hover, which opens the chat without changing voice. Remember each width independently. Keep selection of a conversation separate from the connected voice room.
+At **1440 × 900**, the [workspace](docs/design/replay/workspace-redesign.md) has a 66 px rail and a 256 px channel list. Users can resize Channels from 220 to 420 px or collapse it. Both lists scroll clear of one account and call dock. Room chat, Members and Search share a right-hand panel. Joining voice shows the room’s chat in the main area. A header button shows the people instead, with chat in the panel. In a small window, starting to watch a share closes that chat. A voice room’s row shows a chat icon on hover, which opens the chat without changing voice. Remember each width independently. The handle on a panel's edge appears in Mint on hover, keyboard focus and while dragging. Keep selection of a conversation separate from the connected voice room.
 
 The [channel list](docs/design/replay/invitations-channels.md) follows server order. Only named categories divide the list. Keep creation in the server menu and on the category plus. Room settings belong beside Members and in the channel context menu. Participant cards float beside the list. Reserve channel drag handles for **Manage channels**, where a line marks insertion and a highlighted category accepts a channel. Keep Move for keyboard access.
 
 At **760 × 600**, Channels opens a drawer with the account dock. Keep a slim call bar below the conversation when the drawer is closed. Keep Send, mute, deafen, leave, pause and stop reachable. A compact panel slides in over the conversation. When watching, fit the picture beside the panel even at 125% interface size. Never save these temporary widths over desktop preferences.
+
+### Scrollbars
+
+Every scroll area uses the same slim pill, without a track or arrows. It takes 10 px beside the content, with a 4 px pill in softened Muted that becomes 6 px and full Muted under the pointer. The styles are in `apps/desktop/src/styles.css`; don't set scrollbar colors or widths on a single area. High contrast keeps the system scrollbars.
 
 ### Fields and spacing
 

@@ -177,7 +177,6 @@ dialog.welcome-dialog {
   min-height: 0;
   overflow: auto;
   flex: 1;
-  scrollbar-width: thin;
   margin: 0 -4px;
   padding: 0 4px;
 }
