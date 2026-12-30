@@ -168,6 +168,10 @@ jobs:
         run: bash scripts/install-linux-deps.sh audio
       - name: Image, healthz, and two bots
         run: bash deploy/smoke.sh
+      # Uses the image the step above built, and a published older one.
+      - name: Upgrade script
+        timeout-minutes: 10
+        run: bash deploy/upgrade-server.test.sh
 
   reconnect-chaos:
     if: ${{ !contains(inputs.skip, 'chaos') }}
