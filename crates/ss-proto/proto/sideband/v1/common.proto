@@ -125,16 +125,23 @@ enum PresenceStatus {
 message Presence {
   // Online, idle, do-not-disturb, or offline.
   PresenceStatus status = 1;
-  // Free-form activity text. Empty when unset.
+  // What the member is doing: their own words, or a game's name. Empty when
+  // unset.
   string activity = 2;
+  // `activity` is the name of a game that the member's computer found.
+  bool game = 3;
 }
 
 // Sets the caller's presence. Offline is reserved for the last disconnect.
 message SetPresence {
   // Online, idle, or do-not-disturb. Offline is rejected.
   PresenceStatus status = 1;
-  // Free-form activity. Empty clears it. At most 128 characters.
+  // This connection's activity, seen by every member. Empty clears it. At most
+  // 128 characters. It ends with the connection. With several connections,
+  // members see the newest one in the member's own words, else the newest game.
   string activity = 2;
+  // `activity` is the name of a game that this computer found.
+  bool game = 3;
 }
 
 // A server member: profile, role ids, and presence.

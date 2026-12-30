@@ -342,7 +342,7 @@ fn member_view(
             _ => "offline",
         }
         .into(),
-        activity: presence.map_or_else(String::new, |p| p.activity.clone()),
+        activity: presence.map_or_else(String::new, activity),
         can_kick: rights.kick,
         can_ban: rights.ban,
         can_mute: rights.mute,
@@ -616,6 +616,15 @@ pub fn snapshot(
         participants: participants(state)?,
         active_voice,
     })
+}
+
+/// A member's activity in the words that others read.
+fn activity(presence: &ss_client_core::v1::Presence) -> String {
+    if presence.game && !presence.activity.is_empty() {
+        format!("Playing {}", presence.activity)
+    } else {
+        presence.activity.clone()
+    }
 }
 
 #[cfg(test)]

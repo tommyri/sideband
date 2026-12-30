@@ -113,9 +113,37 @@ struct PresenceBook {
 }
 
 struct UserPresence {
-    conns: Vec<Id>,
+    conns: Vec<UserConnection>,
     status: i32,
-    activity: String,
+    /// Counts activity changes, to tell which is newest.
+    changes: u64,
+}
+
+struct UserConnection {
+    id: Id,
+    activity: Activity,
+    /// `UserPresence::changes` when the activity was set.
+    changed: u64,
+}
+
+/// What a connection says its user is doing. Empty text is no activity.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Activity {
+    pub text: String,
+    /// The text names a game that the computer found.
+    pub game: bool,
+}
+
+impl UserPresence {
+    /// The user's own words go before a game, and the newest goes first.
+    fn activity(&self) -> Activity {
+        self.conns
+            .iter()
+            .filter(|conn| !conn.activity.text.is_empty())
+            .max_by_key(|conn| (!conn.activity.game, conn.changed))
+            .map(|conn| conn.activity.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl PresenceBook {
@@ -123,60 +151,77 @@ impl PresenceBook {
         let entry = self.users.entry(user).or_insert_with(|| UserPresence {
             conns: Vec::new(),
             status: i32::from(v1::PresenceStatus::Online),
-            activity: String::new(),
+            changes: 0,
         });
         let first = entry.conns.is_empty();
-        entry.conns.push(conn);
+        entry.conns.push(UserConnection {
+            id: conn,
+            activity: Activity::default(),
+            changed: 0,
+        });
         self.conn_user.insert(conn, user);
-        let status = entry.status;
-        let activity = entry.activity.clone();
-        first.then(|| presence_event(user, status, activity))
+        first.then(|| presence_event(user, entry.status, Activity::default()))
     }
 
+    /// An activity ends with its connection, so it never comes back by itself.
     fn disconnect(&mut self, conn: Id) -> Option<v1::server_envelope::Msg> {
         let user = self.conn_user.remove(&conn)?;
         let entry = self.users.get_mut(&user)?;
-        if let Some(pos) = entry.conns.iter().position(|id| *id == conn) {
-            let _ = entry.conns.remove(pos);
+        let before = entry.activity();
+        entry.conns.retain(|open| open.id != conn);
+        if entry.conns.is_empty() {
+            return Some(presence_event(
+                user,
+                i32::from(v1::PresenceStatus::Offline),
+                Activity::default(),
+            ));
         }
-        entry
-            .conns
-            .is_empty()
-            .then(|| presence_event(user, i32::from(v1::PresenceStatus::Offline), String::new()))
+        let activity = entry.activity();
+        (activity != before).then(|| presence_event(user, entry.status, activity))
     }
 
     fn set(
         &mut self,
         user: Id,
+        conn: Id,
         status: i32,
-        activity: String,
+        activity: Activity,
     ) -> Result<Option<v1::server_envelope::Msg>, &'static str> {
-        let Some(entry) = self.users.get_mut(&user) else {
-            return Err("not connected");
-        };
-        if entry.conns.is_empty() {
-            return Err("not connected");
+        let entry = self.users.get_mut(&user).ok_or("not connected")?;
+        let before = (entry.status, entry.activity());
+        let open = entry
+            .conns
+            .iter_mut()
+            .find(|open| open.id == conn)
+            .ok_or("not connected")?;
+        if open.activity != activity {
+            entry.changes += 1;
+            open.changed = entry.changes;
+            open.activity = activity;
         }
-        let changed = entry.status != status || entry.activity != activity;
         entry.status = status;
-        entry.activity.clone_from(&activity);
-        Ok(changed.then(|| presence_event(user, status, activity)))
+        let after = (status, entry.activity());
+        Ok((after != before).then(|| presence_event(user, after.0, after.1)))
     }
 
     fn get(&self, user: Id) -> v1::Presence {
         match self.users.get(&user) {
-            Some(entry) if !entry.conns.is_empty() => v1::Presence {
-                status: entry.status,
-                activity: entry.activity.clone(),
-            },
+            Some(entry) if !entry.conns.is_empty() => {
+                let activity = entry.activity();
+                v1::Presence {
+                    status: entry.status,
+                    activity: activity.text,
+                    game: activity.game,
+                }
+            }
             _ => offline_presence(),
         }
     }
 
     fn connection_ids(&self, user: Id) -> Vec<Id> {
-        self.users
-            .get(&user)
-            .map_or_else(Vec::new, |entry| entry.conns.clone())
+        self.users.get(&user).map_or_else(Vec::new, |entry| {
+            entry.conns.iter().map(|conn| conn.id).collect()
+        })
     }
 }
 
@@ -311,10 +356,10 @@ impl ConnectionRegistry {
         cause: Cause,
         user: Id,
         status: i32,
-        activity: String,
+        activity: Activity,
     ) -> Result<(), &'static str> {
         let mut inner = self.inner.lock();
-        if let Some(event) = inner.book.set(user, status, activity)? {
+        if let Some(event) = inner.book.set(user, cause.conn, status, activity)? {
             self.bus.publish_caused(Some(cause), event);
         }
         Ok(())
@@ -587,14 +632,16 @@ fn offline_presence() -> v1::Presence {
     v1::Presence {
         status: i32::from(v1::PresenceStatus::Offline),
         activity: String::new(),
+        game: false,
     }
 }
 
-fn presence_event(user: Id, status: i32, activity: String) -> v1::server_envelope::Msg {
+fn presence_event(user: Id, status: i32, activity: Activity) -> v1::server_envelope::Msg {
     v1::server_envelope::Msg::PresenceUpdated(v1::PresenceUpdated {
         user_id: id_to_bytes(user),
         status,
-        activity,
+        activity: activity.text,
+        game: activity.game,
     })
 }
 
@@ -729,13 +776,18 @@ mod tests {
     }
 
     #[test]
-    fn chosen_status_is_restored_on_reconnect() {
+    fn chosen_status_is_restored_on_reconnect_and_activity_is_not() {
         let mut book = PresenceBook::default();
         let user = Id::generate();
         let first = Id::generate();
         book.connect(user, first);
+        let lunch = || Activity {
+            text: "lunch".into(),
+            game: false,
+        };
+        let status = i32::from(v1::PresenceStatus::Idle);
         let idle = book
-            .set(user, i32::from(v1::PresenceStatus::Idle), "lunch".into())
+            .set(user, first, status, lunch())
             .unwrap()
             .expect("status change");
         assert!(matches!(
@@ -744,18 +796,49 @@ mod tests {
                 if event.status == i32::from(v1::PresenceStatus::Idle)
                     && event.activity == "lunch"
         ));
-        assert!(
-            book.set(user, i32::from(v1::PresenceStatus::Idle), "lunch".into())
-                .unwrap()
-                .is_none()
-        );
+        assert!(book.set(user, first, status, lunch()).unwrap().is_none());
         book.disconnect(first);
         let again = book.connect(user, Id::generate()).expect("reconnect");
         assert!(matches!(
             again,
             v1::server_envelope::Msg::PresenceUpdated(ref event)
                 if event.status == i32::from(v1::PresenceStatus::Idle)
-                    && event.activity == "lunch"
+                    && event.activity.is_empty()
         ));
+    }
+    #[test]
+    fn own_words_go_before_games_and_each_activity_ends_with_its_connection() {
+        let mut book = PresenceBook::default();
+        let user = Id::generate();
+        let [desk, laptop] = [(); 2].map(|()| Id::generate());
+        book.connect(user, desk);
+        book.connect(user, laptop);
+        let online = i32::from(v1::PresenceStatus::Online);
+        let mut set = |conn, text: &str, game| {
+            let activity = Activity {
+                text: text.into(),
+                game,
+            };
+            book.set(user, conn, online, activity).unwrap();
+            let shown = book.get(user);
+            (shown.activity, shown.game)
+        };
+        assert_eq!(set(desk, "Hades II", true), ("Hades II".into(), true));
+        // A second computer with nothing to say doesn't clear the first.
+        assert_eq!(set(laptop, "", false), ("Hades II".into(), true));
+        assert_eq!(set(laptop, "Dinner", false), ("Dinner".into(), false));
+        assert_eq!(set(desk, "Celeste", true), ("Dinner".into(), false));
+        let Some(v1::server_envelope::Msg::PresenceUpdated(event)) = book.disconnect(laptop) else {
+            panic!("the other activity shows");
+        };
+        assert_eq!((event.activity.as_str(), event.game), ("Celeste", true));
+        assert_eq!(event.status, online);
+        book.disconnect(desk);
+        book.connect(user, desk);
+        assert_eq!(book.get(user).activity, "");
+        assert!(
+            book.set(user, laptop, online, Activity::default()).is_err(),
+            "a closed connection sets nothing"
+        );
     }
 }

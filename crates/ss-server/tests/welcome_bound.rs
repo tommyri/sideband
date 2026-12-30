@@ -216,6 +216,7 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
     let mut snapshot = snapshot::build_with(&seeded.perms, seeded.viewer, |_| v1::Presence {
         status: i32::from(v1::PresenceStatus::Online),
         activity: activity.clone(),
+        game: true,
     })
     .await
     .unwrap();
@@ -337,7 +338,7 @@ async fn welcome_costs_per_member_role_and_channel() {
          read state {read_state} B; voice seat {seat} B"
     );
     // Guard the individual costs in `docs/security.md` against growth.
-    for (cost, stated) in longest.into_iter().zip([360, 440, 18, 4_450, 345]) {
+    for (cost, stated) in longest.into_iter().zip([362, 440, 18, 4_450, 345]) {
         assert!(cost <= stated, "longest {longest:?}");
     }
     for (cost, stated) in typical.into_iter().zip([70, 45, 18, 90, 90]) {

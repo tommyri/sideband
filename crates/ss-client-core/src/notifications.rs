@@ -115,37 +115,6 @@ pub fn mention_count(state: &State) -> i64 {
         .sum()
 }
 
-/// The presence to send for the do-not-disturb setting, keeping the user's
-/// current activity text.
-pub fn presence(state: &State, dnd: bool) -> v1::SetPresence {
-    let activity = state
-        .own_user
-        .as_ref()
-        .and_then(|own| Id::try_from(own.id.as_ref()).ok())
-        .and_then(|id| state.members.get(&id))
-        .and_then(|m| m.presence.as_ref())
-        .map(|p| p.activity.clone())
-        .unwrap_or_default();
-    v1::SetPresence {
-        status: if dnd {
-            v1::PresenceStatus::Dnd
-        } else {
-            v1::PresenceStatus::Online
-        } as i32,
-        activity,
-    }
-}
-
-/// The presence to send again after `event`: a resync under do not disturb
-/// re-asserts it, because the server reset presence when the connection
-/// dropped.
-pub fn presence_after(event: &ClientEvent, prefs: &Preferences) -> Option<v1::SetPresence> {
-    (matches!(event, ClientEvent::Resynced) && prefs.dnd).then(|| v1::SetPresence {
-        status: v1::PresenceStatus::Dnd as i32,
-        activity: String::new(),
-    })
-}
-
 /// Desktop notification text with previews off.
 pub const DIRECT_MESSAGE_BODY: &str = "You received a direct message.";
 /// Desktop notification text with previews off.
@@ -417,10 +386,6 @@ mod tests {
                         }],
                         members: vec![v1::Member {
                             user: Some(user(own)),
-                            presence: Some(v1::Presence {
-                                activity: "Reviewing".into(),
-                                ..Default::default()
-                            }),
                             ..Default::default()
                         }],
                         ..Default::default()
@@ -1077,36 +1042,6 @@ mod tests {
                 &ClientEvent::VoiceChanged,
                 &Preferences::default()
             ),
-            None
-        );
-    }
-
-    #[test]
-    fn presence_keeps_activity_and_resync_reasserts_dnd() {
-        let f = Fixture::new();
-        let state = f.state();
-        let dnd = presence(&state, true);
-        assert_eq!(dnd.status, v1::PresenceStatus::Dnd as i32);
-        assert_eq!(dnd.activity, "Reviewing");
-        assert_eq!(
-            presence(&state, false).status,
-            v1::PresenceStatus::Online as i32
-        );
-        assert_eq!(presence(&State::default(), true).activity, "");
-        let on = Preferences {
-            dnd: true,
-            ..Preferences::default()
-        };
-        assert_eq!(
-            presence_after(&ClientEvent::Resynced, &on),
-            Some(v1::SetPresence {
-                status: v1::PresenceStatus::Dnd as i32,
-                activity: String::new(),
-            })
-        );
-        assert_eq!(presence_after(&ClientEvent::VoiceChanged, &on), None);
-        assert_eq!(
-            presence_after(&ClientEvent::Resynced, &Preferences::default()),
             None
         );
     }
