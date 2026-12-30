@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -173,7 +174,7 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
   assert.equal(await source(), 'Soundcheck :tapeloop: at 8')
 
   const button = (name) => page.getByRole('button', { name, exact: true })
-  if (page.viewportSize().width <= 900) await button('Channels').press('Enter')
+  await openChannels(page)
   await button('Welcome').press('Enter')
   await openGeneral(page)
   await images.first().waitFor()

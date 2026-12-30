@@ -1,3 +1,4 @@
+import { foldChannels, openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -217,7 +218,7 @@ export async function checkViewer(page, url, member) {
   await page.goto(url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const channels = async () => {
-    if (await button('Channels').isVisible()) await button('Channels').click()
+    await openChannels(page)
   }
   const stage = page.locator('.viewer-grid')
   await button('Members').waitFor()
@@ -300,13 +301,16 @@ export async function checkViewer(page, url, member) {
     window.video.watching[0].sound.deafened = false
   })
   await page.getByTitle('Deafened · All shares are silent').waitFor({ state: 'detached' })
+  await foldChannels(page)
   const quality = button('Playback quality')
   await quality.click()
   await page.waitForFunction(
     () => !window.placement['viewer-7'].bounds && !window.placement['viewer-7'].pause,
   )
   await page.getByRole('menuitemradio', { name: /Data saver/ }).click()
-  await page.getByText('360p · 15 FPS', { exact: true }).waitFor()
+  // Below 670 px, the player leaves the line out.
+  const received = page.getByText('360p · 15 FPS', { exact: true })
+  await received.waitFor({ state: page.viewportSize().width > 900 ? 'visible' : 'attached' })
   await quality.click()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -559,7 +563,7 @@ export async function checkGroup(page, url, member) {
   await button('Members').waitFor()
   for (const name of ['Mina', 'Owen', 'Sam']) {
     if (name === 'Mina') {
-      if (await button('Channels').isVisible()) await button('Channels').click()
+      await openChannels(page)
       await button('Watch ' + name + '’s screen').click()
     } else
       await page
@@ -632,7 +636,7 @@ export async function checkGroup(page, url, member) {
   await listen([9])
 
   // Returning from another chat restores the grid, even after switching in the mini player.
-  if (await button('Channels').isVisible()) await button('Channels').click()
+  await openChannels(page)
   await button('Open text channel general').click()
   await button('Choose share, watching Sam').click()
   await page.getByRole('menuitemradio', { name: 'Mina’s screen' }).click()

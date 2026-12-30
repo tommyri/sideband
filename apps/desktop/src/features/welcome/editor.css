@@ -533,3 +533,12 @@ dialog.welcome-dialog {
   max-height: 45vh;
   overflow: auto;
 }
+@media (max-width: 600px) {
+  .welcome-editor > footer {
+    flex-wrap: wrap;
+  }
+  .welcome-editor > footer > p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}

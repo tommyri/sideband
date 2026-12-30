@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { longRoom, voiceSizes } from './voice-messages.mjs'
 
@@ -317,7 +318,7 @@ export async function checkFullComposer(
   await refuse(longReason.trim())
   await see('a toast with a message')
   await clearOfToast(page.locator('.chat-composer'))
-  if (await button(page, 'Channels').isVisible()) await button(page, 'Channels').click()
+  await openChannels(page)
   await page.locator('.server-rail .brand-mark').click()
   await page.getByRole('heading', { name: 'Your servers' }).waitFor()
   await see('a toast on Home')
@@ -371,12 +372,12 @@ export async function checkFullComposer(
   await see('the end of the longest message')
 
   // The other room has a line about switching above its messages.
-  if (await button(page, 'Channels').isVisible()) await button(page, 'Channels').click()
+  await openChannels(page)
   await button(page, 'Open Backstage chat').click()
   await page.locator('.join-voice').click()
   await bar.getByRole('button', { name: 'Return to Backstage' }).waitFor()
   await row.waitFor({ state: 'detached' })
-  if (await button(page, 'Channels').isVisible()) await button(page, 'Channels').click()
+  await openChannels(page)
   await button(page, `Open ${longRoom} chat`).click()
   await page.locator('.join-voice').waitFor()
   await compose()

@@ -383,7 +383,9 @@
 }
 
 /* The same call bar stays mounted across channels, panels and the compact drawer. */
-.app-shell:has(.live-workspace:is([data-collapsed], [data-compact]:not([data-channels-open])))
+.app-shell:has(
+    .live-workspace:is([data-collapsed], [data-channels-drawer]:not([data-channels-open]))
+  )
   .voice-dock-container {
   display: none;
 }
@@ -527,6 +529,8 @@
 }
 @media (max-width: 900px) {
   .voice-bar {
+    /* Its panels open over the account controls, which are right above it. */
+    z-index: 12;
     margin-left: 0;
   }
   .voice-bar .voice-dock {

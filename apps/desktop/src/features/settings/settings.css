@@ -482,6 +482,9 @@
   .settings-content {
     padding: 12px 16px 20px;
   }
+  .settings-content > h2 {
+    display: flow-root;
+  }
 }
 
 .settings-content {

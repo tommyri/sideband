@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import { liveSettings } from './live-settings.mjs'
 import { chooseTool } from './administration.mjs'
 import { openDock } from './dock.mjs'
@@ -249,7 +250,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await button('Green Room chat', member.locator('.welcome-actions')).click()
   await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
-  if (compact) await button('Channels').click()
+  await openChannels(page)
   await button('Welcome').click()
   await member.waitFor()
   await startup.click()

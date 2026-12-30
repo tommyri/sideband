@@ -121,21 +121,22 @@
 
 @media (max-width: 900px) {
   .workspace-panel {
-    grid-column: 2;
+    grid-column: auto / -1;
     width: min(382px, 100vw - 220px);
     min-width: 0;
     max-width: none;
   }
   .live-workspace:not([data-watching]) > .workspace-panel {
     position: absolute;
+    grid-column: 1 / -1;
     inset: 0 0 0 auto;
     z-index: 6;
-    width: min(382px, 100vw - 64px);
+    width: min(382px, 100% - var(--channels-beside, 64px));
   }
   .live-workspace:not([data-watching]) > .workspace-panel-scrim {
     display: block;
     position: absolute;
-    inset: 0;
+    inset: 0 0 0 var(--channels-beside, 0px);
     z-index: 5;
     background: rgb(5 8 12 / 58%);
   }
@@ -433,22 +434,46 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   .live-workspace:not([data-watching]) > .workspace-panel[data-panel='chat'] {
     position: relative;
     inset: auto;
-    grid-column: 2;
+    grid-column: auto / -1;
     width: min(360px, 48vw);
   }
   .live-workspace:not([data-watching]) > .workspace-panel[data-panel='search'] {
-    width: min(380px, 100vw - 64px);
+    width: min(380px, 100% - var(--channels-beside, 64px));
   }
   /* An app stays, so it stands beside the chat and never on top of it. */
   .live-workspace:not([data-watching]) > .workspace-panel[data-panel='app'] {
     position: relative;
     inset: auto;
-    grid-column: 2;
+    grid-column: auto / -1;
     width: min(386px, 51vw);
   }
   .live-workspace:has(> .workspace-panel[data-panel='app'])
     .conversation-toolbar
     .workspace-panel-toggle:is([data-kind='search'], [data-kind='members']) {
     display: none;
+  }
+}
+@media (max-width: 900px) {
+  .live-workspace:not([data-channels-drawer]) {
+    --channels-beside: var(--channels-width);
+  }
+}
+@media (max-width: 600px) {
+  /* Side by side, neither a picture nor an app would fit beside the chat. */
+  .live-workspace.has-chat:is(
+      [data-watching]:has(> .workspace-panel:not([hidden])),
+      :has(> .workspace-panel[data-panel='app'])
+    ) {
+    grid-template: minmax(0, 1fr) minmax(0, 1.2fr) / minmax(0, 1fr);
+  }
+  .live-workspace[data-channels-drawer]:is(
+      [data-watching],
+      :has(> .workspace-panel[data-panel='app'])
+    )
+    > .workspace-panel:not([hidden]) {
+    grid-area: 2 / 1;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
   }
 }

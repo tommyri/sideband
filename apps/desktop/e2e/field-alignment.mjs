@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import { chooseTool } from './administration.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
@@ -61,7 +62,7 @@ export async function checkFieldAlignment(page, url, assertReachable) {
     await assertReachable(search)
     await page.keyboard.press('Escape')
 
-    if (width <= 900) await button('Channels').click()
+    await openChannels(page)
     await open('Invites')
     await assertReachable(button('Create invite'))
     await checkRow(page.getByLabel('Maximum uses'), page.getByLabel('Expires after'))

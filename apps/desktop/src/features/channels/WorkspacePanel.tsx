@@ -96,6 +96,7 @@ export function PanelButtons({
 
 type Props = Controls & {
   compact: boolean
+  inert?: boolean
   server: string
   view: ServerView
   members: ReactNode
@@ -118,6 +119,7 @@ function PanelHost({
   setPanel,
   connected,
   compact,
+  inert = false,
   server,
   view,
   members,
@@ -210,6 +212,7 @@ function PanelHost({
         data-panel={shown}
         ref={aside}
         hidden={!shown}
+        inert={inert}
         aria-labelledby="workspace-panel-title"
         style={
           { '--workspace-panel-width': shown ? widths[shown] + 'px' : undefined } as CSSProperties

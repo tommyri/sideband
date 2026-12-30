@@ -60,6 +60,7 @@ import { putBeside, useBeside, useInstalled, type InstalledApp } from '../apps/i
 import { OpenProfile } from '../apps/profile'
 import { createRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../../store/app-store'
+import { useMediaQuery } from '../../lib/mediaQuery'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
 import { ChannelActions, JoinButton, JoinGuidance } from './RoomActions'
@@ -147,9 +148,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
     if (view) openAdmin({ server, selected: server, view, initial })
   }
   const [channelWidth, setChannelWidth] = useState(() => readPanelWidth('channels', 256, 220, 420))
-  const [compact, setCompact] = useState(
-    () => window.matchMedia?.('(max-width: 900px)').matches ?? false,
-  )
+  const compact = useMediaQuery('(max-width: 900px)')
+  // Too narrow for the list and a conversation, so the list comes first.
+  const narrow = useMediaQuery('(max-width: 600px)')
   const [folded, setFolded] = useState(() => {
     try {
       return localStorage.getItem('sideband.channels.collapsed') === 'true'
@@ -157,14 +158,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
       return false
     }
   })
-  const [showChannels, setShowChannels] = useState(false)
+  const [showChannels, setShowChannels] = useState(narrow)
   const restoreChannelsFocus = useRef(false)
   function dismissChannels() {
     restoreChannelsFocus.current = true
     setShowChannels(false)
   }
   const workspace = useRef<HTMLElement>(null)
-  const isCollapsed = !compact && folded
   useLayoutEffect(() => {
     const shell = workspace.current?.closest<HTMLElement>('.app-shell')
     shell?.style.setProperty('--saved-channels-width', channelWidth + 'px')
@@ -172,17 +172,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
       shell?.style.removeProperty('--saved-channels-width')
     }
   }, [channelWidth])
-  useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 900px)')
-    const resize = () => {
-      setCompact(query?.matches ?? false)
-      setShowChannels(false)
-    }
-    query?.addEventListener?.('change', resize)
-    return () => query?.removeEventListener?.('change', resize)
-  }, [])
   function toggleChannels(open: boolean) {
-    if (compact) setShowChannels(open)
+    if (drawer) setShowChannels(open)
     else {
       setFolded(!open)
       try {
@@ -207,10 +198,23 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const [roomPanel, setRoomPanel] = useState<PanelKind | null>('chat')
   const [otherPanel, setOtherPanel] = useState<PanelKind | null>(null)
   // The joined room shows its chat like any other channel. The people and a
-  // shared picture take the main area when asked for, with chat beside them.
+  // shared picture take the main area when asked for. Chat can be beside them.
+  // Next to Channels, a small window has room for only one of them.
   const [people, setPeople] = useState(false)
   const staged = inRoom && (people || viewing)
-  const panel = !inRoom ? otherPanel : roomPanel === 'chat' && !staged ? null : roomPanel
+  const crowded = narrow || (compact && !folded)
+  const chatBeside = staged && (viewing || !crowded)
+  const panel = !inRoom ? otherPanel : roomPanel === 'chat' && !chatBeside ? null : roomPanel
+  // Channels stays beside the conversation, except where a picture or an app
+  // needs its space in a small window. There it opens over the conversation.
+  const drawer = narrow || (compact && ((watching && !!panel) || !!besideApp))
+  const [layout, setLayout] = useState({ drawer, narrow })
+  if (layout.drawer !== drawer || layout.narrow !== narrow) {
+    setLayout({ drawer, narrow })
+    setShowChannels(narrow)
+  }
+  const isCollapsed = !drawer && folded
+  const channelsOpen = drawer && showChannels
   function setPanel(next: PanelKind | null) {
     if (inRoom) setRoomPanel(next)
     else setOtherPanel(next)
@@ -469,9 +473,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
       <button
         type="button"
         className="icon-button channels-collapse"
-        title={compact ? 'Close Channels' : 'Collapse Channels'}
-        aria-label={compact ? 'Close Channels' : 'Collapse Channels'}
-        onClick={() => (compact ? dismissChannels() : toggleChannels(false))}
+        title={drawer ? 'Close Channels' : 'Collapse Channels'}
+        aria-label={drawer ? 'Close Channels' : 'Collapse Channels'}
+        onClick={() => (drawer ? dismissChannels() : toggleChannels(false))}
       >
         <PanelLeftClose size={19} />
       </button>
@@ -521,14 +525,14 @@ export function ChannelWorkspace({ server }: { server: string }) {
     connected && view.canCreateInvites && !voiceRoom?.inviteOnly
       ? () => administer('invites')
       : undefined
-  const channelToggle = (compact || isCollapsed) && (
+  const channelToggle = (drawer || isCollapsed) && (
     <button
       ref={channelsButton}
       className="button secondary room-channels-toggle"
       aria-label="Channels"
       title="Channels"
       aria-controls="channel-tree"
-      aria-expanded={showChannels}
+      aria-expanded={channelsOpen}
       onClick={() => toggleChannels(!showChannels)}
     >
       <PanelLeft size={18} aria-hidden="true" />
@@ -578,11 +582,12 @@ export function ChannelWorkspace({ server }: { server: string }) {
             }
           }}
           className="live-workspace has-chat"
-          data-channels-open={(compact && showChannels) || undefined}
+          data-channels-drawer={drawer || undefined}
+          data-channels-open={channelsOpen || undefined}
           data-collapsed={isCollapsed || undefined}
           data-watching={watching || undefined}
         >
-          {compact && showChannels && (
+          {channelsOpen && (
             <div className="channels-curtain" aria-hidden="true" onClick={dismissChannels} />
           )}
           {roomSettings && roomSettings.user === view.ownUserId && (
@@ -804,7 +809,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                           selected={current?.id === channel.id}
                           joined={activeRoom === channel.id}
                           busy={busy}
-                          compact={compact}
+                          compact={drawer}
                           occupants={participants.length}
                           open={() => openDestination(channel.id)}
                           openChat={() => openRoomChat(channel.id)}
@@ -863,7 +868,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               // Apart from the member menu's key, which can be your own id too.
               key={'inbox:' + view.ownUserId}
               hidden={compact && !!currentDm}
-              inert={showChannels || (compact && !!panel)}
+              inert={channelsOpen || (compact && !!panel)}
               label={label}
               heading={!currentDm ? destinationHeading : undefined}
               header={channelToggle}
@@ -879,7 +884,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           )}
           <main
             className="live-channel-main text-workspace"
-            inert={showChannels || (compact && !!panel && panel !== 'chat' && !watching)}
+            inert={channelsOpen || (compact && !!panel && panel !== 'chat' && !watching)}
           >
             {(!inbox || currentDm) && (
               <header
@@ -957,7 +962,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     server={server}
                     channel={activeRoom}
                     user={view.ownUserId}
-                    open={() => setPanel('chat')}
+                    open={() => (chatBeside ? setPanel('chat') : openRoomChat(activeRoom))}
                   />
                 )}
                 {currentApp?.places.includes('beside') && (
@@ -980,7 +985,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     aria-expanded={people}
                     onClick={() => {
                       setPeople(!people)
-                      if (!people && !roomPanel) setRoomPanel('chat')
+                      // Either the chat or the people. Chat opens beside them on request.
+                      if (!people && roomPanel === 'chat') setRoomPanel(null)
+                      if (people && !roomPanel) setRoomPanel('chat')
                     }}
                   >
                     <LayoutGrid size={20} aria-hidden="true" />
@@ -990,8 +997,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
                   panel={panel}
                   setPanel={setPanel}
                   connected={connected}
-                  roomChat={staged}
-                  resumeDraft={staged && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
+                  roomChat={chatBeside}
+                  resumeDraft={
+                    chatBeside && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))
+                  }
                   unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
                 >
                   {current?.canManageRoom && !currentDm && (
@@ -1087,6 +1096,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           </main>
           <WorkspacePanel
             compact={compact}
+            inert={channelsOpen}
             server={server}
             view={view}
             panel={panel}
@@ -1108,7 +1118,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 <ChatMembers server={server} view={view} onMenu={setMenu} />
               )
             }
-            roomChat={staged ? chat : null}
+            roomChat={chatBeside ? chat : null}
             app={besideApp}
             closeApp={() => {
               putBeside(server, view.ownUserId, null)

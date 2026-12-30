@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -49,7 +50,7 @@ export async function checkNavigation(page, url, member, openGeneral) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const message = page.getByRole('textbox', { name: 'Message', exact: true })
   await message.fill('Save this draft')
-  if (compact) await button('Channels').click()
+  await openChannels(page)
   const inbox = button('Direct messages')
   assert.equal(await inbox.innerText(), 'Direct messages\n3')
   await inbox.click()
@@ -66,12 +67,12 @@ export async function checkNavigation(page, url, member, openGeneral) {
   if (compact) {
     await button('Back').click()
     await page.waitForFunction(() => document.activeElement?.classList.contains('dm-item'))
-    await button('Channels').click()
+    await openChannels(page)
   }
   assert.equal(await search.inputValue(), 'mina')
   await button('Open text channel general').click()
   await page.getByText('Save this draft').waitFor()
-  if (compact) await button('Channels').click()
+  await openChannels(page)
   const maps = button('Open text channel maps')
   const shared = page.locator('.live-category').filter({ hasText: 'Shared' })
   const games = page.locator('.live-category').filter({ hasText: 'Game night' })
