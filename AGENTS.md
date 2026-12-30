@@ -16,11 +16,13 @@ component states and interaction plan before changing the UI. If you see a
 gap or have an improvement in mind, explain it to the maintainer and ask for
 confirmation. After approval, update the FigCraft workspace, then implement
 the revised design. Compare the running UI with the approved frame before
-calling the work complete. When implementation lands, clean up the affected
-FigCraft flows and update their entry points and the design guide.
+calling the work complete. When implementation lands, keep a few scenes of the
+design, move its rules to **Interaction plan** and remove the other frames.
+Every scenario stays in the file only until it is built.
+[After a design is built](docs/design/README.md#after-a-design-is-built)
 Refer to designs by page, section and frame. Keep temporary review exports
 out of Git. Select screenshots of the finished app before the final release.
-Preserve approved states and decision history. [FigCraft workflow](docs/design/README.md#implementing-a-design)
+Approved states that were removed stay in Git history. [FigCraft workflow](docs/design/README.md#implementing-a-design)
 
 Keep all design work in `docs/design/Sideband workspace.figcraft`; never add
 a second `.figcraft` file or a copy. Work in progress goes on a temporary page
