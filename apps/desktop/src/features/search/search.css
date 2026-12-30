@@ -101,7 +101,7 @@
   padding-inline: 8px;
   height: var(--field-height);
 }
-@container (max-width: 348px) {
+@container (max-width: 320px) {
   .search-filters:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }

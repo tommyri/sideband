@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -65,7 +66,7 @@ export async function checkSlowUpload(page, url, openGeneral) {
   }
   const started = (count) => page.waitForFunction((n) => window.uploads.length === n, count)
   const open = async (channel) => {
-    if (compact) await button('Channels').click()
+    await openChannels(page)
     await button('Open text channel ' + channel).click()
     await page.getByRole('heading', { name: channel, exact: true }).waitFor()
     await button('Attach').waitFor()

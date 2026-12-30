@@ -185,7 +185,7 @@ async fn whoever_manages_it_chooses_where() {
 
     // What closed before someone chose a channel is over.
     let mut mina = world.joins("mina").await;
-    world
+    let _role = world
         .role(&mut alex, mina.me, Permissions::MANAGE_APPS)
         .await;
     mina.dives(app, TODAY).await;

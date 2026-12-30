@@ -100,10 +100,10 @@
     display: none;
   }
 }
+.live-workspace[data-channels-drawer] .dm-list {
+  grid-column: 1;
+}
 @media (max-width: 900px) {
-  .live-workspace .dm-list {
-    grid-column: 1;
-  }
   .live-workspace.has-chat[data-inbox]:not([data-dm-thread]) > .live-channel-main {
     background: transparent;
     pointer-events: none;

@@ -701,13 +701,7 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
         }),
         56 => client_envelope::Msg::ChangeApp(app_change(sample)),
         57 => client_envelope::Msg::WatchApps(ss_proto::v1::WatchApps {}),
-        58 => client_envelope::Msg::SetAppAccess(ss_proto::v1::SetAppAccess {
-            app_id: sample.blob.clone(),
-            revision: sample.pick,
-            everyone: sample.flag,
-            role_ids: vec![sample.blob2.clone()],
-            post_channel_id: opt_blob(sample),
-        }),
+        58 => client_envelope::Msg::SetAppAccess(app_access(sample)),
         59 => client_envelope::Msg::RemoveApp(ss_proto::v1::RemoveApp {
             app_id: sample.blob.clone(),
         }),
@@ -728,6 +722,16 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             max_fps: sample.pick,
             prefer_full: sample.flag,
         }),
+    }
+}
+
+fn app_access(sample: &Sample) -> ss_proto::v1::SetAppAccess {
+    ss_proto::v1::SetAppAccess {
+        app_id: sample.blob.clone(),
+        revision: sample.pick,
+        everyone: sample.flag,
+        role_ids: vec![sample.blob2.clone()],
+        post_channel_id: opt_blob(sample),
     }
 }
 

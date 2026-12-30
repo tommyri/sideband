@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import { chooseTool } from './administration.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
@@ -29,7 +30,7 @@ export async function checkOrganization(page, url, member, openGeneral) {
   await openGeneral(page)
   const message = page.getByRole('textbox', { name: 'Message', exact: true })
   await message.fill('Meet up later?')
-  if (compact) await button('Channels').click()
+  await openChannels(page)
   const tree = page.locator('#channel-tree')
   await capture('mixed')
   const participant = tree.locator('.live-member-button').filter({ hasText: 'Mina' })
@@ -119,7 +120,6 @@ export async function checkOrganization(page, url, member, openGeneral) {
   assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height)
   await page.keyboard.press('Escape')
   await card.waitFor({ state: 'detached' })
-  if (compact) await button('Close Channels').click()
   assert.equal(await message.inputValue(), 'Meet up later?')
   assert.deepEqual(
     await page.evaluate(() => [window.compactCall.leaves, window.rejoinRequest ?? null]),

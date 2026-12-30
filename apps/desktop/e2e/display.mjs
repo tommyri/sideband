@@ -74,10 +74,9 @@ export async function checkDisplay(page, url, openGeneral) {
   await page.getByRole('combobox', { name: 'Settings section' }).waitFor()
   await choice(page, 'Message spacing', 'Compact').scrollIntoViewIfNeeded()
   await button(page, 'Close settings').click()
-  await button(page, 'Close Channels').click()
   for (const control of [
     button(page, 'Leave voice'),
-    button(page, 'Channels'),
+    button(page, 'Collapse Channels'),
     page.locator('.chat-composer textarea'),
   ]) {
     assert.ok(

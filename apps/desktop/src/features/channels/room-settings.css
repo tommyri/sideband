@@ -1,10 +1,42 @@
 .room-channel-row {
   display: flex;
   align-items: center;
+  position: relative;
 }
 .room-channel-row .live-channel {
   flex: 1;
   min-width: 0;
+}
+/* It lies inside the row's button, over the space that the hover makes. */
+.room-chat-shortcut {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--secondary);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.room-chat-shortcut:hover {
+  color: var(--text);
+  background: var(--border);
+}
+@media (hover: hover) {
+  .room-channel-row:hover .room-chat-shortcut {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .live-workspace .room-channel-row:hover:has(.room-chat-shortcut) .live-channel {
+    padding-right: 36px;
+    background: var(--panel-hover);
+  }
+  .live-workspace .room-channel-row:hover:has(.room-chat-shortcut) .live-channel.in-voice {
+    background: var(--voice-tint);
+  }
 }
 .room-settings {
   width: min(520px, calc(100vw - 32px));

@@ -331,8 +331,8 @@ impl Apps {
         apps::set_access(&mut tx, id, only_for.as_deref()).await?;
         if posts_in != app.post_channel {
             if let Some(channel) = posts_in {
-                let rules = App::load(&mut tx, id).await?.ok_or(UNKNOWN)?.rules;
-                self.may_post(&mut tx, actor, rules.post.is_some(), channel)
+                let installed = App::load(&mut tx, id).await?.ok_or(UNKNOWN)?;
+                self.may_post(&mut tx, actor, installed.rules.post.is_some(), channel)
                     .await?;
             }
             apps::set_post_channel(&mut tx, id, posts_in, self.watches.now()).await?;

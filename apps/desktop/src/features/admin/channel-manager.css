@@ -260,3 +260,29 @@
     padding-inline: 5px;
   }
 }
+/* Each channel takes two lines: what it is, then its buttons. */
+@container (max-width: 420px) {
+  .channel-table,
+  .channel-table tbody {
+    display: block;
+  }
+  .channel-table thead {
+    display: none;
+  }
+  .channel-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 12px;
+    padding-block: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .channel-table td {
+    height: auto;
+    border: 0;
+  }
+  .channel-table td:last-child {
+    grid-column: 1 / -1;
+    padding: 4px 0 4px 44px;
+  }
+}

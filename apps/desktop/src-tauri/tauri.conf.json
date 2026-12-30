@@ -16,7 +16,7 @@
         "title": "Sideband",
         "width": 1440,
         "height": 900,
-        "minWidth": 760,
+        "minWidth": 380,
         "minHeight": 600,
         "center": true,
         "visible": false,

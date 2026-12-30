@@ -119,17 +119,13 @@ impl World {
         }
     }
 
+    /// In the order they were written. Two within a millisecond have ids in any order.
     async fn actions(&self) -> Vec<String> {
         let mut conn = self.pool.read().await.unwrap();
-        let mut entries = ss_server::db::audit_log::recent(&mut conn, 100)
+        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'app.%' ORDER BY rowid")
+            .fetch_all(&mut *conn)
             .await
-            .unwrap();
-        entries.reverse();
-        entries
-            .into_iter()
-            .map(|entry| entry.action)
-            .filter(|action| action.starts_with("app."))
-            .collect()
+            .unwrap()
     }
 }
 

@@ -383,7 +383,9 @@
 }
 
 /* The same call bar stays mounted across channels, panels and the compact drawer. */
-.app-shell:has(.live-workspace:is([data-collapsed], [data-compact]:not([data-channels-open])))
+.app-shell:has(
+    .live-workspace:is([data-collapsed], [data-channels-drawer]:not([data-channels-open]))
+  )
   .voice-dock-container {
   display: none;
 }
@@ -411,6 +413,7 @@
     height: 40px;
   }
   & .voice-dock > .call-identity {
+    order: -2;
     flex: 1;
     min-width: 0;
     width: auto;
@@ -473,11 +476,12 @@
     width: min(384px, 50vw - 22px);
   }
   & .voice-dock > .key-setup {
-    position: absolute;
-    inset: auto 16px calc(100% + 16px) auto;
+    /* In the bar, where it can't cover the message box. */
+    order: -1;
     margin: 0;
     width: auto;
     height: 36px;
+    white-space: nowrap;
     padding: 8px 16px;
     background: var(--panel-raised);
     font-size: 14px;
@@ -525,6 +529,8 @@
 }
 @media (max-width: 900px) {
   .voice-bar {
+    /* Its panels open over the account controls, which are right above it. */
+    z-index: 12;
     margin-left: 0;
   }
   .voice-bar .voice-dock {

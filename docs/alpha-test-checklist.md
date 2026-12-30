@@ -26,7 +26,11 @@ and record the exact build and results below.
    of delayed audio. Repeat while muted and keep typing.
    As soon as chat returns, send a message. Check that voice rejoins muted
    or offers Rejoin voice. Repeat and leave during recovery.
-6. **Try the compact layout.** At 760 × 600 and 125% scaling, tab from a
+6. **Try the small layouts.** Shrink the window to 760 × 600: Channels stays
+   beside the conversation. Collapse and reopen it. Shrink the window as far as
+   it goes: only Channels shows. Open a channel, then choose **Channels** to
+   return. Repeat at 125% text size, where the window stops wider.
+   Then, at 760 × 600 and 125% scaling, tab from a
    channel heading to Jump to message box. Check that Send and Leave voice
    stay accessible. Share a window and confirm Welcome hides chat previews.
 7. **Review settings.** Change a notification switch and try closing Settings.
@@ -78,7 +82,7 @@ addresses, invitation codes, notes and fingerprints out of test records.
 | Check | What to do | Expected result |
 | --- | --- | --- |
 | W1 · First connection | On a newly linked Windows installation, select the VPS that appeared after pairing with the Mac. Choose **Connect**. In the picker, check **Remember for this server** and select your server username. If the Mac already synced a default, choose **Connect as** followed by that username. | Windows opens the server’s channels using the saved address and ports. The username and role match the Mac. There is no registration form or request for a new invite. |
-| W2 · Chat and voice | At 760 × 600, send a text message. Select a voice room once, type a draft, then choose **Join voice**. Open **Room chat**, browse a text channel and return. Leave and repeat with a desktop double-click. | The Mac receives the text and sees the Windows user join only after the explicit action. Each join opens people with chat closed. The panel and draft return after browsing. |
+| W2 · Chat and voice | At 760 × 600, send a text message. Select a voice room once, type a draft, then choose **Join voice**. Browse a text channel and return. Choose **Show people in voice**, then point at the room in Channels and select its chat icon. Leave and repeat with a desktop double-click. | The Mac receives the text and sees the Windows user join only after the explicit action. Each join shows the room’s chat with the draft. The people open without the chat, and the icon returns to the chat without touching voice. The view and draft return after browsing. |
 | W3 · Return to the server | Disconnect Windows from the server, quit Sideband, reopen it and select the saved server. Reconnect. | The linked profile still offers **Connect as** and opens the same membership. |
 | W4 · Saved session | On a saved server, choose **Connect to server**. If you have an expired test session, repeat with that session. | A valid session reconnects with the same member. An expired session opens the profile choice for that server. Record which case you exercised. |
 | W5 · Identity change | Change the certificate on a disposable test server after saving its original identity. Try manual and preferred sign-in. | Both stop. Review the change and choose **Stay disconnected**. The original identity remains trusted. |
@@ -165,7 +169,7 @@ For P1–P3, connect using the device profile and choose a test membership whose
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| P1 · Open the card | Open the bottom-left avatar by click, Enter and Space. In compact chat, open **Channels** to reach the rail. Try Escape, clicking outside and opening the device profile editor. | On builds containing #70, the card shows the community, profile name, server username and a named device profile link. On alpha.2 the editor opens through **Profile settings**. A profile without a photo shows its first initial. Dismissing the card or closing its settings returns focus to the avatar. |
+| P1 · Open the card | Open the bottom-left avatar by click, Enter and Space. If the list is hidden, open **Channels** to reach the rail. Try Escape, clicking outside and opening the device profile editor. | On builds containing #70, the card shows the community, profile name, server username and a named device profile link. On alpha.2 the editor opens through **Profile settings**. A profile without a photo shows its first initial. Dismissing the card or closing its settings returns focus to the avatar. |
 | P2 · Save and replace | Change the profile name, choose a local JPG, PNG or WebP and select **Save profile**. Close Settings and inspect the rail and card. Replace the photo and save again. Quit fully and reopen. | The editor confirms **Profile saved.** The rail, card and editor show the latest saved photo after restart. Your existing messages, server username and role still belong to the same server membership. |
 | P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, check the preview, confirm **Remove photo** and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
 | P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
@@ -440,7 +444,7 @@ before MIC1. Run at **760 × 600** and **1440 × 900** on each desktop.
 
 ## Mac and Windows · identify the profile in the avatar card
 
-Run these checks on a build containing [#70](https://github.com/tommyri/sideband/issues/70). Use a device profile and a second profile with distinct names and distinct usernames on one test server. Repeat at **760 × 600** and **1440 × 900**. In compact chat, open **Channels** to reach the rail.
+Run these checks on a build containing [#70](https://github.com/tommyri/sideband/issues/70). Use a device profile and a second profile with distinct names and distinct usernames on one test server. Repeat at **760 × 600** and **1440 × 900**. If the list is hidden, open **Channels** to reach the rail.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
@@ -568,7 +572,7 @@ Use disposable profiles. Keep codes, keys and backup contents out of the results
 
 ## Mac and Windows · Find Help in Settings
 
-Run on a build containing [#74](https://github.com/tommyri/sideband/issues/74), on each desktop at **760 × 600** and **1440 × 900**. In compact chat, open **Channels** to reach the rail. Run each check once with the mouse and once with the keyboard. Open **Settings → Help**, Tab to an action and press Enter on the item.
+Run on a build containing [#74](https://github.com/tommyri/sideband/issues/74), on each desktop at **760 × 600** and **1440 × 900**. If the list is hidden, open **Channels** to reach the rail. Run each check once with the mouse and once with the keyboard. Open **Settings → Help**, Tab to an action and press Enter on the item.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
@@ -580,12 +584,12 @@ Run on a build containing [#74](https://github.com/tommyri/sideband/issues/74), 
 
 ## Mac and Windows · bundled Inter font
 
-Run on builds containing [#76](https://github.com/tommyri/sideband/issues/76), with both computers on the same server so they show the same channels and messages. Check at **760 × 600**, the minimum window size, and at **1440 × 900**. If the display can't fit 1440 × 900, use the closest size and record it. Record the Windows version and display scale. The browser suite only checks that Chromium renders the bundled font. These checks cover WKWebView on the Mac and WebView2 on Windows. Use a voice room with a long name, such as **Field recording and late-night listening with the whole production crew**.
+Run on builds containing [#76](https://github.com/tommyri/sideband/issues/76), with both computers on the same server so they show the same channels and messages. Check at **760 × 600** and at **1440 × 900**. If the display can't fit 1440 × 900, use the closest size and record it. Record the Windows version and display scale. The browser suite only checks that Chromium renders the bundled font. These checks cover WKWebView on the Mac and WebView2 on Windows. Use a voice room with a long name, such as **Field recording and late-night listening with the whole production crew**.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
 | FT1 · Compare headings | On each computer, open the long-named room’s chat and then the **general** channel. Place the two windows side by side, at the same size, and compare them with the FigCraft frames. Look at the room heading, **Join voice** and the channel heading. | Both computers use the same typeface as FigCraft. Long names truncate in the header and the full name appears on hover. Room names are bold and section headings semibold, with matching weight on both computers. Neither window falls back to San Francisco or Segoe UI. |
-| FT2 · Compare labels | In compact chat, open **Channels**. At 1440 × 900, use the sidebar. Compare the server name, the channel and room labels, the voice dock buttons and a Settings footer such as **Cancel** and **Save shortcuts**. | Labels wrap or shorten with an ellipsis at the same point on both computers. No button label wraps, clips or overflows its control. |
+| FT2 · Compare labels | Use the sidebar at both sizes. Compare the server name, the channel and room labels, the voice dock buttons and a Settings footer such as **Cancel** and **Save shortcuts**. | Labels wrap or shorten with an ellipsis at the same point on both computers. No button label wraps, clips or overflows its control. |
 | FT3 · Wrap a message | Send: `Bring the field recorder, two spare batteries and the long XLR cable. We meet by the north entrance at seven, walk to the reeds, and record until the light goes.` Then send ``*soft* **loud** `code` Привет 你好 👋``. | The long message breaks at the same words on both computers at each size. *soft* is a true italic and **loud** is bold. `code` uses a monospace font. The Cyrillic matches the surrounding text. The Chinese and the emoji come from system fonts and show no empty boxes. |
 | FT4 · Ignore an installed Inter | Repeat FT1 on a computer or spare OS account with a different Inter installed, such as the Google Fonts version. Record **Not run** if you have none. | The headings break at the same words as on a computer without Inter installed. |
 
@@ -642,11 +646,11 @@ Start on a Windows gaming PC. Use two accounts on separate computers with matchi
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| WS1 · Join | Mute before joining. Open a room once, then choose **Join voice**. Repeat using a desktop double-click. Test deafen separately. | One click opens chat without switching audio. A fresh join shows people with chat closed. Confirm mute and deafen with the other person. |
-| WS2 · Return | Scroll up in room chat and start a reply. Open Members and Search, read a result, then reopen chat. Browse a different channel and click the connected room. | The call continues. The draft, reading position and last panel survive. Repeat with the panel closed. |
+| WS1 · Join | Mute before joining. Open a room once, then choose **Join voice**. Repeat using a desktop double-click. Test deafen separately. | One click opens chat without switching audio. A fresh join keeps the chat in the main area, and **Show people in voice** shows everyone in its place. In a wide window, **Room chat** then opens it beside them. Confirm mute and deafen with the other person. |
+| WS2 · Return | Scroll up in room chat and start a reply. Open Members and Search, read a result, then reopen chat. Browse a different channel and click the connected room. | The call continues. The draft, reading position and last panel survive. Repeat with **Show people in voice** and the panel closed. |
 | WS3 · Share | Share a window, then a display. Open and dismiss the local preview. Have a friend send test messages just before starting, during capture, while paused and while changing sources. Stop and try again with previews disabled. | No self-subscription or extra audio. The viewer sees no automatic Sideband message text during capture. Unread counts work. Pausing clears the picture and sound. Stopping restores the prior preference without replaying alerts. |
 | WS4 · Watch | Move the pointer over live video after three idle seconds. Try keyboard focus and an open menu. Collapse the people strip, switch between streams, enter and exit Cinema and fullscreen, then browse away and return. | Controls reappear over native video and stay while in use. Check picture bounds, audio sync, mini player, stream choice and panel restoration. |
-| WS5 · Resize | Repeat at 760 × 600 and 1440 × 900, with 125% interface size and reduced motion. Move between monitors with different scales if available. | Compact navigation opens chat with one click. **Join voice**, Send, mute, pause and stop remain reachable. Video stays within its bounds as panels and alerts change. |
+| WS5 · Resize | Repeat at 760 × 600 and 1440 × 900, with 125% interface size and reduced motion. Move between monitors with different scales if available. | Channels stays beside the chat at 760 × 600. **Join voice**, Send, mute, pause and stop remain reachable. Video stays within its bounds as panels and alerts change. |
 | WS6 · Scrollbars and panel edges | On Windows and Mac, in dark and light, scroll a long chat, channel list and settings page. Hover and drag each scrollbar. Then hover the edge of Channels and Members, drag it, and reach it with Tab. | Scrollbars are slim pills without a track and grow a little under the pointer. Panel handles stay hidden until hover or focus. Dragging the channel list's scrollbar never resizes the panel. |
 
 ## Run record

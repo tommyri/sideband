@@ -97,10 +97,13 @@ export function PanelButtons({
 
 type Props = Controls & {
   compact: boolean
+  inert?: boolean
   server: string
   view: ServerView
   members: ReactNode
   roomChat: ReactNode
+  /** The people or a picture fill the main area. Chat moves beside them by itself. */
+  staged?: boolean
   /** The app beside chat. Any other panel covers it for as long as it is open. */
   app?: InstalledApp
   closeApp?: () => void
@@ -117,10 +120,12 @@ function PanelHost({
   setPanel,
   connected,
   compact,
+  inert = false,
   server,
   view,
   members,
   roomChat,
+  staged = false,
   app,
   closeApp,
   openAppRoom,
@@ -145,6 +150,7 @@ function PanelHost({
   const aside = useRef<HTMLElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const previous = useRef<PanelKind | null>(null)
+  const previousStage = useRef(staged)
   const roster = useRef<HTMLDivElement>(null)
   const positions = useRef(new Map<string, number>())
   const rosterKey = view.directMessages.find((dm) => dm.id === selected)?.id ?? 'server'
@@ -155,6 +161,10 @@ function PanelHost({
   useLayoutEffect(() => {
     const before = previous.current
     previous.current = panel
+    const moved = previousStage.current !== staged
+    previousStage.current = staged
+    // Keep focus on what moved the chat.
+    if (moved && (panel === 'chat' || before === 'chat')) return
     if (panel) {
       const field =
         panel === 'search'
@@ -167,7 +177,7 @@ function PanelHost({
     } else if (before && !back && !document.querySelector('dialog[open]')) {
       document.getElementById('workspace-toggle-' + before)?.focus({ preventScroll: true })
     }
-  }, [panel, back])
+  }, [panel, back, staged])
 
   useEffect(() => {
     if (!panel) return
@@ -203,6 +213,7 @@ function PanelHost({
         data-panel={shown}
         ref={aside}
         hidden={!shown}
+        inert={inert}
         aria-labelledby="workspace-panel-title"
         style={
           { '--workspace-panel-width': shown ? widths[shown] + 'px' : undefined } as CSSProperties

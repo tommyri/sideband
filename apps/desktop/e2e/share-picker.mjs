@@ -257,6 +257,7 @@ export async function checkLiveQuality(page, url) {
   assert.match(await quality.innerText(), /1440p · 30/)
   await button('Share').click()
   await button('Stop sharing').waitFor()
+  await button('People in voice').click()
   await button('Preview').waitFor()
   assert.deepEqual(await page.evaluate(() => window.placements), {})
   await button('Preview').click()

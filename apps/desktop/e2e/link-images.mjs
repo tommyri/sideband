@@ -1,3 +1,4 @@
+import { foldChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -435,6 +436,7 @@ export async function checkLinkDetails(page, url, openGeneral) {
   const start = async (search) => {
     await page.goto(`${url}/?${new URLSearchParams(search)}`)
     await openGeneral(page)
+    await foldChannels(page)
     await page.getByText('We can do this.').waitFor()
   }
   const shot = async (name) => {
@@ -595,6 +597,7 @@ export async function checkGameLinks(page, url, openGeneral) {
   const start = async (links) => {
     await page.goto(`${url}/?${new URLSearchParams({ links })}`)
     await openGeneral(page)
+    await foldChannels(page)
     const last = cards.nth(links.split(' ').length - 1)
     await last.locator('.link-art img').waitFor()
   }
@@ -694,6 +697,7 @@ export async function checkMediaLinks(page, url, openGeneral) {
   const start = async (search) => {
     await page.goto(`${url}/?${new URLSearchParams(search)}`)
     await openGeneral(page)
+    await foldChannels(page)
     await page.getByText('Where are we meeting tomorrow? 12').waitFor()
   }
   const shot = async (name) => {
@@ -852,6 +856,7 @@ export async function checkLinkImages(page, url, openGeneral) {
   const start = async (search) => {
     await page.goto(`${url}/?${new URLSearchParams(search)}`)
     await openGeneral(page)
+    await foldChannels(page)
     await page.getByText('We can do this.').waitFor()
   }
   const line = (...parts) => viewer.locator('.link-viewer-details').getByText(parts.join(''))

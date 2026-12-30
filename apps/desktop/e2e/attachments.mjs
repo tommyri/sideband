@@ -1,3 +1,4 @@
+import { foldChannels, openChannels } from './channels.mjs'
 import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
@@ -215,7 +216,7 @@ export async function checkAttachments(page, url, openGeneral) {
   const compact = page.viewportSize().width <= 900
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const channels = async () => {
-    if (compact) await button('Channels').click()
+    await openChannels(page)
   }
   const shot = async (state) => {
     if (!process.env.UPLOAD_SHOT) return
@@ -243,6 +244,7 @@ export async function checkAttachments(page, url, openGeneral) {
   }
   await page.goto(url + '/?files=gallery')
   await openGeneral(page)
+  await foldChannels(page)
   const gallery = page.locator('.chat-gallery')
   await page.waitForFunction(() => window.previews.length >= 3)
   assert.deepEqual(await page.evaluate(() => window.previews.sort()), [
@@ -326,12 +328,12 @@ export async function checkAttachments(page, url, openGeneral) {
   assert.equal(await page.evaluate(() => window.previews.length), 3)
   await channels()
   await button(compact ? 'Show Green Room' : 'Open Green Room chat').click()
-  if (compact) await button('Room chat').click()
+  await foldChannels(page)
   await page.waitForFunction(() => document.querySelector('video')?.poster)
   const video = page.locator('video')
   assert.equal(await video.evaluate((el) => el.paused && el.controls), true)
   const width = (await video.boundingBox()).width
-  if (compact) assert.ok(width > 150 && width <= 382)
+  if (compact) assert.ok(width > 382 && width <= 512)
   else assert.equal(width, 512)
   assert.deepEqual(await page.evaluate(() => window.previews.at(-1)), ['movie', 'video'])
   await button('Play Rehearsal.webm').click()
@@ -341,7 +343,6 @@ export async function checkAttachments(page, url, openGeneral) {
   await page.evaluate(() => document.exitFullscreen())
   await stage()
   await clearUpload()
-  if (compact) await button('Close room chat').click()
   await channels()
   await button('Direct messages').click()
   await button('Open direct message Mina').click()
@@ -364,6 +365,7 @@ export async function checkAttachments(page, url, openGeneral) {
 
   await page.goto(url + '/?files=uploads')
   await openGeneral(page)
+  await foldChannels(page)
   await gallery.locator('img').nth(2).waitFor()
   await stage(Math.round(2.4 * 1024 * 1024))
   await staged.getByText('Breakdown.pdf · 2.4 MiB').waitFor()
@@ -384,6 +386,7 @@ export async function checkAttachments(page, url, openGeneral) {
 
   await page.goto(url + '/?files=failures')
   await openGeneral(page)
+  await foldChannels(page)
   await page.getByText('This video can’t play on this device.').waitFor()
   await button('Download', card).click()
   await card.getByText('This file has expired or was removed.').waitFor()
@@ -403,6 +406,7 @@ export async function checkAttachments(page, url, openGeneral) {
   await button('Close settings').click()
   await page.goto(url)
   await openGeneral(page)
+  await foldChannels(page)
   const manual = gallery.getByRole('button', { name: /Load image/ })
   await manual.first().waitFor()
   assert.deepEqual(await page.evaluate(() => window.previews), [])
