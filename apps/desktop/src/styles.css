@@ -71,6 +71,7 @@
   --voice-tint: #1d3937;
   --alert: #ffaba5;
   --rose-tint: #432a30;
+  --scroll-thumb: color-mix(in srgb, var(--muted) 55%, transparent);
 }
 
 /* Root scope also covers portals, popovers and native form controls. */
@@ -95,6 +96,7 @@
   --voice-tint: #d8eee8;
   --alert: #862c34;
   --rose-tint: #f7e1e1;
+  --scroll-thumb: color-mix(in srgb, var(--muted) 70%, transparent);
 }
 
 /* `data-scheme` shows one element in the other scheme, for previews. */
@@ -106,6 +108,33 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* A slim pill without a track or arrows, in every window. WebKit on macOS
+   before 26.2 has no `scrollbar-color`, and setting it or `scrollbar-width`
+   turns these rules off in WebView2, so don't add either to a scroll area.
+   High contrast keeps the system scrollbars. */
+@media (forced-colors: none) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 32px;
+    min-width: 32px;
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: var(--scroll-thumb) content-box;
+  }
+  /* The pill widens inside the same 10 px, so nothing beside it moves. */
+  ::-webkit-scrollbar-thumb:is(:hover, :active) {
+    border-width: 2px;
+    background-color: var(--muted);
+  }
 }
 
 html,
@@ -233,7 +262,6 @@ textarea:focus-visible {
   overflow-y: auto;
   padding-block: 4px;
   align-self: stretch;
-  scrollbar-width: thin;
 }
 
 .server-button {
@@ -367,8 +395,6 @@ textarea:focus-visible {
 .event-list {
   min-height: 0;
   overflow: auto;
-  scrollbar-color: var(--border) transparent;
-  scrollbar-width: thin;
 }
 
 .channel-scroll {
