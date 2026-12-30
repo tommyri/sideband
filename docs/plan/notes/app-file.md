@@ -13,6 +13,16 @@ What is in the one file that an app comes as, for [#87](https://github.com/tommy
 The first time, it makes your key in `~/.sideband/app-author.pem`. **Keep that file, and don't share it.** Use
 `--key` for another place. Give each update a new version.
 
+[Krillion's own file](../../../examples/apps/krillion/README.md) is in the repository for others to download. After a
+change to it, give `app.json` a new version. Whoever has its key then makes the file:
+
+```sh
+node scripts/app-file.mjs examples/apps/krillion --key <its key> --out examples/apps/krillion/krillion.sideband
+```
+
+`scripts/app-file.test.mjs` checks the signature, the author's key, and that a file with the same version has the
+same content as the folder. The key itself never goes in the repository.
+
 **Built on 29 December 2026.** The server checks and keeps it, and people install it on the
 [Apps page](../07-sideband-apps.md#managing-apps).
 

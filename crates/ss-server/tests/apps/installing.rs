@@ -29,6 +29,11 @@ pub(crate) fn file(rules: &Value) -> Vec<u8> {
     signed(&app, MINA)
 }
 
+/// The first version of an app that [`World::updates`] can update.
+pub(crate) fn first(rules: &Value) -> Vec<u8> {
+    signed(&parts(rules), MINA)
+}
+
 fn parts(rules: &Value) -> Value {
     json!({
         "id": "krillion", "version": "1.0", "author": "Mina", "rules": rules,
@@ -87,6 +92,17 @@ impl Answer {
 }
 
 impl World {
+    /// Gives an app from [`first`] new rules, in version 1.1.
+    pub(crate) async fn updates(&self, app: Id, new: &Value) {
+        let mut new = parts(new);
+        new["version"] = json!("1.1");
+        let path = format!("/{app}/file?revision=2");
+        let done = self
+            .http(&self.owner, "PUT", &path, signed(&new, MINA))
+            .await;
+        assert_eq!(done.status, StatusCode::NO_CONTENT);
+    }
+
     async fn http(&self, who: &Account, method: &str, path: &str, file: Vec<u8>) -> Answer {
         self.http_with(who, method, path, file, None).await
     }
@@ -266,6 +282,13 @@ async fn an_app_comes_changes_and_goes() {
             "app.delete"
         ]
     );
+}
+
+#[tokio::test]
+async fn the_krillion_that_others_download_installs() {
+    let world = World::new().await;
+    let file = include_bytes!("../../../../examples/apps/krillion/krillion.sideband").to_vec();
+    let _ = world.http(&world.owner, "POST", "", file).await.id();
 }
 
 #[tokio::test]

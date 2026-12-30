@@ -22,6 +22,7 @@ import { draftKey, readDraftText, updateDraft } from '../../chat/navigation'
 import { appPage } from '../../channels/workspace'
 import { AdminSurface } from '../../settings/AdminSurface'
 import { useVoiceStore } from '../../voice/store'
+import { closeSettings } from '../../settings/navigation'
 import { useAdminChanges } from '../useAdminChanges'
 import { interruption, useOutcome, useWrite } from '../useWrite'
 import { AppCards } from './AppCards'
@@ -293,6 +294,12 @@ export function AppManager({
     !asking &&
     (page.kind === 'list' || (page.kind === 'manage' && !isEdited(page.id)))
 
+  /** Shows what is behind. This page can be open on top of Settings. */
+  function leave() {
+    close()
+    closeSettings()
+  }
+
   function open({ id, places }: ServerApp) {
     const { select, selected } = useVoiceStore.getState()
     if (places.includes('room')) select(server, appPage(id))
@@ -302,7 +309,7 @@ export function AppManager({
       if (texts[0] && !texts.some((channel) => channel.id === selected[server]))
         select(server, texts[0].id)
     }
-    close()
+    leave()
   }
 
   /** Writes the message, but leaves sending it to them. */
@@ -313,7 +320,7 @@ export function AppManager({
     const text = `${name} is here! You’ll find it below the channels.`
     updateDraft(key, { text: before ? `${before}\n${text}` : text })
     useVoiceStore.getState().select(server, general.id)
-    close()
+    leave()
   }
 
   const says = lost

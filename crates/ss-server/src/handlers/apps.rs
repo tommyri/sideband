@@ -21,7 +21,7 @@ use super::{CommandReply, Error, moderation::require_no_timeout};
 use crate::{
     apps::{
         App, KEPT_MS,
-        change::{Change, Changing, MAX_APP, MAX_CHANGES},
+        change::{Change, Changing, Joined, MAX_APP, MAX_CHANGES, join_chat},
         file::{self, AppFile, Problem},
         may_use,
         post::Posts,
@@ -38,6 +38,15 @@ use crate::{
     perms::{AppRoom, PermissionService},
     registry::ConnectionRegistry,
 };
+
+/// Lets members read a chat, once it is saved and with the writer still held.
+fn let_in(perms: &PermissionService, app: App, chat: &Joined) {
+    let room = AppRoom {
+        only_for: app.only_for,
+        opens: chat.opens,
+    };
+    perms.set_app_chat(chat.channel, &chat.members, room);
+}
 
 const UNKNOWN: Error = Error::NotFound("unknown app");
 const CHANGED: Error = Error::Conflict("someone changed this app first");
@@ -194,11 +203,7 @@ impl Apps {
             // With the writer held, so what is patched is never older than
             // what is there.
             if let Some(chat) = joined {
-                let room = AppRoom {
-                    only_for: app.only_for,
-                    opens: chat.opens,
-                };
-                perms.set_app_chat(chat.channel, &chat.members, room);
+                let_in(&perms, app, &chat);
             }
             watches.touch(id);
             Ok(())
@@ -286,7 +291,12 @@ impl Apps {
             "name": file.rules.name, "from": before.version, "version": file.version,
         });
         audit(&mut tx, Some(actor), "app.update", id, &details).await?;
+        let app = App::load(&mut tx, id).await?.ok_or(UNKNOWN)?;
+        let joined = Box::pin(join_chat(&mut tx, &app, self.watches.now())).await?;
         tx.commit().await.map_err(db::Error::from)?;
+        if let Some(chat) = joined {
+            let_in(&self.perms, app, &chat);
+        }
         self.changed(id);
         Ok(())
     }

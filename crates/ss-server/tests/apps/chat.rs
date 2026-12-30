@@ -206,6 +206,51 @@ async fn it_opens_with_what_you_add_and_for_everyone_when_the_round_closes() {
 }
 
 #[tokio::test]
+async fn an_update_that_adds_it_lets_in_those_who_had_added_theirs() {
+    let world = World::new().await;
+    let owen_account = world.member("owen").await;
+    let mut alex = world.sign_in(&world.owner).await;
+    let mut mina = world.joins("mina").await;
+    let mut owen = world.sign_in(&owen_account).await;
+    let app = world
+        .server
+        .install_app(world.owner.id, installing::first(&krillion()), None, None)
+        .await
+        .unwrap();
+    for device in [&mut alex, &mut mina, &mut owen] {
+        device.watch(app, 1, None).await;
+    }
+    for device in [&mut alex, &mut mina] {
+        device
+            .add(app, Some(TODAY), "dives", &dive(612))
+            .await
+            .unwrap();
+    }
+
+    world.updates(app, &talking()).await;
+    for device in [&mut alex, &mut mina] {
+        device.until(|shown| shown.chat.is_some()).await;
+    }
+    let chat = mina.chat();
+    assert_eq!(alex.chat(), chat);
+    mina.says(chat, "At last", None).await.unwrap();
+    assert_eq!(alex.heard().await, ["At last"]);
+
+    // Owen hasn't dived, so the seal holds.
+    owen.watch(app, 2, None).await;
+    assert!(owen.shown[&2].chat.is_none());
+    assert_eq!(owen.heard().await, Vec::<String>::new());
+    let path = format!("channels/{chat}/messages");
+    assert_eq!(
+        world.get(&owen_account, &path).await.0,
+        StatusCode::NOT_FOUND
+    );
+    owen.add(app, Some(TODAY), "dives", &dive(1)).await.unwrap();
+    owen.until(|shown| shown.chat.is_some()).await;
+    assert_eq!(owen.chat(), chat);
+}
+
+#[tokio::test]
 async fn it_goes_and_comes_back_with_the_app_and_the_role() {
     let world = World::new().await;
     let account = world.member("mina").await;

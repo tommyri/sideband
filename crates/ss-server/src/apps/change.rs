@@ -126,6 +126,68 @@ impl Changing<'_> {
     }
 }
 
+/// Lets everyone who has added to the list that the chat follows into the chat
+/// of the open round, and makes it for the first of them. An app can get its
+/// chat in an update, when some have added theirs already.
+pub(crate) async fn join_chat(
+    conn: &mut SqliteConnection,
+    app: &App,
+    now: i64,
+) -> Result<Option<Joined>, Error> {
+    let (Some(chat), Some(rounds)) = (&app.rules.chat, &app.rules.round) else {
+        return Ok(None);
+    };
+    let Some(list) = app.rules.lists.get(&chat.follows) else {
+        return Ok(None);
+    };
+    let open = rounds.open_at(now);
+    let round = open.day.to_string();
+    let place = Place {
+        app: app.id,
+        list: &chat.follows,
+        round: &round,
+    };
+    let added = apps::adders(conn, place).await?;
+    let Some(&(first, _)) = added.first() else {
+        return Ok(None);
+    };
+    let opens = if list.see.sealed() { open.closes } else { 0 };
+    let channel = if let Some(channel) = channels::app_chat(conn, app.id, &round).await? {
+        channel
+    } else {
+        let new = NewChannel {
+            id: Id::generate(),
+            kind: ChannelKind::App,
+            name: chat.name.clone(),
+            topic: None,
+            parent_id: None,
+            position: 0,
+            voice_profile: None,
+            voice_bitrate: None,
+            user_limit: None,
+            created_by: first,
+        };
+        let channel = channels::insert(conn, new).await?.id;
+        channels::mark_app_chat(conn, channel, app.id, &round, opens).await?;
+        channel
+    };
+    let mut members = channels::members(conn, channel).await?;
+    // The same rule as for what the others added.
+    if sees_others(list, false, true) {
+        for (user, _) in added {
+            if !members.contains(&user) {
+                channels::add_member(conn, channel, user).await?;
+                members.push(user);
+            }
+        }
+    }
+    Ok(Some(Joined {
+        channel,
+        members,
+        opens,
+    }))
+}
+
 impl<'a> Applying<'a> {
     /// Whether there is room for what has grown. What shrinks always fits.
     async fn fits(&mut self) -> Result<(), Error> {
@@ -235,69 +297,18 @@ impl<'a> Applying<'a> {
                 error => error.into(),
             })?;
         set_pointers(self.by.conn, self.by.app, name, id, &new).await?;
-        Box::pin(self.join_chat(name, list, round)).await?;
+        if self
+            .by
+            .app
+            .rules
+            .chat
+            .as_ref()
+            .is_some_and(|chat| chat.follows == name)
+        {
+            self.joined = Box::pin(join_chat(self.by.conn, self.by.app, self.by.now)).await?;
+        }
         self.added.insert(name.to_owned());
         *self.grown.entry(user).or_default() += bytes(&text);
-        Ok(())
-    }
-
-    /// Lets whoever added to the list that the chat follows into it, and makes
-    /// the chat for the first of them.
-    async fn join_chat(&mut self, name: &str, list: &List, round: &str) -> Result<(), Error> {
-        let rules = &self.by.app.rules;
-        let (Some(chat), Some(rounds)) = (&rules.chat, &rules.round) else {
-            return Ok(());
-        };
-        if chat.follows != name {
-            return Ok(());
-        }
-        let opens = if list.see.sealed() {
-            rounds.open_at(self.by.now).closes
-        } else {
-            0
-        };
-        let (app, user) = (self.by.app.id, self.by.user);
-        let known = channels::app_chat(self.by.conn, app, round).await?;
-        let channel = if let Some(channel) = known {
-            channel
-        } else {
-            let new = NewChannel {
-                id: Id::generate(),
-                kind: ChannelKind::App,
-                name: chat.name.clone(),
-                topic: None,
-                parent_id: None,
-                position: 0,
-                voice_profile: None,
-                voice_bitrate: None,
-                user_limit: None,
-                created_by: user,
-            };
-            let channel = channels::insert(self.by.conn, new).await?.id;
-            channels::mark_app_chat(self.by.conn, channel, app, round, opens).await?;
-            channel
-        };
-        let mut members = channels::members(self.by.conn, channel).await?;
-        // The same rule as for what the others added. An app that gets its
-        // chat in an update has some who added theirs before.
-        if sees_others(list, false, true) {
-            let place = Place {
-                app,
-                list: name,
-                round,
-            };
-            for (user, _) in apps::adders(self.by.conn, place).await? {
-                if !members.contains(&user) {
-                    channels::add_member(self.by.conn, channel, user).await?;
-                    members.push(user);
-                }
-            }
-        }
-        self.joined = Some(Joined {
-            channel,
-            members,
-            opens,
-        });
         Ok(())
     }
 
