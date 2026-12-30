@@ -30,6 +30,16 @@ export function canEdit(message: BridgeMessage, own: string | null, now = Date.n
     now - message.createdAt < 7 * 86400_000
   )
 }
+/** The first message after `seen` that someone else wrote, or -1. */
+export function firstNew(
+  messages: readonly BridgeMessage[],
+  seen: string | null,
+  own: string | null,
+) {
+  return messages.findIndex(
+    (m) => !m.deleted && (seen === null || m.id > seen) && (own === null || m.authorId !== own),
+  )
+}
 export function atBottom(element: HTMLElement) {
   return element.scrollHeight - element.scrollTop - element.clientHeight <= 8
 }

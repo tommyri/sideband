@@ -54,7 +54,7 @@ import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
 import { checkRicherChat } from './richer-chat.mjs'
-import { checkFollowing, checkFollowingPastNotice } from './following.mjs'
+import { checkFollowing, checkFollowingPastNotice, checkNewLine } from './following.mjs'
 import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
@@ -121,6 +121,12 @@ for (const viewport of [
       'http://127.0.0.1:' + server.httpServer.address().port,
       openGeneral,
     )
+  })
+  test(`the New messages line goes once it has been seen at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkNewLine(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
   })
   test(`cards in posts at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

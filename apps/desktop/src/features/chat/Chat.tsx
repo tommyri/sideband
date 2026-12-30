@@ -27,6 +27,7 @@ import {
   useChatNavigation,
 } from './navigation'
 import { discardEdit, openEdit, setEditAside, useOpenEdit } from './edits'
+import { useNewLine } from './useNewLine'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
 import {
@@ -121,7 +122,7 @@ export function Chat({
   const [pendingJump, setPendingJump] = useState<string | null>(null)
   const [focusedMessage, setFocusedMessage] = useState<string | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
-  const initialRead = useRef<string | null | undefined>(undefined)
+  const opened = useRef(false)
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
@@ -290,9 +291,19 @@ export function Chat({
       element?.scrollTop ?? 0,
     )
   }, [messages, latest, pendingJump, position, virtual, noteReading, viewing])
+  const firstNew = useNewLine({
+    messages,
+    own,
+    lastRead: view?.lastRead,
+    latest,
+    settled: connected && !loading,
+    viewing,
+    scroll,
+    reading,
+  })
   useLayoutEffect(() => {
-    if (view && initialRead.current === undefined) {
-      initialRead.current = view.lastRead
+    if (view && !opened.current) {
+      opened.current = true
       const anchor = position?.current
       const index = anchor ? view.messages.findIndex((m) => m.id === anchor.id) : -1
       if (index >= 0 && anchor) {
@@ -467,13 +478,6 @@ export function Chat({
     emoji: emojiSet,
     refresh,
   })
-  const firstUnread = messages.findIndex(
-    (m) =>
-      // Your own notes are never new to you.
-      !ownConversation &&
-      initialRead.current !== undefined &&
-      (initialRead.current === null || m.id > initialRead.current),
-  )
   return (
     <section className="chat" aria-label={`Messages in ${name}`}>
       {(loading || hasOlder || !bottom || !latest) && (
@@ -571,7 +575,8 @@ export function Chat({
             }
           }
           if (position) {
-            const offset = virtual.scrollOffset ?? 0
+            // The virtualizer can hear of this scroll after we do.
+            const offset = element?.scrollTop ?? 0
             const row = virtual.getVirtualItemForOffset(offset)
             position.current =
               row && !reading.current.end
@@ -654,7 +659,10 @@ export function Chat({
                     </time>
                   </div>
                 )}
-                {row.index === firstUnread && <div className="chat-unread">New messages</div>}
+                {/* Your own notes are never new to you. */}
+                {row.index === firstNew && !ownConversation && (
+                  <div className="chat-unread">New messages</div>
+                )}
                 <div className="message-content">
                   {!group && (
                     <>

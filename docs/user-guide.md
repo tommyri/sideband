@@ -1096,6 +1096,11 @@ replace the newer version. Files you were uploading for a new message keep
 uploading while you edit. Saving an edit keeps your place in the conversation;
 sending a new message takes you to the newest one.
 
+A **New messages** line shows where the messages you missed begin. It goes
+away about three seconds after you’ve seen both the line and the newest
+message, or as soon as you send one. It waits while Sideband is in the
+background or you’re reading further up. Messages you watch arrive get no line.
+
 Choose **Members** in the conversation header to see the server roster or
 the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
