@@ -426,7 +426,6 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
     display: inline;
   }
   .conversation-toolbar .workspace-panel-toggle[data-kind='chat'] {
-    min-width: 152px;
     gap: 12px;
   }
 }
