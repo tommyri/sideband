@@ -163,6 +163,10 @@ pub struct AppEntryView {
 pub enum AppChangeInput {
     Add {
         list: String,
+        /// Chosen by whoever may have to send it again: the same id is never
+        /// saved twice. It must be random. Without it, one is made here.
+        #[ts(optional)]
+        id: Option<String>,
         #[ts(type = "Record<string, unknown>")]
         item: Map<String, Value>,
     },
@@ -401,18 +405,19 @@ pub async fn watch_apps(state: State<'_, AppState>, server_id: String) -> Result
     client.watch_apps(v1::WatchApps {}).await.map_err(api_error)
 }
 
-/// Follow what an app keeps, in the open round.
+/// Follow what an app keeps: in the open round, or in the one of `round`.
 #[tauri::command]
 pub async fn watch_app(
     state: State<'_, AppState>,
     server_id: String,
     app_id: String,
     watch_id: u32,
+    round: Option<String>,
 ) -> Result<(), ApiError> {
     let command = v1::WatchApp {
         app_id: wire_id(&app_id)?,
         watch_id,
-        round: None,
+        round,
     };
     let client = client(&state, &server_id)?;
     client.watch_app(command).await.map_err(api_error)
@@ -453,14 +458,19 @@ pub async fn change_app(
 fn app_change(change: AppChangeInput) -> Result<v1::AppChange, ApiError> {
     use v1::app_change::Change;
     let change = match change {
-        AppChangeInput::Add { list, item } => {
-            // Not a ULID made in the usual way, which would tell the time.
-            let mut id = [0; 16];
-            getrandom::fill(&mut id)
-                .map_err(|_| ApiError::new("random", "This computer has no random numbers."))?;
+        AppChangeInput::Add { list, id, item } => {
+            let id = if let Some(id) = id {
+                wire_id(&id)?
+            } else {
+                // Not a ULID made in the usual way, which would tell the time.
+                let mut id = [0; 16];
+                getrandom::fill(&mut id)
+                    .map_err(|_| ApiError::new("random", "This computer has no random numbers."))?;
+                id.to_vec().into()
+            };
             Change::Add(v1::AppAdd {
                 list,
-                id: id.to_vec().into(),
+                id,
                 item: Value::Object(item).to_string(),
             })
         }

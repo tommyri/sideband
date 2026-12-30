@@ -139,6 +139,11 @@
       }),
     })
 
+  const own = (kind, all, name) => {
+    if (!all || !apply(hasOwnProperty, all, [name]))
+      throw 'The app has no ' + kind + ' called ' + name + '.'
+    return all[name]
+  }
   const answer = (question) => {
     if (broken) throw broken
     switch (question.kind) {
@@ -152,10 +157,15 @@
         return app.view(question.data)
       case 'act': {
         const { actions } = app
-        if (!actions || !apply(hasOwnProperty, actions, [question.name]))
-          throw 'The app has no action called ' + question.name + '.'
+        own('action', actions, question.name)
         return actions[question.name](question.data, question.value)
       }
+      case 'form': {
+        const { check, ...form } = own('form', app.forms, question.name)
+        return { ...form, check: typeof check === 'function' }
+      }
+      case 'check':
+        return own('form', app.forms, question.name).check(question.value, question.data)
     }
   }
   let reply

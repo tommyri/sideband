@@ -3,4 +3,9 @@
 /**
  * One change to what an app keeps.
  */
-export type AppChangeInput = { "kind": "add", list: string, item: Record<string, unknown>, } | { "kind": "edit", list: string, id: string, to: Record<string, unknown>, } | { "kind": "remove", list: string, id: string, };
+export type AppChangeInput = { "kind": "add", list: string, 
+/**
+ * Chosen by whoever may have to send it again: the same id is never
+ * saved twice. It must be random. Without it, one is made here.
+ */
+id?: string, item: Record<string, unknown>, } | { "kind": "edit", list: string, id: string, to: Record<string, unknown>, } | { "kind": "remove", list: string, id: string, };

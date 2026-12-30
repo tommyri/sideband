@@ -176,18 +176,23 @@ export function useApp<T>(
   useEffect(() => feed.current?.see(visible), [visible, running, stopped, app])
   useEffect(() => feed.current?.want(data), [data, running, stopped, app])
 
-  /** The changes the app wants after a press. */
-  const act = useCallback(
-    async ({ name, value }: Action) => {
+  /** Asks the app something else, outside its pictures. */
+  const question = useCallback(
+    async <A>(ask: (app: RunningApp) => Promise<A>) => {
       if (!app || !running) throw new Error('The app hasn’t started.')
       try {
-        return await running.act(name, data, value)
+        return await ask(running)
       } catch (error) {
         app.fail(running, error, false)
         throw error
       }
     },
-    [app, running, data],
+    [app, running],
   )
-  return { shown, stopped, act, startAgain: app?.startAgain }
+  /** The changes the app wants after a press. */
+  const act = useCallback(
+    ({ name, value }: Action) => question((running) => running.act(name, data, value)),
+    [question, data],
+  )
+  return { shown, stopped, act, question, startAgain: app?.startAgain }
 }

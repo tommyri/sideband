@@ -55,8 +55,8 @@ const plain = (part: Data, what: string): Raw => {
   return part
 }
 
-/** What the app wants to change after a press. */
-export function wantedChanges(changes: Data): AppChangeInput[] {
+/** What the app wants to change after a press. `newId` is for what is added first, by a form. */
+export function wantedChanges(changes: Data, newId?: string): AppChangeInput[] {
   if (changes === null) return []
   if (!Array.isArray(changes)) throw new Error('An action must return a list of changes.')
   return changes.map((change, at) => {
@@ -67,7 +67,10 @@ export function wantedChanges(changes: Data): AppChangeInput[] {
     const id = field(part, 'id')
     if (list.length !== 1 || typeof name !== 'string')
       throw new Error(`Change ${at + 1} must add, change or remove something in a list.`)
-    if (kind === 'add') return { kind, list: name, item: plain(field(part, 'item'), 'item') }
+    if (kind === 'add') {
+      const item = plain(field(part, 'item'), 'item')
+      return { kind, list: name, item, ...(newId && at === 0 && { id: newId }) }
+    }
     if (typeof id !== 'string') throw new Error(`Change ${at + 1} needs an id.`)
     if (kind === 'remove') return { kind, list: name, id }
     return { kind: 'edit', list: name, id, to: plain(field(part, 'to'), 'to') }

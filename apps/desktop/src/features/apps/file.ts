@@ -13,12 +13,15 @@ export interface Field {
   entry?: string
   rows?: string
   max?: number
+  lines?: boolean
   min?: number
   decimals?: number
   choices?: string[]
   /** The list that an `entry` is in. */
   list?: string
   of?: Record<string, Field>
+  /** What one row is called. */
+  one?: string
   count?: number
   once?: string
   optional?: boolean
@@ -35,6 +38,8 @@ export interface ListRules {
   each?: number
   once?: string
   lasts?: 'round' | 'always'
+  /** What one entry is called. */
+  one?: string
 }
 export type Who = 'owner' | 'anyone' | 'manager'
 

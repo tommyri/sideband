@@ -21,7 +21,9 @@ export function InstalledPlace({
   const connected = useAppStore(
     (s) => s.servers.find(({ id }) => id === server)?.status.kind === 'connected',
   )
-  const data = useMemo(() => ({ ...app.data, where }), [app.data, where])
+  // A card in chat always shows how things are now.
+  const { data: here, save } = (where !== 'card' && app.earlier) || app
+  const data = useMemo(() => ({ ...here, where }), [here, where])
   const adder = useVoiceStore((s) => {
     const view = app.addedBy === undefined ? undefined : s.views[server]
     return app.addedBy === view?.ownUserId
@@ -36,7 +38,9 @@ export function InstalledPlace({
       name={app.name}
       icon={<AppIcon app={app} />}
       code={app.code}
-      save={app.save}
+      save={save}
+      rules={app.rules}
+      goTo={where === 'card' ? undefined : app.goTo}
       offline={!connected}
       addedBy={
         adder && {

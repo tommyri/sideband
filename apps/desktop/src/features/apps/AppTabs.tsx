@@ -4,10 +4,13 @@ import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 export function AppTabs({
   labels,
+  start,
   end,
   children,
 }: {
   labels: string[]
+  /** What stands before the tabs. */
+  start: ReactNode
   /** What stands at the other end of the bar. */
   end: ReactNode
   /** Draws the tab that shows. */
@@ -34,6 +37,7 @@ export function AppTabs({
   return (
     <div className="app-tabs">
       <div className="app-bar">
+        {start}
         <div role="tablist" onKeyDown={keys}>
           {labels.map((label, index) => (
             <button

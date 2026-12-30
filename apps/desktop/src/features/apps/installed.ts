@@ -2,9 +2,13 @@
 // live.ts fills it, through setApps.
 import { create } from 'zustand'
 import type { Data, Raw } from './check'
+import type { Rules } from './file'
 
 /** Where an app can show. Its author picks which. */
 export type Place = 'line' | 'card' | 'beside' | 'room'
+
+/** `id` is for what is added first, so that sending it again adds nothing. */
+export type Save = (changes: Data, id?: string) => Promise<void>
 
 export interface InstalledApp {
   /** The app on this server. */
@@ -17,7 +21,13 @@ export interface InstalledApp {
   /** What the app gets to draw from. Sideband adds where it shows. */
   data: Raw
   /** Settles when the server has the changes, and fails if it doesn't. */
-  save: (changes: Data) => Promise<void>
+  save: Save
+  /** What the app says about its data. Its forms need it. */
+  rules?: Rules
+  /** The earlier round this member looks at, in every place but the channel list and chat. */
+  earlier?: { data: Raw; save: Save }
+  /** Shows the round that started on `day`, or the open one. */
+  goTo?: (day: string | null) => void
   /** The member who added it. */
   addedBy?: string
 }

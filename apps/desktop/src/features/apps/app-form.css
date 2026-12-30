@@ -1,0 +1,442 @@
+/* A form in an app: "Sealed data in apps · #243" in the FigCraft workspace. */
+.app-form {
+  width: min(480px, 100vw - 32px);
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  overflow: visible;
+}
+.app-form::backdrop {
+  background: rgb(5 8 12 / 62%);
+}
+.app-form > form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 34px);
+}
+.app-form header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 19px 14px 12px 23px;
+}
+.app-form header h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.app-form header p {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-form-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-top: -4px;
+  border-radius: 8px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.app-form-close:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.app-form-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 0 23px;
+  overflow-y: auto;
+}
+.app-form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+.app-form-fields > :is(fieldset, [data-wide]),
+.app-form-fields > label:only-child {
+  grid-column: 1 / -1;
+}
+.app-form-fields > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.app-form-fields > label > span,
+.app-form legend {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-form-fields small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.app-form-fields > label[data-switch] {
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 40px;
+}
+.app-form :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--field-height);
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+}
+.app-form textarea {
+  resize: vertical;
+}
+.app-form ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.app-form :is(input, select, textarea)[aria-invalid] {
+  border-color: var(--alert);
+}
+
+/* Rows: one line for each, and every cell can be typed in. */
+.app-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.app-form legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+.app-form ol {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+  list-style: none;
+}
+.app-form ol:empty {
+  display: none;
+}
+.app-form li {
+  display: flex;
+  align-items: stretch;
+  min-height: 36px;
+}
+.app-form li + li {
+  border-top: 1px solid var(--border);
+}
+.app-form li > span:first-child {
+  flex: none;
+  align-self: center;
+  width: 37px;
+  padding-left: 13px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.app-form li > span:not(:first-child) {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 0;
+}
+.app-form li > span:not(:first-child, :nth-child(2)) {
+  border-left: 1px solid var(--border);
+}
+.app-form li > span[data-number]:not(:first-child) {
+  flex: 0 0 72px;
+}
+.app-form li > span[data-switch]:not(:first-child) {
+  flex: 0 0 44px;
+  justify-content: center;
+}
+.app-form li :is(input:not([type='checkbox']), select) {
+  height: 100%;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: none;
+}
+.app-form li > span:nth-child(2) > input {
+  padding-left: 0;
+}
+.app-form li > span[data-number] > input {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.app-form li > .app-form-close {
+  align-self: center;
+  margin: 0 2px;
+}
+.app-form-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+/* Keeps its height, so that nothing moves when there is something to say. */
+.app-form-status {
+  min-height: 20px;
+  margin: 6px 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.app-form-status[data-tone='bad'] {
+  color: var(--alert);
+}
+.app-form-status[data-tone='good'] {
+  color: var(--mint);
+}
+
+/* Who can see it */
+.app-form-seal {
+  position: relative;
+  flex: none;
+  padding: 0 23px 20px;
+}
+.app-form-seal > :is(button, div) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 15px 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  text-align: start;
+}
+.app-form-seal > button {
+  cursor: pointer;
+}
+.app-form-seal > button:hover {
+  background: var(--panel-hover);
+}
+.app-form-seal > button > svg {
+  flex: none;
+  color: var(--secondary);
+}
+.app-form-seal > button > svg:first-child {
+  color: var(--mint);
+}
+.app-form-seal > :is(button, div) > span {
+  flex: 1;
+  min-width: 0;
+}
+.app-form-seal :is(strong, small) {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-form-seal small {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.app-form-seal > .app-form-who {
+  position: absolute;
+  right: 23px;
+  bottom: calc(100% + 8px);
+  left: 23px;
+  padding: 0 17px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-raised);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+}
+.app-form-who > h3 {
+  margin: 0;
+  padding: 13px 40px 12px 0;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.app-form-who > .app-form-close {
+  position: absolute;
+  top: 12px;
+  right: 8px;
+}
+.app-form-who > dl {
+  margin: 0;
+}
+.app-form-who > dl > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.app-form-who dt {
+  flex: 0 0 66px;
+  align-self: flex-start;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-form-who dd {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.app-form-who dl > div > span {
+  display: flex;
+}
+.app-form-who .participant-avatar {
+  --avatar-size: 26px;
+  flex: none;
+  font-size: 11px;
+}
+.app-form-who > p {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.app-form footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 18px 23px;
+  border-top: 1px solid var(--border);
+}
+.app-form footer > .app-form-more {
+  margin-right: auto;
+}
+.app-form footer > .app-button[data-main] {
+  min-width: 126px;
+}
+.app-form footer > .app-button[aria-disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+.app-form-over {
+  margin: 0;
+  padding: 0 23px 24px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+/* In a low window, short fields stand beside the rows instead of above them. */
+@media (max-height: 700px) and (min-width: 700px) {
+  .app-form:has([data-rows]) {
+    width: min(696px, 100vw - 32px);
+  }
+  .app-form-body[data-rows] {
+    position: relative;
+  }
+  .app-form-body[data-rows] > .app-form-fields {
+    grid-template-columns: 136px minmax(0, 1fr);
+    grid-auto-flow: dense;
+    align-content: start;
+  }
+  .app-form-body[data-rows] > .app-form-fields > label {
+    grid-column: 1;
+  }
+  .app-form-body[data-rows] > .app-form-fields > fieldset {
+    grid-column: 2;
+    grid-row: 1 / span 20;
+  }
+  .app-form header {
+    padding-bottom: 8px;
+  }
+  .app-form-seal {
+    padding-bottom: 12px;
+  }
+  .app-form footer {
+    padding-block: 12px;
+  }
+}
+
+/* The round that shows, with arrows to those beside it */
+.app-earlier {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+.app-bar > .app-earlier {
+  margin-right: 8px;
+}
+.app-earlier > div {
+  min-width: 118px;
+  margin-right: 6px;
+}
+.app-earlier :is(strong, span) {
+  display: block;
+}
+.app-earlier strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.app-earlier span {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 18px;
+}
+.app-earlier > button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+.app-earlier > button:hover {
+  background: var(--panel-hover);
+}
+.app-earlier > button[aria-disabled] {
+  background: none;
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Someone who has a column of their own, and two lines in a cell */
+.app-table th .app-person {
+  color: var(--text);
+}
+.app-table td > .card-column {
+  gap: 0;
+}
+.app-table td > .card-column > .card-text[data-style] {
+  margin: 0;
+}

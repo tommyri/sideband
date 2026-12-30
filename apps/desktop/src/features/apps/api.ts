@@ -14,8 +14,13 @@ export async function onAppsEvent(heard: (payload: AppsPayload) => void): Promis
 /** Those an app can be for, the highest first. */
 export const appRoles = (serverId: string) => invokeBridge<AppRole[]>('app_roles', { serverId })
 export const watchApps = (serverId: string) => invokeBridge<void>('watch_apps', { serverId })
-export const watchApp = (serverId: string, appId: string, watchId: number) =>
-  invokeBridge<void>('watch_app', { serverId, appId, watchId })
+/** Without `round`, the one that is open, also when the next one starts. */
+export const watchApp = (
+  serverId: string,
+  appId: string,
+  watchId: number,
+  round: string | null = null,
+) => invokeBridge<void>('watch_app', { serverId, appId, watchId, round })
 export const unwatchApp = (serverId: string, watchId: number) =>
   invokeBridge<void>('unwatch_app', { serverId, watchId })
 export const changeApp = (

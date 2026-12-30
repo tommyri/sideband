@@ -13,6 +13,7 @@ import {
   text,
   type Action,
   type Data,
+  type OpensForm,
   type Raw,
 } from './check'
 import { checkScene, type Scene } from './scene-format'
@@ -21,20 +22,28 @@ import { checkScene, type Scene } from './scene-format'
 export type AppPart =
   | { kind: 'text'; text: string; style: CardText }
   | { kind: 'link'; label: string; link: string }
-  | { kind: 'action'; label: string; main: boolean; action: Action }
+  | { kind: 'action'; label: string; main: boolean; action: Action | OpensForm }
   | { kind: 'row' | 'column'; parts: AppPart[] }
   | { kind: 'scene'; scene: Scene }
   | PersonPart
-  | { kind: 'tabs'; tabs: { label: string; parts: AppPart[] }[]; end: AppPart[] }
+  | {
+      kind: 'tabs'
+      tabs: { label: string; parts: AppPart[] }[]
+      start: AppPart[]
+      end: AppPart[]
+    }
+  | EarlierPart
   | TablePart
 /** `known` is what to call someone Sideband doesn't know. */
 export type PersonPart = { kind: 'person'; user: string; known: string }
+/** The name of the round that shows, with a way to those before it. */
+export type EarlierPart = { kind: 'earlier'; name: string; says: string }
 export type TablePart = {
   kind: 'table'
   title: string
   says: string
   /** The names of the columns. Without them it is a plain list. */
-  columns: string[]
+  columns: (string | PersonPart)[]
   /** All rows are equally long. */
   rows: Cell[][]
   /** The columns that hold nothing but numbers. */
@@ -44,6 +53,8 @@ export type Cell =
   | null
   | { kind: 'plain'; text: string }
   | Extract<AppPart, { kind: 'text' | 'action' | 'link' | 'person' }>
+  /** Texts below each other. */
+  | { kind: 'row' | 'column'; parts: AppPart[] }
 
 /** What stands below the app's name in the channel list. */
 export interface Line {
@@ -64,15 +75,18 @@ const MAX_ROWS = 200
 const STYLES: Record<string, CardText> = { title: 'title', note: 'note', strong: 'strong' }
 const FIELDS: Record<string, string[]> = {
   text: ['text', 'as', 'fallback'],
-  button: ['button', 'link', 'does', 'with', 'main', 'fallback'],
+  button: ['button', 'link', 'does', 'with', 'form', 'id', 'main', 'fallback'],
   row: ['row', 'fallback'],
   column: ['column', 'fallback'],
   scene: ['scene', 'title', 'says', 'shows', 'color', 'fallback'],
   person: ['person', 'fallback'],
-  tabs: ['tabs', 'end', 'fallback'],
+  tabs: ['tabs', 'start', 'end', 'fallback'],
+  earlier: ['earlier', 'says', 'fallback'],
   table: ['table', 'title', 'says', 'columns', 'fallback'],
 }
-const IN_TABLES = ['text', 'button', 'person']
+const IN_TABLES = ['text', 'button', 'person', 'column']
+/** The kinds for an error message. */
+const ALL_KINDS = 'text, button, row, column, person, table, tabs, earlier or scene'
 
 /** The parts to draw. Throws, saying where, if one of them isn't allowed. */
 export function checkView(view: Data): AppPart[] {
@@ -100,10 +114,7 @@ export function checkView(view: Data): AppPart[] {
     if (!kind || extra || (style && !Object.hasOwn(STYLES, style))) {
       const fallback = text(part, 'fallback', at)
       if (fallback) return { kind: 'text', text: fallback, style: 'body' }
-      if (!kind)
-        throw new Error(
-          `${at} must be one text, button, row, column, person, table, tabs or scene.`,
-        )
+      if (!kind) throw new Error(`${at} must be one ${ALL_KINDS}.`)
       throw new Error(extra ? `${at} can’t have “${extra}”.` : `${at}.as can’t be “${style}”.`)
     }
     switch (kind) {
@@ -125,6 +136,10 @@ export function checkView(view: Data): AppPart[] {
       case 'person': {
         const user = text(part, 'person', at)
         return user ? { kind, user, known: line(part, 'fallback', at, 80) } : undefined
+      }
+      case 'earlier': {
+        const name = line(part, 'earlier', at, MAX_LABEL)
+        return name ? { kind, name, says: line(part, 'says', at, MAX_LABEL) } : undefined
       }
       case 'tabs':
         return tabs(part, at, depth)
@@ -152,7 +167,9 @@ export function checkView(view: Data): AppPart[] {
       return [{ label, parts: list(field(tab, 'parts') ?? [], `${place}.parts`, depth + 1) }]
     })
     if (!all.length) return undefined
-    return { kind: 'tabs', tabs: all, end: list(field(part, 'end') ?? [], `${at}.end`, depth + 1) }
+    const beside = (name: 'start' | 'end') =>
+      list(field(part, name) ?? [], `${at}.${name}`, depth + 1)
+    return { kind: 'tabs', tabs: all, start: beside('start'), end: beside('end') }
   }
 
   const table = (part: Raw, at: string, depth: number): AppPart => {
@@ -160,9 +177,13 @@ export function checkView(view: Data): AppPart[] {
     if (!title) throw new Error(`${at} needs a title.`)
     const names = field(part, 'columns') ?? []
     if (!Array.isArray(names)) throw new Error(`${at}.columns must be a list of names.`)
-    const columns = names.map((_, i) =>
-      line(names as unknown as Raw, `${i}`, `${at}.columns`, MAX_LABEL),
-    )
+    const columns = names.map((name, i) => {
+      const place = `${at}.columns[${i}]`
+      if (!isRaw(name)) return line(names as unknown as Raw, `${i}`, `${at}.columns`, MAX_LABEL)
+      const person = one(name, place, depth)
+      if (person?.kind !== 'person') throw new Error(`${place} must be a name or a person.`)
+      return person
+    })
     const given = field(part, 'table')
     if (!Array.isArray(given)) throw new Error(`${at}.table must be a list of rows.`)
     if (given.length > MAX_ROWS) throw new Error(`${at}.table can have ${MAX_ROWS} rows.`)
@@ -205,7 +226,10 @@ export function checkView(view: Data): AppPart[] {
       if (!words) throw new Error(`${at} can only be a value, a text, a button or a person.`)
       return { shown: { kind: 'plain', text: words }, number: false }
     }
-    return { shown: (one(value, at, depth) as Cell | undefined) ?? null, number: false }
+    const shown = (one(value, at, depth) as Cell | undefined) ?? null
+    if (shown?.kind === 'column' && shown.parts.some((part) => part.kind !== 'text'))
+      throw new Error(`${at}.column can only have texts.`)
+    return { shown, number: false }
   }
 
   return list(view, 'view', 0)
@@ -236,8 +260,12 @@ function button(part: Raw, at: string): AppPart | undefined {
   const label = line(part, 'button', at, MAX_LABEL)
   if (!label) return undefined
   const link = text(part, 'link', at)
-  const does = action(part, at)
-  if (!link === !does) throw new Error(`${at} needs either a link or something it does.`)
+  const form = line(part, 'form', at, MAX_LABEL)
+  const id = text(part, 'id', at)
+  if (id && !form) throw new Error(`${at}.id is only for a form.`)
+  const does = form ? { form, id } : action(part, at)
+  if (!link === !does || (form && field(part, 'does') !== null))
+    throw new Error(`${at} needs either a link or something it does.`)
   if (!does) return { kind: 'link', label, link: address(link, at) }
   const main = field(part, 'main') ?? false
   if (typeof main !== 'boolean') throw new Error(`${at}.main must be true or false.`)
