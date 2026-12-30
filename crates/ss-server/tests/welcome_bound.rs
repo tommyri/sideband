@@ -216,7 +216,7 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
     let mut snapshot = snapshot::build_with(&seeded.perms, seeded.viewer, |_| v1::Presence {
         status: i32::from(v1::PresenceStatus::Online),
         activity: activity.clone(),
-        game: true,
+        game: !activity.is_empty(),
     })
     .await
     .unwrap();
@@ -229,6 +229,7 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
         {
             presence.status = i32::from(v1::PresenceStatus::Offline);
             presence.activity.clear();
+            presence.game = false;
         }
     }
     let mut user = users::get(&mut seeded.pool.read().await.unwrap(), seeded.viewer)
