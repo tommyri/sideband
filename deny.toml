@@ -13,10 +13,6 @@ yanked = "deny"
 ignore = [
   # Remove after both the server's calendar calculations and rustls-acme migrate.
   { id = "RUSTSEC-2026-0543", reason = "chrono in ss-server and rustls-acme is unmaintained with no patched release" },
-  # Linux desktop only. zbus 6 is at the fixed 6.9. Remove once the Tauri
-  # notification, opener and single-instance plugins, notify-rust and ashpd
-  # 0.13 (moq-video) no longer need zbus 5.
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5 has no patched release, and Tauri's plugins require it" },
 ]
 
 [licenses]

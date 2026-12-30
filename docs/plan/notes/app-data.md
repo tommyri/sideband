@@ -4,11 +4,11 @@ How an app keeps things that everyone on a server shares, for
 [#243](https://github.com/tommyri/sideband/issues/243). The author describes the data and who may do
 what. The server keeps it and enforces the rules, so a mistake in an app can't reveal a secret.
 
-**Approved on 29 December 2026.** The server part of what comes first is built, but nothing installs
-an app yet. [What an app shows](app-views.md) is the other half. The parts
+**Approved on 29 December 2026.** Of what comes first, everything is built except forms and `earlier`, and
+[an app's file](app-file.md) can be installed. [What an app shows](app-views.md) is the other half. The parts
 `earlier`, `form` and `about` on this page are new there. A room drawn as a
 [web page](../07-sideband-apps.md#web-pages) uses the same data and actions. An app's picture and which places it shows in
-belong to its file ([#87](https://github.com/tommyri/sideband/issues/87)).
+belong to [its file](app-file.md).
 
 **First comes what the small Krillion needs:** lists, `each`, `see`, `shows`, `change`, rounds, forms with
 `check`, and `earlier`. Values, actions, the chat, the post and looking back follow, but the format has room for
@@ -341,8 +341,18 @@ Names are letters and digits, start with a small letter and can't be `where`, `m
 
 ## When the rules change
 
-An update can add lists, fields that are optional or have `starts`, and forms. It takes effect in the next
-round. **It can't loosen `see` for what is already saved**, and it can't give a field another kind.
+An update can add lists, fields that are optional or have `starts`, and forms. Entries that are there get
+the new fields too. Everyone gets the new version at once, also in the middle of a round.
+
+That is fair because **an update can't change what members trusted when they added something.** The server
+refuses one that:
+
+- shows more than before: a looser `see`, or `shows` that tells more
+- changes when rounds start, or `lasts`
+- takes away a list or a field, or gives a field another kind. Keep it, and stop using it
+- makes an optional field required, or gives rows a new field
+
+It can hide more, and it can change words, limits and who may add, change or remove.
 
 ## Whose data it is
 
@@ -376,6 +386,8 @@ times of their own and data for each channel.
 ## For whoever builds it
 
 The code is in `crates/ss-server/src/apps`, and [the messages](../02-protocol.md#app-data) are in the protocol.
+In the desktop, `live.ts` in `apps/desktop/src/features/apps` follows each server's apps and gives them their data.
+`pretend.ts` makes the friends for **Try it first** from the same rules.
 
 - **The server never runs the app.** The rules stand as plain data in the app's file, and the screen before
   installing is written from them. The server checks them and trusts nothing else.

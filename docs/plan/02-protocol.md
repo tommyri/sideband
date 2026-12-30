@@ -204,6 +204,9 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `WatchApp` | `app_id`, `watch_id`, `round?` | Follow what an app keeps, in one round (tag 68). `AppUpdate` brings it. See [App data](#app-data) |
 | `UnwatchApp` | `watch_id` | Stop following (tag 69) |
 | `ChangeApp` | `app_id`, `round?`, `changes[]` | 1 to 50 changes, all or none (tag 70). `CONFLICT` when the round has closed |
+| `WatchApps` | | Follow which apps there are (tag 71). `AppsUpdated` brings them. See [Installing apps](#installing-apps) |
+| `SetAppAccess` | `app_id`, `revision`, `everyone`, `role_ids[]` | Who can use an app: everyone, or at least one role (tag 72). `MANAGE_APPS`. `CONFLICT` when `revision` is old |
+| `RemoveApp` / `RestoreApp` / `DeleteApp` | `app_id` | Take an app away, bring it back within 7 days, or delete a removed one now (tags 73 to 75). `MANAGE_APPS` |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
 | `LeaveDm` | `channel_id` | Leave a group DM. The last member to leave deletes it with its messages and files, and their sessions get `ChannelDeleted`. Deleted accounts do not count as members here |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
@@ -279,6 +282,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `TopicFollowChanged` | `topic_id`, `followed` | To the member's own other connections only, so their devices agree (tag 44) |
 | `AppUpdate` | `watch_id`, `reset`, `more`, `round?`, `manager?`, `lists[]` | To the connection that watches only: what its member may see of an app, or what changed in that (tag 45) |
 | `AppWatchEnded` | `watch_id` | The app is gone, or this member can't use it any more (tag 46) |
+| `AppsUpdated` | `apps[]` | To connections that sent `WatchApps`: every app this member may know about, whole each time (tag 47) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
 | `InviteCreated` / `InviteRevoked` | `Invite` | admins only |
@@ -702,6 +706,11 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/gifs/search` | Session bearer. Plain UTF-8 query up to 100 characters. Blank requests featured GIFs. Returns a JSON array of up to 12 `{id,title}` results. The operator configures the provider with `SIDEBAND_GIFBOX_API_KEY`. |
 | GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. When the provider limits this server, the answer is `429` with the provider's `Retry-After` (30 s if it gives none, at most 1 h). |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
+| POST | `/api/v1/apps/check` | Say whether an [app's file](notes/app-file.md) can be installed, and save nothing. `MANAGE_APPS`. The body is the file |
+| POST | `/api/v1/apps/{app_id}/check` | The same for an update of this app |
+| POST | `/api/v1/apps?roles=` | Install it for these role ids, with commas between them, or for everyone without `roles` → `201 {"id"}` |
+| PUT | `/api/v1/apps/{app_id}/file?revision=` | Update the app → `204`. `409` when `revision` is old |
+| GET | `/api/v1/apps/{app_id}/file` | The file as its author signed it, for those who can use the app or have `MANAGE_APPS`. `ETag` is its hash |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
 | POST | `/api/v1/members/{member_id}/role-access` | A role manager posts `{roles: [roleId, …]}` to preview an assignment. A channel manager adds `proposed: {channel, roleId, allow, deny}` to preview only that room against the saved roles. The server includes the automatic role. The reply contains `server` and three maps keyed by visible text or voice channel ID. `current` and `channels` give saved and proposed access, with zero for a hidden room. `reasons` reports `inviteRequired`, `administrator` and the highest allow and deny per displayed permission in ascending precedence. All masks are decimal strings. Previews never write. |
@@ -861,9 +870,26 @@ data and enforces them, and never runs the app.
 - There is no message for what an entry was before, and nothing that says who has looked.
 - An app the member can't use answers `NOT_FOUND`, like one that doesn't exist. Bots always get that.
   Someone in a timeout can watch and gets `FORBIDDEN` when they change something.
-- Nothing installs an app over the protocol yet
-  ([#87](https://github.com/tommyri/sideband/issues/87)). A server with these commands has the
-  feature `apps`.
+- A server with these commands has the feature `apps`.
+
+### Installing apps
+
+An app comes as [one file](notes/app-file.md), which is too large for a control frame. It goes over HTTPS,
+and everything else about it is a command. All of it needs `MANAGE_APPS`, except using an app.
+
+- `WatchApps` sends `AppsUpdated` at once, and again when that member's list is another one: an app came,
+  changed or went, or the member's roles did. Each holds the whole list. Bots get `FORBIDDEN`.
+- A member gets the apps they can use. `InstalledApp.settings` and the apps they can't use are there only for
+  someone with `MANAGE_APPS`, with the removed ones and when those are deleted.
+- A device gets the file by `file_hash`, and must check that the hash fits before it runs anything.
+- `AppSettings.revision` goes up with each update and each change of who can use the app. Send the one that
+  was on the screen, so two people don't undo each other's work.
+- An update reaches everyone at once. Watches stay open, and `AppUpdate` brings entries that got new fields.
+- A removed app answers like one that doesn't exist, except to the commands that bring it back or delete it.
+  Its data stays for 7 days. The server deletes it when it starts or within an hour after that.
+- A file that can't be used is a `400` with `{"error", "code", "app"}`. `code` is one of
+  [these](notes/app-file.md#when-a-file-cant-be-used), and `app` is the ULID of the app here that it is about,
+  or `null`. Over 4 MB is a `413`. One member can have 4 files on the way at once.
 
 Webhook metadata pages are newest-first by ULID with an exclusive `before` cursor
 and default limit 50 (allowed 1–100). Rows contain `id`, `channelId`, `name`,
@@ -907,7 +933,7 @@ quota or a limit on open work is `429`, always with `Retry-After`
 (seconds). Bodies are capped at 64 KiB
 except uploads; webhook posts need `Content-Type: application/json` (`415`
 otherwise). A request has 10 s to send its head and 30 s to finish (300 s for
-attachment transfers, including sending a download body). At most 64
+attachment and app file transfers, including sending a download body). At most 64
 connections per address; a connection idle for 60 s or open for 10 minutes is
 closed, so clients must reconnect.
 

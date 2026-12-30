@@ -15,21 +15,32 @@
 //!
 //! No permission opens a seal, but whoever runs the server can read its
 //! database.
+//!
+//! An app comes as one signed file, which [`file`] reads. [`update`] says what
+//! a new version of it may change.
 
 pub(crate) mod change;
+pub(crate) mod file;
 mod item;
 pub(crate) mod rounds;
 pub(crate) mod rules;
+pub(crate) mod update;
 pub(crate) mod watch;
 
 use sqlx::SqliteConnection;
 use ss_core::Id;
 
 use crate::{
-    db::{self, apps},
+    db::{
+        self,
+        apps::{self, AppRow},
+    },
     perms::PermissionService,
 };
 use rules::{List, Rules, See};
+
+/// How long a removed app can be brought back.
+pub(crate) const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// An installed app with its rules read.
 #[derive(Debug, Clone)]
@@ -41,30 +52,42 @@ pub(crate) struct App {
 }
 
 impl App {
+    /// An app that is installed. A removed one isn't there.
     pub async fn load(conn: &mut SqliteConnection, id: Id) -> Result<Option<Self>, db::Error> {
-        let Some(row) = apps::get(conn, id).await? else {
-            return Ok(None);
-        };
+        let row = apps::get(conn, id).await?;
+        row.filter(|row| row.removed_at.is_none())
+            .map(|row| Self::read(id, row))
+            .transpose()
+    }
+
+    /// An app that is installed, or removed and still kept.
+    pub async fn load_kept(conn: &mut SqliteConnection, id: Id) -> Result<Option<Self>, db::Error> {
+        let row = apps::get(conn, id).await?;
+        row.map(|row| Self::read(id, row)).transpose()
+    }
+
+    fn read(id: Id, row: AppRow) -> Result<Self, db::Error> {
         let rules = rules::parse(&row.rules).map_err(|error| {
             tracing::error!(app = %id, %error, "an installed app has rules that can't be read");
             db::Error::Corrupt("app rules")
         })?;
-        Ok(Some(Self {
+        Ok(Self {
             id,
             rules,
             only_for: row.only_for,
-        }))
+        })
     }
 
     /// Whether `user` may use the app here. To anyone else it isn't there,
     /// also when they manage apps.
     pub fn may_use(&self, perms: &PermissionService, user: Id) -> bool {
-        !perms.is_bot(user)
-            && self
-                .only_for
-                .as_ref()
-                .is_none_or(|roles| perms.has_role(user, roles))
+        may_use(perms, self.only_for.as_deref(), user)
     }
+}
+
+/// Whether `user` may use an app that only `only_for` may, or everyone.
+pub(crate) fn may_use(perms: &PermissionService, only_for: Option<&[Id]>, user: Id) -> bool {
+    !perms.is_bot(user) && only_for.is_none_or(|roles| perms.has_role(user, roles))
 }
 
 /// Whether a member sees what others have added to a list in one round. Their

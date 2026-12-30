@@ -29,10 +29,10 @@ and `tokio-tungstenite` moved to their next incompatible releases. `metrics` and
 go to the other. `notify` moved to 9 the same day. It pulls in `xxhash-rust`,
 so `deny.toml` allows that crate's BSL-1.0 licence.
 
-`deny.toml` ignores RUSTSEC-2026-0724 for `zbus` 5 on the Linux desktop. Another
-local program could cut Sideband off from D-Bus until it restarts. Keep `zbus` 6
-at 6.9 or later, since the exception hides older versions of it too. Remove the
-exception when the Tauri plugins and `moq-video` move to `zbus` 6.
+On 2026-12-29 `zbus` moved to 5.19.2 and 6.11 on the Linux desktop. Older ones let
+another local program cut Sideband off from D-Bus or use up its memory
+(RUSTSEC-2026-0724, 0740 and 0741). Both versions stay until the Tauri plugins and
+`moq-video` move to `zbus` 6.
 
 Tauri moved to 2.13 on the same day. Its Rust crates, `@tauri-apps/api` and
 `@tauri-apps/cli` share a minor version. On Linux, `gtk`, `gdkx11-sys` and

@@ -47,7 +47,10 @@ message_followers(message_id FK, user_id FK, PRIMARY KEY(message_id, user_id))
                   -- 0028: who followed the topic when it was posted; counts as a mention
 message_mentions (message_id FK, user_id FK, PRIMARY KEY(message_id,user_id))
 apps             (id PK, rules TEXT /*json, checked*/, everyone INTEGER /*0: only app_roles*/,
-                  installed_by FK users, installed_at, version INTEGER /*never sent*/)  -- 0034
+                  installed_by FK users, installed_at, version INTEGER /*never sent*/,
+                  revision INTEGER, removed_at NULL)  -- 0034; 0035: kept for 7 days when removed
+app_files        (app_id PK FK, author_key BLOB, name_id, name, version, author, places, hash BLOB,
+                  size, file BLOB, UNIQUE(author_key, name_id))  -- 0035: the file as it was signed
 app_roles        (app_id FK, role_id FK, PRIMARY KEY(app_id, role_id))  -- 0034: who may use it
 app_entries      (app_id FK, id, list TEXT, round TEXT /*its first date, or empty*/, user_id FK,
                   at, changed NULL, version INTEGER /*never sent*/, size INTEGER, item TEXT /*json*/,

@@ -5,10 +5,15 @@
 //! difference, so a change they may not know about sends nothing at all.
 //! What may have changed: an entry, a round that starts, and who holds which
 //! role.
+//!
+//! Which apps there are goes out the same way, to devices that ask for it.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -23,7 +28,7 @@ use ss_proto::{
 use tokio::sync::{Notify, watch};
 
 use super::{
-    App,
+    App, KEPT_MS, may_use,
     rounds::{self, Round},
     rules::Shows,
     sees_others,
@@ -31,7 +36,7 @@ use super::{
 use crate::{
     db::{
         self,
-        apps::{self, Entry, Place},
+        apps::{self, AppInfo, Entry, Place},
         users,
     },
     handlers::Error,
@@ -72,6 +77,10 @@ pub(crate) struct Watches {
     /// Held from reading an app until its updates are queued, so they reach
     /// each device in order.
     open: tokio::sync::Mutex<HashMap<Key, Watch>>,
+    /// Devices that follow which apps there are.
+    lists: tokio::sync::Mutex<HashMap<Id, Listed>>,
+    /// Which apps there are, or who can use them, may have changed.
+    list_touched: AtomicBool,
     /// Apps where something may have changed.
     touched: parking_lot::Mutex<HashSet<Id>>,
     wake: Notify,
@@ -88,6 +97,13 @@ struct Watch {
     until: Option<i64>,
     /// The device hasn't read what it was sent, so it gets one update later
     /// instead of many now.
+    behind: bool,
+}
+
+/// A device that follows which apps there are, by connection.
+struct Listed {
+    user: Id,
+    sent: Option<Vec<v1::InstalledApp>>,
     behind: bool,
 }
 
@@ -135,6 +151,8 @@ impl Watches {
             perms,
             registry,
             open: tokio::sync::Mutex::default(),
+            lists: tokio::sync::Mutex::default(),
+            list_touched: AtomicBool::new(false),
             touched: parking_lot::Mutex::default(),
             wake: Notify::new(),
             latest: parking_lot::Mutex::new(i64::MIN),
@@ -158,6 +176,60 @@ impl Watches {
     pub fn touch(&self, app: Id) {
         self.touched.lock().insert(app);
         self.wake.notify_one();
+    }
+
+    /// Which apps there are, or what is said about one, may have changed.
+    pub fn touch_list(&self) {
+        self.list_touched.store(true, Ordering::Relaxed);
+        self.wake.notify_one();
+    }
+
+    /// Sends which apps there are, now and after each change.
+    pub async fn watch_list(&self, conn: Id, user: Id) -> Result<(), Error> {
+        let mut lists = self.lists.lock().await;
+        lists.insert(
+            conn,
+            Listed {
+                user,
+                sent: None,
+                behind: false,
+            },
+        );
+        Ok(self.tell_lists(&mut lists, Some(conn)).await?)
+    }
+
+    /// Sends the list to each device where it is another one than before, or
+    /// to just one.
+    async fn tell_lists(
+        &self,
+        lists: &mut HashMap<Id, Listed>,
+        only: Option<Id>,
+    ) -> Result<(), db::Error> {
+        lists.retain(|conn, list| self.connected(list.user, *conn));
+        if lists.is_empty() {
+            return Ok(());
+        }
+        let apps = apps::all(&mut *self.perms.pool().read().await?).await?;
+        let now = self.now();
+        for (conn, list) in lists.iter_mut() {
+            if only.is_some_and(|only| only != *conn) {
+                continue;
+            }
+            list.behind = self.registry.is_behind(*conn);
+            if list.behind {
+                continue;
+            }
+            let shown = installed(&self.perms, &apps, list.user, now);
+            if list.sent.as_ref() != Some(&shown) {
+                let updated = v1::AppsUpdated {
+                    apps: shown.clone(),
+                };
+                self.registry
+                    .enqueue(*conn, frame(Msg::AppsUpdated(updated)));
+                list.sent = Some(shown);
+            }
+        }
+        Ok(())
     }
 
     /// Starts to follow an app, or moves `key` to another app or round, and
@@ -198,7 +270,7 @@ impl Watches {
         self.touched
             .lock()
             .extend(watches.values().map(|watch| watch.app));
-        self.wake.notify_one();
+        self.touch_list();
     }
 
     pub async fn unwatch(&self, key: Key) {
@@ -247,6 +319,17 @@ impl Watches {
     /// Tells everyone who follows an app that was touched, or whose round has
     /// closed. Returns how long until the next one closes.
     async fn tell_changed(&self) -> Result<Duration, db::Error> {
+        let lists_behind = {
+            let mut lists = self.lists.lock().await;
+            let touched = self.list_touched.swap(false, Ordering::Relaxed);
+            if (touched || lists.values().any(|list| list.behind))
+                && let Err(error) = self.tell_lists(&mut lists, None).await
+            {
+                self.list_touched.store(true, Ordering::Relaxed);
+                return Err(error);
+            }
+            lists.values().any(|list| list.behind)
+        };
         let mut watches = self.open.lock().await;
         let now = self.now();
         let mut apps = std::mem::take(&mut *self.touched.lock());
@@ -279,7 +362,7 @@ impl Watches {
             return Err(error);
         }
         let now = self.now();
-        let longest = if watches.values().any(|watch| watch.behind) {
+        let longest = if lists_behind || watches.values().any(|watch| watch.behind) {
             CATCH_UP
         } else {
             LONGEST_SLEEP
@@ -357,6 +440,63 @@ impl Watches {
             watch.sent = Some(view.sent());
         }
         Ok(())
+    }
+}
+
+/// What `user` may know about the apps here. Someone who manages apps gets all
+/// of them, and everyone else only those they can use.
+fn installed(
+    perms: &PermissionService,
+    apps: &[AppInfo],
+    user: Id,
+    now: i64,
+) -> Vec<v1::InstalledApp> {
+    let manager = perms.holds(user, None, Permissions::MANAGE_APPS);
+    apps.iter()
+        // Its time is out, and it is deleted within the hour.
+        .filter(|app| app.removed_at.is_none_or(|at| at + KEPT_MS > now))
+        .filter_map(|app| {
+            let can_use = app.removed_at.is_none() && may_use(perms, app.only_for.as_deref(), user);
+            (can_use || manager).then(|| v1::InstalledApp {
+                id: id_to_bytes(app.id),
+                name: app.name.clone(),
+                version: app.version.clone(),
+                author: app.author.clone(),
+                file_hash: app.hash.clone().into(),
+                file_size: app.size,
+                places: app
+                    .places
+                    .split(',')
+                    .map(|place| place_of(place).into())
+                    .collect(),
+                can_use,
+                installed_by: id_to_bytes(app.installed_by),
+                settings: manager.then(|| v1::AppSettings {
+                    revision: app.revision,
+                    everyone: app.only_for.is_none(),
+                    role_ids: app
+                        .only_for
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .map(id_to_bytes)
+                        .collect(),
+                    installed_at: app.installed_at,
+                    removed_at: app.removed_at,
+                    deletes_at: app.removed_at.map(|at| at + KEPT_MS),
+                }),
+            })
+        })
+        .collect()
+}
+
+fn place_of(place: &str) -> v1::AppPlace {
+    match place {
+        "line" => v1::AppPlace::Line,
+        "card" => v1::AppPlace::Card,
+        "beside" => v1::AppPlace::Beside,
+        "room" => v1::AppPlace::Room,
+        _ => v1::AppPlace::Unspecified,
     }
 }
 

@@ -189,4 +189,6 @@ pub enum ClientEvent {
     /// An app they watched is gone, or they can't use it any more. Holds the
     /// `watch_id`.
     AppWatchEnded(u32),
+    /// Every app here that this member may know about, after `WatchApps`.
+    AppsUpdated(Vec<ss_proto::v1::InstalledApp>),
 }

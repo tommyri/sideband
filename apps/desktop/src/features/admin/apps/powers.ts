@@ -1,0 +1,45 @@
+// What an app can and can't do, in words (#87). Sideband writes this from the
+// rules in the file, which the server keeps to. The author can't change it.
+import type { Rules } from '../../apps/file'
+
+export interface Power {
+  title: string
+  text: string
+}
+
+export function can({ data }: Rules): Power[] {
+  const lists = Object.values(data ?? {})
+  const powers: Power[] = []
+  if (lists.some(({ see }) => see === 'added' || see === 'closed'))
+    powers.push({
+      title: 'Keep answers sealed',
+      text: 'Nobody reads them early, not even admins.',
+    })
+  if (lists.some(({ see }) => see === 'everyone'))
+    powers.push({
+      title: 'Share what members add',
+      text: 'With everyone who can use it.',
+    })
+  if (lists.some(({ see }) => see === 'owner'))
+    powers.push({
+      title: 'Keep things for one member',
+      text: 'Only the one who added them sees them.',
+    })
+  if (!powers.length)
+    powers.push({ title: 'Show its own room', text: 'It keeps nothing that members do.' })
+  return powers
+}
+
+export const CANT: Power[] = [
+  {
+    title: 'Read chat, voice or files',
+    text: 'It only gets what members add in it, and their names.',
+  },
+  { title: 'Use the internet', text: 'It can’t send anything out of Sideband.' },
+]
+
+/** What the new version asks for that the old one didn't. */
+export function asksAnew(old: Rules, now: Rules): Power[] {
+  const had = new Set(can(old).map(({ title }) => title))
+  return can(now).filter(({ title }) => !had.has(title))
+}

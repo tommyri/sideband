@@ -470,6 +470,8 @@ channels) closed every other session. Each has a test in
 | `SendMessage.nonce` | ≤ 128 |
 | Presence activity | ≤ 128 |
 | App rules | ≤ 64 KB, ≤ 20 lists of ≤ 20 fields |
+| App file | ≤ 4 MB: code ≤ 2 MB, icon ≤ 256 KB and 512 px, picture ≤ 1 MB and 2,048 px (PNG, JPEG or WebP); signature checked before anything in it is read; ≤ 4 files at once for each member |
+| Apps on a server | ≤ 50, with those removed less than 7 days ago |
 | Entry in an app | ≤ 16 KB saved; a text ≤ 2,000, ≤ 50 rows |
 | Changes in one `ChangeApp` | ≤ 50 |
 | What an app keeps | ≤ 50 MB, of which one member ≤ 5 MB; ≤ 1,000 entries for each member in a list and round, 100 unless the app says otherwise |
@@ -601,7 +603,7 @@ no member, credential or room labels.
   use `private, no-cache` with an ETag; custom emoji images use
   `private, max-age=86400` with an ETag, since an image never changes and a
   removed emoji's route answers `404`).
-- Request deadline 30 s, 300 s for attachment transfers (`408`).
+- Request deadline 30 s, 300 s for attachment and app file transfers (`408`).
 - Body cap 64 KiB on every route; uploads alone keep their own cap (the
   upload limit plus 256 KiB of multipart framing), a profile photo has
   144 KiB, and a custom emoji add
@@ -685,8 +687,9 @@ even while the app is offline.
 ### 8.3 App code
 
 Sideband Apps are programs that anyone can write. They run on each member's
-device, not on the server. **Nothing in Sideband starts an app yet**: the
-runner (issue #239) is there, and installing and drawing apps are not. The
+device, not on the server. An app runs for the members who can use it, once
+someone with *Manage apps* has installed it, and before that only for
+someone who presses **Try it first**. The
 [plan](plan/07-sideband-apps.md#running-app-code) has the reasons, and the
 [isolation test](../experiments/app-isolation/README.md) has the measurements.
 
@@ -740,7 +743,7 @@ What this does not protect against:
 
 ### 8.4 What apps keep
 
-Apps can keep data that members share (issue #243). **Nothing installs an app yet.** The rules an
+Apps can keep data that members share (issue #243). The rules an
 author can write are in [What an app remembers](plan/notes/app-data.md). The server reads them as
 plain data, checks them when the app is installed, and refuses anything it doesn't know.
 
@@ -771,6 +774,22 @@ What the seal can't do:
   the size of their own entries can work out how much others have added, also what is sealed.
 - An account deleted with the operator's command stays on screens that are open until something in
   that app changes, because the command runs outside the server.
+
+**Installing an app.** Only someone with *Manage apps* can, and it opens nothing that is sealed:
+
+- The permission is checked before the file is read, and again in the transaction that saves it.
+- The author signs the file. The server checks the signature before it reads anything in it, and refuses any
+  part it doesn't know. **A signature says that an update comes from the same author.** It doesn't say who
+  that is, or that the app is good.
+- The server never runs what is in the file. Pictures must be PNG, JPEG or WebP, and their size is checked.
+- An update from another author is refused, and so is one that would show more of what members added while
+  something was hidden. Taking the app away and installing another one starts empty.
+- A member can get the file of an app they can use, with its source if the author put it in.
+- Every member who can use an app sees who added it. Only those with *Manage apps* see which roles can use it.
+- **Try it first** runs the app on that computer only, with made-up members and data. It gets no names or
+  data from the server, and nothing it does is sent.
+- The audit log says who installed, changed, updated, removed, brought back or deleted an app. When the server
+  deletes one after 7 days, no name is there.
 
 The limits are in section 7. A deleted account takes everything it added with it. Members can't
 export or delete it themselves yet.

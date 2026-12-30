@@ -29,6 +29,8 @@ empty_commands! {
     set_presence: SetPresence, delete_webhook: DeleteWebhook, revoke_bot_token: RevokeBotToken,
     add_reaction: AddReaction, remove_reaction: RemoveReaction,
     set_topic_followed: SetTopicFollowed,
+    watch_apps: WatchApps, watch_app: WatchApp, unwatch_app: UnwatchApp, change_app: ChangeApp,
+    set_app_access: SetAppAccess, remove_app: RemoveApp, restore_app: RestoreApp, delete_app: DeleteApp,
 }
 macro_rules! resource_commands {
     ($($name:ident: $wire:ident => $variant:ident, $result:ty),* $(,)?) => { impl Client { $(

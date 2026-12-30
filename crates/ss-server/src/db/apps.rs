@@ -1,18 +1,43 @@
-//! `apps`, who may use them, and the entries they keep.
+//! `apps`, their files, who may use them, and the entries they keep.
 //!
 //! These functions don't know about secrets. Only `crate::apps` may read
 //! entries, and it decides who sees one.
 
+use serde_json::Value;
 use sqlx::SqliteConnection;
 use ss_core::Id;
 
 use super::{Error, db};
+use crate::apps::file::AppFile;
 
 /// An installed app.
 #[derive(Debug, Clone)]
 pub(crate) struct AppRow {
     pub rules: String,
     /// The roles that may use it. `None` is everyone.
+    pub only_for: Option<Vec<Id>>,
+    pub removed_at: Option<i64>,
+}
+
+/// An app and what its file says about it, without the file.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub(crate) struct AppInfo {
+    pub id: Id,
+    everyone: bool,
+    pub installed_by: Id,
+    pub installed_at: i64,
+    pub revision: u32,
+    pub removed_at: Option<i64>,
+    pub author_key: Vec<u8>,
+    pub name_id: String,
+    pub name: String,
+    pub version: String,
+    pub author: String,
+    pub places: String,
+    pub hash: Vec<u8>,
+    pub size: u32,
+    /// The roles that may use it. `None` is everyone.
+    #[sqlx(skip)]
     pub only_for: Option<Vec<Id>>,
 }
 
@@ -40,24 +65,201 @@ pub(crate) struct Place<'a> {
     pub round: &'a str,
 }
 
+/// Installs an app without who may use it. [`set_access`] comes next.
 pub(crate) async fn insert(
     conn: &mut SqliteConnection,
     id: Id,
-    rules: &str,
-    only_for: Option<&[Id]>,
+    file: &AppFile,
+    bytes: &[u8],
     installed_by: Id,
     now: i64,
 ) -> Result<(), Error> {
     db(sqlx::query(
-        "INSERT INTO apps (id, rules, everyone, installed_by, installed_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO apps (id, rules, everyone, installed_by, installed_at) VALUES (?, ?, 0, ?, ?)",
     )
     .bind(id)
-    .bind(rules)
-    .bind(only_for.is_none())
+    .bind(&file.plain)
     .bind(installed_by)
     .bind(now)
     .execute(&mut *conn)
     .await)?;
+    put_file(conn, id, file, bytes).await
+}
+
+/// Saves an app's file in place of the one it had.
+async fn put_file(
+    conn: &mut SqliteConnection,
+    id: Id,
+    file: &AppFile,
+    bytes: &[u8],
+) -> Result<(), Error> {
+    // Not `INSERT OR REPLACE`, which would also take the file of another app
+    // with the same key and name.
+    db(sqlx::query("DELETE FROM app_files WHERE app_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await)?;
+    db(sqlx::query(
+        "INSERT INTO app_files
+         (app_id, author_key, name_id, name, version, author, places, hash, size, file)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(&file.key)
+    .bind(&file.name_id)
+    .bind(&file.rules.name)
+    .bind(&file.version)
+    .bind(&file.author)
+    .bind(file.places.join(","))
+    .bind(&file.hash)
+    .bind(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
+    .bind(bytes)
+    .execute(&mut *conn)
+    .await)?;
+    Ok(())
+}
+
+/// Puts a new version in place of the one that is there. `added` are fields
+/// that the entries don't have yet: list, name and value.
+pub(crate) async fn replace_file(
+    conn: &mut SqliteConnection,
+    id: Id,
+    file: &AppFile,
+    bytes: &[u8],
+    added: &[(String, String, Value)],
+) -> Result<(), Error> {
+    put_file(conn, id, file, bytes).await?;
+    db(
+        sqlx::query("UPDATE apps SET rules = ?, revision = revision + 1 WHERE id = ?")
+            .bind(&file.plain)
+            .bind(id)
+            .execute(&mut *conn)
+            .await,
+    )?;
+    for (list, field, value) in added {
+        // A new version, so every device gets the entry again.
+        let version = next_version(conn, id).await?;
+        // Field names are letters and digits, so they need no quotes.
+        db(sqlx::query(
+            "UPDATE app_entries SET item = json_insert(item, '$.' || ?, json(?)), version = ?
+             WHERE app_id = ? AND list = ?",
+        )
+        .bind(field)
+        .bind(value.to_string())
+        .bind(version)
+        .bind(id)
+        .bind(list)
+        .execute(&mut *conn)
+        .await)?;
+        db(sqlx::query(
+            "UPDATE app_entries SET size = length(CAST(item AS BLOB))
+             WHERE app_id = ? AND list = ?",
+        )
+        .bind(id)
+        .bind(list)
+        .execute(&mut *conn)
+        .await)?;
+    }
+    Ok(())
+}
+
+/// How large what the app keeps would be with `added` in every entry.
+pub(crate) async fn size_with(
+    conn: &mut SqliteConnection,
+    id: Id,
+    added: &[(String, String, Value)],
+) -> Result<i64, Error> {
+    let lists: Vec<(String, i64, i64)> = db(sqlx::query_as(
+        "SELECT list, COUNT(*), SUM(size) FROM app_entries WHERE app_id = ? GROUP BY list",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await)?;
+    Ok(lists.iter().fold(0, |all, (list, entries, size)| {
+        let more = added
+            .iter()
+            .filter(|(of, ..)| of == list)
+            // The quotes, the colon and the comma.
+            .map(|(_, field, value)| field.len() + value.to_string().len() + 4)
+            .sum::<usize>();
+        let more = i64::try_from(more).unwrap_or(i64::MAX);
+        all.saturating_add(*size)
+            .saturating_add(entries.saturating_mul(more))
+    }))
+}
+
+/// The file as it was uploaded, and its hash.
+pub(crate) async fn file(
+    conn: &mut SqliteConnection,
+    id: Id,
+) -> Result<Option<(Vec<u8>, Vec<u8>)>, Error> {
+    db(
+        sqlx::query_as("SELECT hash, file FROM app_files WHERE app_id = ?")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await,
+    )
+}
+
+/// Every app that is installed or still kept, the oldest first.
+pub(crate) async fn all(conn: &mut SqliteConnection) -> Result<Vec<AppInfo>, Error> {
+    let mut apps: Vec<AppInfo> = db(sqlx::query_as(
+        "SELECT id, everyone, installed_by, installed_at, revision, removed_at, author_key,
+                name_id, name, app_files.version, author, places, hash, size
+         FROM apps JOIN app_files ON app_id = id ORDER BY installed_at, id",
+    )
+    .fetch_all(&mut *conn)
+    .await)?;
+    let roles: Vec<(Id, Id)> = db(sqlx::query_as(
+        "SELECT app_id, role_id FROM app_roles ORDER BY app_id, role_id",
+    )
+    .fetch_all(&mut *conn)
+    .await)?;
+    for app in &mut apps {
+        app.only_for = (!app.everyone).then(|| {
+            roles
+                .iter()
+                .filter(|(id, _)| *id == app.id)
+                .map(|(_, role)| *role)
+                .collect()
+        });
+    }
+    Ok(apps)
+}
+
+/// Marks an app as removed, or brings it back with `None`.
+pub(crate) async fn set_removed(
+    conn: &mut SqliteConnection,
+    id: Id,
+    at: Option<i64>,
+) -> Result<(), Error> {
+    db(
+        sqlx::query("UPDATE apps SET removed_at = ?, revision = revision + 1 WHERE id = ?")
+            .bind(at)
+            .bind(id)
+            .execute(&mut *conn)
+            .await,
+    )?;
+    Ok(())
+}
+
+/// Saves who may use an app, in place of who could.
+pub(crate) async fn set_access(
+    conn: &mut SqliteConnection,
+    id: Id,
+    only_for: Option<&[Id]>,
+) -> Result<(), Error> {
+    db(
+        sqlx::query("UPDATE apps SET everyone = ?, revision = revision + 1 WHERE id = ?")
+            .bind(only_for.is_none())
+            .bind(id)
+            .execute(&mut *conn)
+            .await,
+    )?;
+    db(sqlx::query("DELETE FROM app_roles WHERE app_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await)?;
     for role in only_for.unwrap_or_default() {
         db(
             sqlx::query("INSERT OR IGNORE INTO app_roles (app_id, role_id) VALUES (?, ?)")
@@ -81,13 +283,13 @@ pub(crate) async fn delete(conn: &mut SqliteConnection, id: Id) -> Result<bool, 
 }
 
 pub(crate) async fn get(conn: &mut SqliteConnection, id: Id) -> Result<Option<AppRow>, Error> {
-    let row: Option<(String, bool)> = db(sqlx::query_as(
-        "SELECT rules, everyone FROM apps WHERE id = ?",
+    let row: Option<(String, bool, Option<i64>)> = db(sqlx::query_as(
+        "SELECT rules, everyone, removed_at FROM apps WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
     .await)?;
-    let Some((rules, everyone)) = row else {
+    let Some((rules, everyone, removed_at)) = row else {
         return Ok(None);
     };
     let only_for = if everyone {
@@ -100,7 +302,11 @@ pub(crate) async fn get(conn: &mut SqliteConnection, id: Id) -> Result<Option<Ap
         .fetch_all(&mut *conn)
         .await)?)
     };
-    Ok(Some(AppRow { rules, only_for }))
+    Ok(Some(AppRow {
+        rules,
+        only_for,
+        removed_at,
+    }))
 }
 
 macro_rules! entries {

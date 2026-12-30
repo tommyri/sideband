@@ -20,6 +20,7 @@ function offered(bit: number, data: RoleSnapshot) {
   if (bit === 19) return !!data.supportsRoomAdmin
   if (bit === 20 || bit === 21) return !!data.supportsCustomEmoji
   if (bit === 22) return !!data.supportsReactions
+  if (bit === 24) return !!data.supportsApps
   return true
 }
 
@@ -34,7 +35,8 @@ const defaults = (role?: AdminRole) => ({
   mask: role?.permissions ?? '0',
 })
 const groups = ['Moderation', 'Server', 'Text and voice']
-const order = [5, 23, 4, ...permissions.map((_, i) => i).filter((i) => ![5, 23, 4].includes(i))]
+const first = [5, 23, 24, 4]
+const order = [...first, ...permissions.map((_, i) => i).filter((i) => !first.includes(i))]
 
 export function RoleEditor({
   role,

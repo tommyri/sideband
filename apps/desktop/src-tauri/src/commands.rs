@@ -124,6 +124,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         | ClientEvent::EmojiChanged(_)
         | ClientEvent::AppUpdate(_)
         | ClientEvent::AppWatchEnded(_)
+        | ClientEvent::AppsUpdated(_)
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
         ClientEvent::MessagesChanged { channel } => ClientEventPayload::MessagesChanged {
@@ -559,6 +560,7 @@ pub(crate) struct Published {
     store: ss_client_core::StateStore,
     events: broadcast::Receiver<ClientEvent>,
     emoji_events: broadcast::Receiver<ClientEvent>,
+    app_events: broadcast::Receiver<ClientEvent>,
     view_events: broadcast::Receiver<ss_client_core::state::views::Change>,
 }
 
@@ -675,6 +677,7 @@ async fn publish_session(
 ) -> Result<Published, ApiError> {
     let events = client.subscribe();
     let emoji_events = client.subscribe();
+    let app_events = client.subscribe();
     let store = client.state();
     let view_events = store.subscribe_views();
     let ready = async {
@@ -730,6 +733,7 @@ async fn publish_session(
         store,
         events,
         emoji_events,
+        app_events,
         view_events,
     })
 }
@@ -741,6 +745,7 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
         store: notification_store,
         events: mut receiver,
         emoji_events,
+        app_events,
         view_events,
     } = published;
     let event_server_id = result.server_id.clone();
@@ -748,6 +753,7 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
     crate::profile::photos::on_connect(&app, &key);
     crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
     crate::emoji::watch(app.clone(), key.clone(), source.clone(), emoji_events);
+    crate::server_apps::watch(app.clone(), key.clone(), source.clone(), app_events);
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = next_event(&mut receiver).await {
             // A superseded client's queued events belong to its old membership.
@@ -776,7 +782,7 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.
-            // The emoji watcher sends catalog changes through `ss://emoji`.
+            // The emoji and app watchers send theirs through `ss://emoji` and `ss://apps`.
             if matches!(
                 incoming,
                 ClientEvent::MessageReceived { .. }
@@ -784,6 +790,7 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
                     | ClientEvent::EmojiChanged(_)
                     | ClientEvent::AppUpdate(_)
                     | ClientEvent::AppWatchEnded(_)
+                    | ClientEvent::AppsUpdated(_)
             ) {
                 continue;
             }

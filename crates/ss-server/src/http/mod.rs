@@ -1,11 +1,12 @@
 //! HTTPS routes that do not fit a single control frame.
 //!
-//! History pagination is [`messages`]. The bot API is [`bots`]. The audit log is [`audit`]. Uploads and
+//! An app's file goes through [`apps`]. History pagination is [`messages`]. The bot API is [`bots`]. The audit log is [`audit`]. Uploads and
 //! downloads are [`attachments`]. Incoming posts are [`webhooks`]. The public
 //! description is [`info`]. Health and metrics are [`internal`]. `run` binds
 //! the listeners; tests call routers directly. The sign-in check and errors of
 //! the routes for members are [`member`].
 
+pub(crate) mod apps;
 pub mod attachments;
 pub mod audit;
 pub mod bots;

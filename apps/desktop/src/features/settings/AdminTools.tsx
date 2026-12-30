@@ -5,6 +5,7 @@ import { StorageDialog } from '../storage/StorageDialog'
 import { RoleManager } from '../admin/RoleManager'
 import { ChannelManager } from '../admin/ChannelManager'
 import { WebhookManager } from '../admin/WebhookManager'
+import { AppManager } from '../admin/apps/AppManager'
 import { AuditLog } from '../admin/AuditLog'
 import { InviteManager } from '../admin/InviteManager'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -81,6 +82,15 @@ export function AdminToolBody({
       )}
       {tool === 'channels' && (
         <ChannelManager server={server} view={view} connected={connected} close={close} />
+      )}
+      {tool === 'apps' && (
+        <AppManager
+          key={`${server}:${view.ownUserId}`}
+          server={server}
+          view={view}
+          connected={connected}
+          close={close}
+        />
       )}
       {tool === 'webhooks' && (
         <WebhookManager server={server} view={view} connected={connected} close={close} />

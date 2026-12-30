@@ -27,6 +27,8 @@ export function timeFormats(mode: ClockFormat, timeZone?: string) {
     dateTime: format({ year: 'numeric', month: 'numeric', day: 'numeric', ...seconds }),
     expiry: format({ dateStyle: 'medium', timeStyle: 'long' }),
     shortDay,
+    /** A day so near that its year goes without saying. */
+    nearDay: spokenDay,
     month: format({ month: 'short' }),
     addedOn(at: number, spoken = false) {
       const thisYear = new Date(at).getFullYear() === new Date().getFullYear()

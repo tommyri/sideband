@@ -948,6 +948,7 @@ impl State {
             },
             Msg::AppUpdate(event) => E::AppUpdate(event),
             Msg::AppWatchEnded(event) => E::AppWatchEnded(event.watch_id),
+            Msg::AppsUpdated(event) => E::AppsUpdated(event.apps),
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;

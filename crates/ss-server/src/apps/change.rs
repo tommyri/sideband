@@ -27,7 +27,7 @@ use crate::{
 /// Changes in one command.
 pub(crate) const MAX_CHANGES: usize = 50;
 /// Bytes one app keeps on a server.
-const MAX_APP: i64 = 50 * 1024 * 1024;
+pub(crate) const MAX_APP: i64 = 50 * 1024 * 1024;
 /// Bytes one member keeps in one app, so nobody can fill it for the others.
 const MAX_MEMBER: i64 = 5 * 1024 * 1024;
 /// Entries that one command may point at. Each is looked up.
@@ -466,7 +466,8 @@ pub(crate) async fn forget_member(conn: &mut SqliteConnection, user: Id) -> Resu
     let mut app: Option<App> = None;
     for (id, entry) in apps::everything_of(conn, user).await? {
         if app.as_ref().is_none_or(|app| app.id != id) {
-            app = App::load(conn, id).await?;
+            // Also in an app that can still be brought back.
+            app = App::load_kept(conn, id).await?;
         }
         if let Some(app) = &app {
             erase(conn, app, entry).await?;

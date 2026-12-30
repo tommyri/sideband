@@ -1,7 +1,5 @@
 // The apps on each server, and where this member keeps one open (#244).
-//
-// Nothing fills this yet, so no app shows. Installing apps (#87) and shared
-// data (#243) will, through setApps. Until then, only the test pages do.
+// live.ts fills it, through setApps.
 import { create } from 'zustand'
 import type { Data, Raw } from './check'
 

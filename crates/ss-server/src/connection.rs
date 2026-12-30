@@ -255,20 +255,20 @@ impl Server {
         })
     }
 
-    /// Installs an app that only these roles may use, or everyone, and returns
-    /// its id. `rules` is the plain part of its file, as JSON.
+    /// Installs an app from its file, for these roles or for everyone, and
+    /// returns its id.
     pub async fn install_app(
         &self,
         actor: Id,
-        rules: &str,
-        only_for: Option<&[Id]>,
+        file: Vec<u8>,
+        only_for: Option<Vec<Id>>,
     ) -> Result<Id, crate::handlers::Error> {
-        self.apps.install(actor, rules, only_for).await
+        Ok(self.apps.install(actor, file.into(), only_for).await?)
     }
 
-    /// Removes an app and everything it keeps.
-    pub async fn remove_app(&self, actor: Id, app: Id) -> Result<(), crate::handlers::Error> {
-        self.apps.remove(actor, app).await
+    /// Commands about apps, for the routes that take a file.
+    pub(crate) fn apps(&self) -> &Apps {
+        &self.apps
     }
 
     /// Caps concurrent sessions, pending handshakes included, per address.
@@ -371,6 +371,7 @@ impl Server {
             .merge(self.webhook_routes())
             .merge(crate::http::bots::router(Arc::clone(self)))
             .merge(crate::http::emoji::router(Arc::clone(self), uploads))
+            .merge(crate::http::apps::router(Arc::clone(self)))
     }
 
     /// Incoming-webhook routes. `run` binds HTTP; tests call this directly.

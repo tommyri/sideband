@@ -10,4 +10,8 @@ supportsCustomEmoji?: boolean,
 /**
  * The server has reactions: Add reactions applies.
  */
-supportsReactions?: boolean, supportsV2: boolean, createPosition: number | null, };
+supportsReactions?: boolean, 
+/**
+ * The server can have apps: Manage apps applies.
+ */
+supportsApps?: boolean, supportsV2: boolean, createPosition: number | null, };

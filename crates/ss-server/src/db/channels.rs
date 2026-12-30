@@ -797,8 +797,11 @@ mod tests {
                 .await
                 .unwrap()
                 .unwrap();
-            assert_eq!(message.deleted_at, channel.deleted_at);
-            assert!(message.deleted_at.is_none_or(|at| at.as_millis() > before));
+            assert_eq!(message.deleted_at.is_some(), gone, "{kind:?}, {people:?}");
+            // Each statement reads the clock, so a second may pass between them.
+            for at in [channel.deleted_at, message.deleted_at] {
+                assert!(at.is_none_or(|at| at.as_millis() > before));
+            }
             let reactions: i64 =
                 sqlx::query_scalar("SELECT COUNT(*) FROM message_reactions WHERE message_id = ?")
                     .bind(id(n + 100))
