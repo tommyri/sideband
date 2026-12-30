@@ -41,4 +41,6 @@ and active call. The tests exercise keyboard access to Audio, focus after
 Escape, sending a two-line reply, and leaving voice with the reply intact. They also cover an interruption
 during a reply, automatic voice return, manual rejoin and leaving while offline.
 The host scenario copies a complete invitation from the compact server menu.
-The frontend CI workflow runs the same checks.
+The frontend CI workflow runs the same checks, split over four runners. Set
+`TEST_SHARD=2/4` to run the same part as the second one. Files with tests of their
+own import `test` and `describe` from `e2e/shard.mjs`.

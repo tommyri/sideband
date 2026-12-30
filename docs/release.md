@@ -20,17 +20,16 @@ approved the publication.
 | Overwrites | same-version assets are replaced; feeds never move backwards | an existing version tag or release fails unless `force` is set; `latest` only moves forward |
 | Provenance | `SHA256SUMS` per platform and a build provenance attestation for every asset | `SHA256SUMS` and attestations for the binaries and the image |
 
-After release preparation, the frontend checks and Rust dependency audit run in
-one fail-fast matrix. Both must pass before platform CI and packaging start.
-A second fail-fast matrix groups the platform checks, desktop packages with
-their OS signing jobs, and server images selected for the release. A failure
-in either stage cancels queued and running siblings and blocks publication.
-Check the first failed job for the cause. When retrying the same revision,
-make sure every failed or canceled check runs again before approving publication.
+After release preparation, the frontend checks, Rust dependency audit, platform
+checks, desktop packages and the server images selected for the release start
+together. A failure blocks publication, but the other jobs run to the end, so one
+run shows every failure. Publication needs all of them to pass. To retry the same
+revision, use **Re-run failed jobs**, which keeps the jobs that passed.
 
 The workspace tests cover the desktop crate on Windows x64, macOS arm64 and
 Linux x64. An Intel Mac release runs the desktop tests on its Intel runner.
-Both Mac architectures share one notarization job when selected together.
+Both Mac architectures share one notarization job when selected together. Signing
+starts when every selected desktop package is built.
 Standalone desktop test builds run the desktop tests on every selected runner.
 
 Every job that publishes or reads a release secret starts with a ref check and
@@ -263,7 +262,7 @@ Source identity/checksums remain attached to each platform download.
 
 Find the first failing assertion and save its log before a retry. For a
 volume placement timeout, inspect the reported geometry and focus, then
-download the `viewer-traces-<attempt>` artifact within seven days. Open
+download the `viewer-traces-<runner>-<attempt>` artifact within seven days. Open
 the zip with `pnpm exec playwright show-trace /path/to/trace.zip` from
 `apps/desktop`. Local traces go under `reports/`. For session revocation,
 compare live counts after deletion and around the sweep. Each position
@@ -281,7 +280,7 @@ arriving together can indicate blocking setup on the media worker. The
 each direction, with at most two missing datagrams per direction.
 
 Fix reproducible failures and rerun checks on the new revision. For an
-unexplained intermittent failure, retry failed and canceled jobs once on the
+unexplained intermittent failure, retry the failed jobs once on the
 same revision after reviewing evidence. If it repeats, investigate before
 retrying. For the next three alphas record local check duration, dispatch to
 review time, attempt count and total time in canceled jobs separately.
@@ -332,7 +331,7 @@ When those jobs pass, open **Review deployments** and approve **desktop-release*
 once for **Publish alpha installers, update feeds and Docker image**. This job
 signs and verifies the desktop update payloads, pushes and attests the versioned
 Docker image, then publishes the installers and updates the alpha feeds.
-If a build or smoke test fails, the run stops before requesting approval.
+If any job fails, the run ends without requesting approval.
 The image uses only the exact alpha tag. The GitHub prerelease and both signed
 update manifests reference the same commit. Reruns can finish a draft and
 repair a feed. Use a fresh alpha number for changes to published binaries.

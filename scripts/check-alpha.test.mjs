@@ -58,6 +58,6 @@ test('standalone CI starts platform checks independently and keeps lint failures
   assert.match(ci, /uses: .\/\.github\/workflows\/preflight.yml/)
   assert.match(ci, /uses: .\/\.github\/workflows\/check-platforms.yml/)
   const platforms = await workflow('check-platforms')
-  assert.match(platforms, /inputs.only == '' && steps.lints.outcome == 'failure'/)
+  assert.match(platforms, /!cancelled\(\) && steps.lints.outcome == 'failure'/)
   assert.doesNotMatch(platforms, /continue-on-error:/)
 })

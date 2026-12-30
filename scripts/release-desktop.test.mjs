@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { parseOptions, validateVersion } from './build-test-desktop.mjs'
 import {
-  desktopChanges, invitationDownload, prepareAssets, publishRelease, releaseMatrix, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
+  desktopChanges, invitationDownload, prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
 } from './release-desktop.mjs'
 
 const commit = 'a'.repeat(40)
@@ -117,32 +117,37 @@ test('selection schedules only requested operating systems and rejects empty sel
 
 const workflow = name => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
 
-test('release matrices schedule every required check exactly once, including the server for alphas', async () => {
-  const [checks, preflight, server] = await Promise.all(['check-platforms', 'preflight', 'release-server'].map(workflow))
+test('releases run every check, unfiltered, and publish only after all of them', async () => {
+  const [checks, preflight, build, server, desktop] = await Promise.all(
+    ['check-platforms', 'preflight', 'build-desktop-release', 'release-server', 'release-desktop'].map(workflow))
+  const jobs = text => Object.fromEntries(text.split('\njobs:\n')[1].split(/^(?=  [\w-]+:$)/m)
+    .filter(job => /^  [\w-]+:$/m.test(job)).map(job => [job.match(/^  ([\w-]+):$/m)[1], job]))
   const skips = { 'windows-media': 'media', smoke: 'smoke', 'reconnect-chaos': 'chaos' }
-  function jobs(text) {
-    const names = [...text.split('\njobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map(match => match[1])
-    // A skip input counts only without `only`, so a release entry always runs.
-    for (const name of names) {
-      const condition = text.split(`  ${name}:\n    if: `)[1]?.split('\n')[0]
-      assert([`inputs.only == '' || inputs.only == '${name}'`,
-        `inputs.only == '${name}' || (inputs.only == '' && !contains(inputs.skip, '${skips[name]}'))`].includes(condition), name)
+  assert.deepEqual(Object.keys(jobs(checks)), ['check', ...Object.keys(skips)])
+  for (const [name, job] of Object.entries(jobs(checks))) {
+    const condition = job.match(/^    if: (.+)$/m)?.[1]
+    assert.equal(condition, skips[name] && `\${{ !contains(inputs.skip, '${skips[name]}') }}`, name)
+  }
+  assert.deepEqual(Object.keys(jobs(preflight)), ['frontend', 'dependencies'])
+  assert.doesNotMatch(preflight, /^    if: /m)
+
+  for (const [release, first] of [[jobs(build), 'prepare'], [jobs(server), 'gate']]) {
+    for (const [job, file] of [['preflight', 'preflight'], ['checks', 'check-platforms'], ['server', 'package-server']]) {
+      assert(release[job].includes(`uses: ./.github/workflows/${file}.yml`), job)
+      assert(release[job].includes(`needs: ${first}\n`), job)
+      assert.doesNotMatch(release[job], /skip:|continue-on-error:|: write/)
     }
-    return names
+    for (const job of ['preflight', 'checks']) assert.doesNotMatch(release[job], /^    if: /m)
   }
-  const required = jobs(checks)
-  assert.deepEqual(jobs(preflight), ['frontend', 'dependencies'])
-  const serverTasks = server.match(/task: \[([^\]]+)\]/)[1].split(', ')
-  assert.deepEqual(serverTasks, [...required, 'server'])
-  for (const alpha of [true, false]) {
-    const selected = selectPlatforms({ windows: true, macos: true, macos_intel: !alpha, linux: !alpha })
-    const { include } = releaseMatrix(selected, alpha)
-    assert.deepEqual(include.filter(row => !row.packages).map(row => row.task), alpha ? serverTasks : required)
-    const packages = include.filter(row => row.packages)
-    assert.deepEqual(packages.map(row => row.task), alpha
-      ? ['desktop-windows', 'desktop-macos'] : ['desktop-windows', 'desktop-macos', 'desktop-ubuntu'])
-    assert.deepEqual(packages.flatMap(row => JSON.parse(row.packages).include), selected.include)
-  }
+  assert.deepEqual(Object.keys(jobs(build)), ['prepare', 'preflight', 'checks', 'server', 'packages'])
+  assert.match(jobs(build).server, /if: inputs\.alpha\n/)
+  assert.doesNotMatch(jobs(build).packages, /^    if: |continue-on-error:|: write/m)
+  assert(jobs(build).packages.includes('matrix: ${{ needs.prepare.outputs.matrix }}'))
+  // A condition such as always() would publish after a failure.
+  assert.match(jobs(server).publish, /needs: \[gate, preflight, checks, server\]\n/)
+  assert.doesNotMatch(jobs(server).publish.split('    steps:')[0], /^    if: /m)
+  assert.match(jobs(desktop)['publish-alpha'], /    if: inputs\.alpha\n    needs: build-alpha\n/)
+  assert.match(jobs(desktop).publish, /    if: \$\{\{ !inputs\.alpha \}\}\n    needs: build-desktop\n/)
 })
 
 // Exercise the defaults in the actual workflow inputs through the release selector.

@@ -477,32 +477,15 @@ test('Windows maintenance restores the fast cache, compiles on a miss and never 
   }
 })
 
-test('release checks fail fast within preflight and across all builds without a write token', async () => {
-  const [desktop, server, tasks, preflight, platforms, packages, images] = await Promise.all(
-    ['build-desktop-release', 'release-server', 'release-task', 'preflight', 'check-platforms', 'package-desktop', 'package-server']
+test('checks and builds collect failures without a write token', async () => {
+  const [platforms, preflight, frontend, packages, images] = await Promise.all(
+    ['check-platforms', 'preflight', 'check-frontend', 'package-desktop', 'package-server']
       .map(name => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
   )
-  for (const [workflow, gate] of [[desktop, 'prepare'], [server, 'gate']]) {
-    const checks = jobText(workflow, 'preflight')
-    assert(checks.includes(`needs: ${gate}`))
-    assert.match(checks, /fail-fast: true\s+matrix:\s+check: \[frontend, dependencies\]/)
-    assert(checks.includes('only: ${{ matrix.check }}'))
-    const build = jobText(workflow, 'build')
-    assert(build.includes(`needs: [${gate}, preflight]`))
-    assert.match(build, /fail-fast: true/)
-    assert(build.includes('uses: ./.github/workflows/release-task.yml'))
-    assert(build.includes('task: ${{ matrix.task }}'))
-    assert.doesNotMatch(checks + build, /: write|continue-on-error:/)
+  for (const text of [platforms, frontend, packages, images]) {
+    assert.deepEqual(text.match(/fail-fast: .+/g), ['fail-fast: false'])
   }
-  assert.match(jobText(server, 'publish'), /needs: \[gate, build\]/)
-  assert(jobText(desktop, 'build').includes('fromJSON(needs.prepare.outputs.matrix)'))
-  assert(jobText(tasks, 'ci').includes('only: ${{ inputs.task }}'))
-  assert(jobText(tasks, 'build').includes('fail_fast: true'))
-  assert(jobText(tasks, 'server-build').includes("if: inputs.task == 'server'"))
-  assert(jobText(platforms, 'check').includes("fail-fast: ${{ inputs.only != '' }}"))
-  assert(jobText(packages, 'package').includes('fail-fast: ${{ inputs.fail_fast }}'))
-  assert.match(jobText(images, 'build'), /fail-fast: true/)
-  assert.doesNotMatch(tasks + platforms + preflight + packages + images, /: write|continue-on-error:/)
+  assert.doesNotMatch(platforms + preflight + frontend + packages + images, /: write|continue-on-error:/)
 })
 
 test('parallel release jobs retain the platform and media gates', async () => {
@@ -510,7 +493,7 @@ test('parallel release jobs retain the platform and media gates', async () => {
     ['workflows/check-platforms.yml', 'actions/check-media/action.yml']
       .map(name => readFile(new URL('../.github/' + name, import.meta.url), 'utf8')),
   )
-  assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows' && \(inputs.only != '' \|\| !contains\(inputs.skip, 'media'\)\)\n +uses: .\/.github\/actions\/check-media/)
+  assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows' && !contains\(inputs.skip, 'media'\)\n +uses: .\/.github\/actions\/check-media/)
   const windows = jobText(platforms, 'windows-media')
   assert.match(windows, /runs-on: windows-2025/)
   assert.match(windows, /uses: .\/.github\/actions\/check-media/)
@@ -525,15 +508,15 @@ test('parallel release jobs retain the platform and media gates', async () => {
 
 test('desktop releases omit package tests only for targets in the same-run workspace test matrix', async () => {
   const [release, platforms, standalone, packaging] = await Promise.all(
-    ['release-task', 'check-platforms', 'test-desktop', 'package-desktop'].map((name) =>
+    ['build-desktop-release', 'check-platforms', 'test-desktop', 'package-desktop'].map((name) =>
       readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
   )
   const workspace = jobText(platforms, 'check')
   const targets = [...workspace.matchAll(/^\s+target: ([\w-]+)$/gm)].map((match) => match[1])
   assert(targets.length > 0)
   assert.match(workspace, /run: cargo test --locked --workspace/)
-  assert.match(jobText(release, 'ci'), /uses: .\/\.github\/workflows\/check-platforms.yml/)
-  const covered = jobText(release, 'build').match(/workspace_test_targets: '([^']+)'/)
+  assert.match(jobText(release, 'checks'), /uses: .\/\.github\/workflows\/check-platforms.yml/)
+  const covered = jobText(release, 'packages').match(/workspace_test_targets: '([^']+)'/)
   assert(covered, 'release packaging must declare the targets already tested')
   assert.deepEqual(JSON.parse(covered[1]).sort(), targets.sort())
   assert(!jobText(standalone, 'build').includes('workspace_test_targets'))

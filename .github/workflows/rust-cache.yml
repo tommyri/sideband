@@ -68,15 +68,13 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/install-linux-deps.sh desktop
       # Each command selects its own dependency features, so each adds builds.
-      - name: Workspace, desktop, input and server test builds
+      - name: Workspace and input test builds
         if: steps.rust.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cargo clippy --locked --workspace --all-targets
           cargo test --locked --workspace --no-run
-          cargo test --locked -p socialspeak-desktop --lib --no-run
           if [ "$RUNNER_OS" = Linux ]; then cargo test --locked -p ss-input --no-run; fi
-          if [ "$RUNNER_OS" = Windows ]; then cargo test --locked -p ss-server --test sessions --no-run; fi
       - name: Optional media builds
         if: steps.rust.outputs.cache-hit != 'true'
         uses: ./.github/actions/check-media

@@ -52,8 +52,7 @@ jobs:
     with:
       repeat_viewer: true
 
-  # Standalone CI collects failures together. Release builds still wait
-  # for both preflight checks in their own fail-fast workflows.
+  # Runs beside preflight, so one run shows every failure.
   ci:
     needs: scope
     uses: ./.github/workflows/check-platforms.yml
