@@ -428,17 +428,19 @@ box. An error stays until you close it or use voice again. A note about a
 microphone or speaker closes by itself when the device works again. A long
 message scrolls inside its line.
 
-When you join, **Room chat** opens beside the people in the room, with
-any draft you left there. A mint outline shows who’s speaking. Close the
-chat to give the people the whole width. You can switch between
-**Room chat**, **Members** and **Search** in the same panel.
+When you join, you’ll see the room’s chat, with any draft you left there.
+Channels lists who is in the room. Choose **Show people in voice** in the
+header to see everyone as tiles, with a mint outline around who’s
+speaking and the preview of your own share. Chat moves to a panel beside
+them. There you can switch between **Room chat**, **Members** and
+**Search**, or close the panel. **Hide people in voice** returns to the chat.
 Drag the edge of Channels or the right panel to resize it. With the
 divider focused, use the arrow keys. Sideband remembers each width on
 this computer. Compact windows use drawers instead.
 
 Read any conversation while talking. Select your connected room or its
-name in the voice bar to return to the people or screen share with the
-last panel restored. Leaving and joining again starts with chat open.
+name in the voice bar to return to the chat, people or screen share as
+you left it. Leaving and joining again starts with the chat.
 **Leave voice** ends voice and keeps your current conversation open.
 
 Move the pointer, tap in the room or Tab to its controls for microphone,
@@ -862,8 +864,7 @@ mentions, replies, edits, attachments and link previews. **Search messages**
 in the channel header searches conversations you can read. See
 [message search](message-search.md).
 
-Select an unjoined voice room once or open **Room chat** in your current
-room to read or post without changing your voice connection. Message links and search results also open just the conversation.
+Select a voice room once, or its chat icon in Channels, to read or post without changing your voice connection. Message links and search results also open just the conversation.
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
 

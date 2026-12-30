@@ -262,6 +262,7 @@ for (const viewport of [
     })
     await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
     await page.getByRole('button', { name: 'Return to Green Room', exact: true }).click()
+    await page.getByRole('button', { name: 'People in voice', exact: true }).click()
     const tile = page.locator('.tile-member', { hasText: 'Mina' })
     await tile.click()
     await page.getByRole('menuitem', { name: 'View profile' }).click()
@@ -1088,7 +1089,7 @@ for (const viewport of [
     await page.evaluate(() => {
       window.video.watching = []
     })
-    await button('Room chat').waitFor()
+    await button('People in voice').waitFor()
     assert.equal(await page.locator('[data-picture]').count(), 0)
     assert.ok(await button('Leave voice').first().isVisible())
   })
@@ -1344,7 +1345,11 @@ for (const viewport of [
       assert.equal(await page.getByText('Who can bring a recorder?').count(), 0)
       await input.fill('I’ll bring the field recorder.')
       if (startInVoice) {
-        // The icon shows on hover only, and brings a closed chat back.
+        // The icon shows on hover only, and leads from the people back to chat.
+        const people = page.getByRole('list', { name: 'People in voice' })
+        assert.equal(await people.count(), 0)
+        await button('People in voice').click()
+        await people.waitFor()
         await button('Close room chat').click()
         await tree()
         const icon = button('Read Green Room chat')
@@ -1354,17 +1359,15 @@ for (const viewport of [
         await open.hover({ position: { x: 20, y: 10 } })
         assert.equal(await opacity(), '1')
         await icon.click()
-        await button('Close room chat').waitFor()
+        await people.waitFor({ state: 'detached' })
         assert.equal(await input.inputValue(), 'I’ll bring the field recorder.')
       }
-      if (startInVoice && viewport.width === 760) await button('Close room chat').click()
       if (!startInVoice) await assertReachable(button('Join voice'))
       await tree()
       await button('Welcome').press('Enter')
       await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
       await tree()
       await open.click()
-      if (startInVoice && viewport.width === 760) await button('Resume draft').click()
       assert.equal(await input.inputValue(), 'I’ll bring the field recorder.')
       await assertReachable(button('Send'))
       await button('Send').click()
@@ -1526,6 +1529,9 @@ test('a room keeps the draft and reading position across panels and browsing', a
   await page.evaluate(() => document.fonts.ready)
   const anchor = await firstVisible()
   assert.ok(anchor)
+  await button('People in voice').click()
+  await button('Close room chat').waitFor()
+  await list.locator('[data-message-id="' + anchor + '"]').waitFor()
   await button('Members').click()
   await button('Resume draft').click()
   await list.locator('[data-message-id="' + anchor + '"]').waitFor()
@@ -3944,7 +3950,6 @@ for (const viewport of [
     await page.keyboard.press('Space')
     assert.ok(!(await page.evaluate(() => window.pttEvents.includes(true))))
     // Chat opens with the room, and the reminder must not cover it.
-    await button('Close room chat').waitFor()
     await assertReachable(button('Emoji'))
     await assertReachable(button('Set up key'))
     await button('Set up key').click()

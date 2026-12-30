@@ -89,7 +89,7 @@ Use Inter throughout the workspace. The desktop app bundles Inter 4.1 as a varia
 
 ## Layout
 
-At **1440 × 900**, the [workspace](docs/design/replay/workspace-redesign.md) has a 66 px rail and a 256 px channel list. Users can resize Channels from 220 to 420 px or collapse it. Both lists scroll clear of one account and call dock. Room chat, Members and Search share a right-hand panel. Joining voice opens it on Room chat. In a small window, starting to watch a share closes that chat. A voice room’s row shows a chat icon on hover, which opens the chat without changing voice. Remember each width independently. Keep selection of a conversation separate from the connected voice room.
+At **1440 × 900**, the [workspace](docs/design/replay/workspace-redesign.md) has a 66 px rail and a 256 px channel list. Users can resize Channels from 220 to 420 px or collapse it. Both lists scroll clear of one account and call dock. Room chat, Members and Search share a right-hand panel. Joining voice shows the room’s chat in the main area. A header button shows the people instead, with chat in the panel. In a small window, starting to watch a share closes that chat. A voice room’s row shows a chat icon on hover, which opens the chat without changing voice. Remember each width independently. Keep selection of a conversation separate from the connected voice room.
 
 The [channel list](docs/design/replay/invitations-channels.md) follows server order. Only named categories divide the list. Keep creation in the server menu and on the category plus. Room settings belong beside Members and in the channel context menu. Participant cards float beside the list. Reserve channel drag handles for **Manage channels**, where a line marks insertion and a highlighted category accepts a channel. Keep Move for keyboard access.
 
@@ -107,7 +107,7 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 
 ## Voice rooms and screen shares
 
-The people view uses a stable grid. Highlight simultaneous speakers with a mint tile outline and an avatar glow. Keep names and mute indicators visible. Where the server supplies no photo, use consistent initials and color. Reveal the centered toolbar on activity and begin fading after three idle seconds. Keep it visible during hover, keyboard focus and menus. With reduced motion, skip the transition.
+A joined room opens on its chat. The people view, behind a header button, uses a stable grid. Highlight simultaneous speakers with a mint tile outline and an avatar glow. Keep names and mute indicators visible. Where the server supplies no photo, use consistent initials and color. Reveal the centered toolbar on activity and begin fading after three idle seconds. Keep it visible during hover, keyboard focus and menus. With reduced motion, skip the transition.
 
 The room player shares the available width with chat. Keep controls clear of native surfaces. Participants sit below the picture, separately from Focus thumbnails. Cinema expands inside the app. Fullscreen isolates one picture. The mini player stays between the header and composer while browsing. A sender starts on the grid, with an optional local preview. Suppress automatic message previews while broadcasting. [Approved layouts and interactions](docs/design/replay/workspace-redesign.md)
 

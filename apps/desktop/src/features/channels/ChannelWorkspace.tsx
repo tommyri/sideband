@@ -3,6 +3,7 @@ import { RetentionPrompt } from '../storage/RetentionPrompt'
 import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
   House,
+  LayoutGrid,
   TriangleAlert,
   Check,
   ChevronDown,
@@ -205,18 +206,23 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const watching = inRoom && viewing
   const [roomPanel, setRoomPanel] = useState<PanelKind | null>('chat')
   const [otherPanel, setOtherPanel] = useState<PanelKind | null>(null)
-  const panel = inRoom ? roomPanel : otherPanel
+  // The joined room shows its chat like any other channel. The people and a
+  // shared picture take the main area when asked for, with chat beside them.
+  const [people, setPeople] = useState(false)
+  const staged = inRoom && (people || viewing)
+  const panel = !inRoom ? otherPanel : roomPanel === 'chat' && !staged ? null : roomPanel
   function setPanel(next: PanelKind | null) {
     if (inRoom) setRoomPanel(next)
     else setOtherPanel(next)
     if (next) setShowChannels(false)
   }
-  // A room panel belongs to a single voice visit, which starts with chat open.
-  // Reading another channel does not end that visit. Never carry a previous
-  // account's panels over.
+  // The people view and its panel belong to a single voice visit. Reading
+  // another channel does not end that visit. Never carry a previous account's
+  // panels over.
   const [visit, setVisit] = useState({ activeRoom, user, reading: createRef<ReadingPosition>() })
   if (visit.activeRoom !== activeRoom || visit.user !== user) {
     setVisit({ activeRoom, user, reading: createRef<ReadingPosition>() })
+    setPeople(false)
     setRoomPanel('chat')
     if (visit.user !== user) {
       setOtherPanel(null)
@@ -299,13 +305,17 @@ export function ChannelWorkspace({ server }: { server: string }) {
     }
     previousSelection.current = destination
   }, [showChannels, destination])
-  // Joining the room you are reading moves its chat into the panel. Focus the
-  // room, not the panel's close button.
+  // Joining the room you are reading removes the Join button. Typing goes on.
   const previousRoom = useRef(activeRoom)
   useLayoutEffect(() => {
     if (previousRoom.current === activeRoom) return
     previousRoom.current = activeRoom
-    if (inRoom && !showChannels && !document.querySelector('dialog[open]'))
+    if (
+      inRoom &&
+      !showChannels &&
+      document.activeElement === document.body &&
+      !document.querySelector('dialog[open]')
+    )
       destinationHeading.current?.focus({ preventScroll: true })
   }, [activeRoom, inRoom, showChannels])
   function startCreation(button: HTMLButtonElement, category?: ChannelView) {
@@ -336,7 +346,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
   }
   function openRoomChat(id: string) {
     openDestination(id)
-    if (id === activeRoom) setRoomPanel('chat')
+    if (id !== activeRoom) return
+    setPeople(false)
+    setRoomPanel('chat')
   }
   // Where an app goes when it moves from its room to beside chat.
   const lastChannel = useRef<string>(undefined)
@@ -920,7 +932,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     )}
                   </h1>
                 </div>
-                {chatChannel && !inRoom && (
+                {chatChannel && !staged && (
                   <button
                     className="button secondary jump-composer"
                     onKeyDown={(event) => {
@@ -939,7 +951,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 {showJoin && (
                   <JoinButton server={server} channel={voiceRoom} connected={connected} />
                 )}
-                {inRoom && connected && panel !== 'chat' && (
+                {staged && connected && panel !== 'chat' && (
                   <RoomPreview
                     key={activeRoom}
                     server={server}
@@ -959,12 +971,27 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     <PanelRight size={20} aria-hidden="true" />
                   </button>
                 )}
+                {inRoom && !viewing && (
+                  <button
+                    type="button"
+                    className="workspace-panel-toggle"
+                    aria-label="People in voice"
+                    title={people ? 'Hide people in voice' : 'Show people in voice'}
+                    aria-expanded={people}
+                    onClick={() => {
+                      setPeople(!people)
+                      if (!people && !roomPanel) setRoomPanel('chat')
+                    }}
+                  >
+                    <LayoutGrid size={20} aria-hidden="true" />
+                  </button>
+                )}
                 <PanelButtons
                   panel={panel}
                   setPanel={setPanel}
                   connected={connected}
-                  roomChat={inRoom}
-                  resumeDraft={inRoom && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
+                  roomChat={staged}
+                  resumeDraft={staged && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
                   unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
                 >
                   {current?.canManageRoom && !currentDm && (
@@ -991,7 +1018,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               recoveringVoice={recoveringVoice}
             />
             <ServerNotices server={server} />
-            <div className={inRoom ? 'voice-stage' : 'floating-viewer-host'}>
+            <div className={staged ? 'voice-stage' : 'floating-viewer-host'}>
               <ViewerStage
                 key={server}
                 server={server}
@@ -1000,26 +1027,22 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 connected={connected}
                 onMember={setMenu}
               />
-              {inRoom && (
-                <>
-                  {!watching && (
-                    <People
-                      server={server}
-                      participants={occupants}
-                      members={members}
-                      user={view.ownUserId}
-                      onMenu={setMenu}
-                      invite={invite}
-                    />
-                  )}
-                </>
+              {staged && !watching && (
+                <People
+                  server={server}
+                  participants={occupants}
+                  members={members}
+                  user={view.ownUserId}
+                  onMenu={setMenu}
+                  invite={invite}
+                />
               )}
             </div>
             {currentApp && (
               <InstalledPlace key={currentApp.id} server={server} app={currentApp} where="room" />
             )}
             {chatChannel
-              ? !inRoom && chat
+              ? !staged && chat
               : currentApp
                 ? null
                 : inbox
@@ -1067,6 +1090,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             server={server}
             view={view}
             panel={panel}
+            staged={staged}
             setPanel={setPanel}
             connected={connected}
             members={
@@ -1084,7 +1108,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 <ChatMembers server={server} view={view} onMenu={setMenu} />
               )
             }
-            roomChat={inRoom ? chat : null}
+            roomChat={staged ? chat : null}
             app={besideApp}
             closeApp={() => {
               putBeside(server, view.ownUserId, null)
