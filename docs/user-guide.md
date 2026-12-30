@@ -434,9 +434,9 @@ message scrolls inside its line.
 When you join, you’ll see the room’s chat, with any draft you left there.
 Channels lists who is in the room. Choose **Show people in voice** in the
 header to see everyone as tiles, with a mint outline around who’s
-speaking and the preview of your own share. Chat moves to a panel beside
-them. There you can switch between **Room chat**, **Members** and
-**Search**, or close the panel. **Hide people in voice** returns to the chat.
+speaking and the preview of your own share. They take the place of the chat.
+Choose **Room chat** to open it in a panel beside them. There you can switch
+between **Room chat**, **Members** and **Search**, or close the panel. **Hide people in voice** returns to the chat.
 Drag the edge of Channels or the right panel to resize it. With the
 divider focused, use the arrow keys. Sideband remembers each width on
 this computer. In a small window Channels keeps a fixed width, and the people in

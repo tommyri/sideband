@@ -198,7 +198,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const [roomPanel, setRoomPanel] = useState<PanelKind | null>('chat')
   const [otherPanel, setOtherPanel] = useState<PanelKind | null>(null)
   // The joined room shows its chat like any other channel. The people and a
-  // shared picture take the main area when asked for, with chat beside them.
+  // shared picture take the main area when asked for. Chat can be beside them.
   // Next to Channels, a small window has room for only one of them.
   const [people, setPeople] = useState(false)
   const staged = inRoom && (people || viewing)
@@ -985,7 +985,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     aria-expanded={people}
                     onClick={() => {
                       setPeople(!people)
-                      if (!people && !roomPanel) setRoomPanel('chat')
+                      // Either the chat or the people. Chat opens beside them on request.
+                      if (!people && roomPanel === 'chat') setRoomPanel(null)
+                      if (people && !roomPanel) setRoomPanel('chat')
                     }}
                   >
                     <LayoutGrid size={20} aria-hidden="true" />
