@@ -387,15 +387,58 @@ Use `-f deploy/docker-compose.nginx.yml` throughout for the NGINX variant.
 
 Migrations run on the next start.
 
-Binary: replace `/usr/local/bin/ss-server`, then
+### Binary
+
+Replace `/usr/local/bin/ss-server`, then
 `sudo systemctl restart socialspeak`. An existing `config.toml` is never
 rewritten: one written by an older `init` keeps `bind_http = "0.0.0.0:4430"`.
 Move it to 443 or keep telling clients that HTTPS port; see
 [upgrading from an older release](../docs/self-hosting.md#3-ports).
 
-Image: `docker compose -f deploy/docker-compose.yml pull`, followed by
-`docker compose -f deploy/docker-compose.yml up -d`.
-The volume keeps the database.
+### Docker Compose
+
+`deploy/upgrade-server.sh` does the whole upgrade on the server. It needs no
+checkout and works with either Compose file:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/tommyri/sideband/main/deploy/upgrade-server.sh
+bash upgrade-server.sh
+```
+
+Without a version it takes the newest release, alphas included; to choose one,
+add it, such as `bash upgrade-server.sh 0.1.4-alpha.10`. Use `sudo` if your
+account can't run `docker`. The script:
+
+1. finds the running server and shows the version before and after;
+2. downloads the new image while the server still runs, and asks before going on;
+3. stops the server and saves its database, uploads, `config.toml` and `tls/` in
+   `~/sideband-backups`, in a new folder only you can read. The
+   server is down from here until the last step;
+4. sets `SIDEBAND_IMAGE` in the `.env` file beside the Compose file, starts the
+   new version and waits until it answers.
+
+If the new version doesn't start, the script puts back the old version and its
+data. To go back later, use the command it prints at the end:
+
+```sh
+bash upgrade-server.sh --restore ~/sideband-backups/<folder>
+```
+
+That replaces everything on the server with the backup, so messages sent since
+then are gone from it. The script saves them in another backup first. Backups
+are never deleted for you; remove old ones when you no longer need them. They
+are on the same machine as the server, so also keep a copy somewhere else.
+
+It stops before changing anything when the Compose file doesn't read its image
+from `SIDEBAND_IMAGE`, when a setting such as `SIDEBAND_GIFBOX_API_KEY` was only
+given in the shell and would be lost, or when there isn't room for the backup.
+The certificate folder of the NGINX variant, `/etc/sideband/tls`, isn't changed
+or backed up.
+
+By hand: take a [backup](#backup-and-restore), set `SIDEBAND_IMAGE` in `.env`,
+then run `docker compose -f deploy/docker-compose.yml pull` and
+`docker compose -f deploy/docker-compose.yml up -d`. The volume keeps the
+database.
 
 ## Next to TeamSpeak
 
