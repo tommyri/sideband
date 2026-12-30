@@ -835,8 +835,7 @@ describe('live channels and voice', () => {
     const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
     const panel = () => screen.queryByRole('complementary', { name: 'Room chat' })
     const input = () => screen.getByRole('textbox', { name: 'Message' })
-    expect(panel()).toBeNull()
-    click('Room chat')
+    expect(panel()).toBeVisible()
     const first = await screen.findByRole('textbox', { name: 'Message' })
     fireEvent.change(first, { target: { value: 'My private draft' } })
     click('Members')
@@ -857,10 +856,43 @@ describe('live channels and voice', () => {
     act(() => useVoiceStore.setState({ active: null }))
     expect(input()).toHaveValue('My private draft')
     act(() => useVoiceStore.setState({ active }))
-    expect(panel()).toBeNull()
-    click('Resume draft')
+    expect(panel()).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Studio' })).toHaveFocus()
     expect(input()).toHaveValue('My private draft')
     fireEvent.change(input(), { target: { value: '' } })
+  })
+
+  it('opens room chat from the icon on a voice channel without joining or leaving', async () => {
+    const view = fixture()
+    view.channels.push(
+      { ...channel, id: 'general', name: 'general', kind: 2, roomChat: false },
+      { ...channel, id: 'lounge', name: 'Lounge' },
+      { ...channel, id: 'quiet', name: 'Quiet', roomChat: false },
+    )
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, selected: { server: 'voice' } })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    const panel = () => screen.queryByRole('complementary', { name: 'Room chat' })
+    expect(screen.queryByRole('button', { name: 'Read general chat' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Read Quiet chat' })).toBeNull()
+    click('Close room chat')
+    click('Read Studio chat')
+    expect(panel()).toBeVisible()
+    click('Close room chat')
+    click('Read Lounge chat')
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Read Lounge chat' }))
+    expect(screen.getByRole('heading', { name: 'Lounge' })).toHaveFocus()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    // The closed panel of the joined room stays closed until its icon is used.
+    click('Show Studio')
+    expect(panel()).toBeNull()
+    click('Open text channel general')
+    click('Read Studio chat')
+    expect(panel()).toBeVisible()
+    expect(joinVoice).not.toHaveBeenCalled()
+    expect(leaveVoice).not.toHaveBeenCalled()
   })
 
   it('keeps the compact drawer chat-only even on a double-click', async () => {
@@ -916,6 +948,7 @@ describe('live channels and voice', () => {
     useVoiceStore.setState({ views: { server: view }, selected: { server: 'voice' } })
     render(<ChannelWorkspace server="server" />)
     await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Close room chat' }))
     vi.useFakeTimers()
     const send = (text: string, server = 'server') =>
       act(() =>
@@ -958,6 +991,8 @@ describe('live channels and voice', () => {
     await act(async () => {})
     const leave = screen.getByRole('button', { name: 'Leave voice' })
     expect(screen.getByRole('region', { name: 'Voice controls' })).toContainElement(leave)
+    fireEvent.click(screen.getByRole('button', { name: 'Close room chat' }))
+    expect(screen.getByRole('button', { name: 'Leave voice' })).toBe(leave)
     fireEvent.click(screen.getByRole('button', { name: 'Room chat' }))
     expect(screen.getByRole('button', { name: 'Leave voice' })).toBe(leave)
     fireEvent.click(screen.getByRole('button', { name: 'More voice actions' }))

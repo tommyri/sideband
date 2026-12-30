@@ -326,7 +326,6 @@ export async function checkAttachments(page, url, openGeneral) {
   assert.equal(await page.evaluate(() => window.previews.length), 3)
   await channels()
   await button(compact ? 'Show Green Room' : 'Open Green Room chat').click()
-  if (compact) await button('Room chat').click()
   await page.waitForFunction(() => document.querySelector('video')?.poster)
   const video = page.locator('video')
   assert.equal(await video.evaluate((el) => el.paused && el.controls), true)

@@ -414,6 +414,8 @@ Select a voice room once to read its chat. To talk, choose **Join voice**
 in the header. When Channels stays open beside the conversation, you can
 also double-click the room. In the compact Channels drawer, use the header
 after opening the room. Joining another room moves your voice there.
+Point at a voice room in Channels and select the chat icon to open its
+chat at any time. Your voice connection stays as it is.
 
 If the server is slow to answer, the voice bar shows the room and
 **Cancel**. When you switch rooms, or a moderator moves you, **Leave voice**
@@ -426,16 +428,17 @@ box. An error stays until you close it or use voice again. A note about a
 microphone or speaker closes by itself when the device works again. A long
 message scrolls inside its line.
 
-When you join, you’ll see the people in the room. A mint outline shows
-who’s speaking. Open **Room chat** to pick up your draft. You can switch
-between **Room chat**, **Members** and **Search** in the same panel.
+When you join, **Room chat** opens beside the people in the room, with
+any draft you left there. A mint outline shows who’s speaking. Close the
+chat to give the people the whole width. You can switch between
+**Room chat**, **Members** and **Search** in the same panel.
 Drag the edge of Channels or the right panel to resize it. With the
 divider focused, use the arrow keys. Sideband remembers each width on
 this computer. Compact windows use drawers instead.
 
 Read any conversation while talking. Select your connected room or its
 name in the voice bar to return to the people or screen share with the
-last panel restored. Leaving and joining again starts with chat closed.
+last panel restored. Leaving and joining again starts with chat open.
 **Leave voice** ends voice and keeps your current conversation open.
 
 Move the pointer, tap in the room or Tab to its controls for microphone,
@@ -566,8 +569,8 @@ If you see **Join to watch**, open their room and choose **Join voice**
 first. Reading the room’s chat leaves your audio connection unchanged.
 
 Select **LIVE** or **Watch** to see the picture in the room. **Connecting** means you’re waiting for the first picture. **Reconnecting** means playback began and was interrupted. If the first attempt fails while the share is still live, choose **Try again**.
-Open
-**Room chat** alongside it. The people strip below the picture can be
+**Room chat** can stay open alongside it. In a small window it closes when
+the picture opens, and **Room chat** brings it back. The people strip below the picture can be
 hidden separately from the thumbnails of other shares.
 With a keyboard, focus **Watch** and press Enter or Space. Your own
 share shows **LIVE** without a Watch button. **PAUSED** means the

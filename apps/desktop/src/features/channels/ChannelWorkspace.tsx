@@ -201,8 +201,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
     draftId,
     (draft) => !!(draft.text.trim() || draft.reply || draft.gif),
   )
-  const watching = useStreams((s) => inRoom && hasRoomViewer(s.views[server], activeRoom!))
-  const [roomPanel, setRoomPanel] = useState<PanelKind | null>(null)
+  const viewing = useStreams((s) => !!activeRoom && hasRoomViewer(s.views[server], activeRoom))
+  const watching = inRoom && viewing
+  const [roomPanel, setRoomPanel] = useState<PanelKind | null>('chat')
   const [otherPanel, setOtherPanel] = useState<PanelKind | null>(null)
   const panel = inRoom ? roomPanel : otherPanel
   function setPanel(next: PanelKind | null) {
@@ -210,18 +211,26 @@ export function ChannelWorkspace({ server }: { server: string }) {
     else setOtherPanel(next)
     if (next) setShowChannels(false)
   }
-  // A room panel belongs to a single voice visit. Reading another channel
-  // does not end that visit. Never carry a previous account's panels over.
+  // A room panel belongs to a single voice visit, which starts with chat open.
+  // Reading another channel does not end that visit. Never carry a previous
+  // account's panels over.
   const [visit, setVisit] = useState({ activeRoom, user, reading: createRef<ReadingPosition>() })
   if (visit.activeRoom !== activeRoom || visit.user !== user) {
     setVisit({ activeRoom, user, reading: createRef<ReadingPosition>() })
-    setRoomPanel(null)
+    setRoomPanel('chat')
     if (visit.user !== user) {
       setOtherPanel(null)
       setMenu(null)
       setDmDialog(null)
       setDmWarning('')
     }
+  }
+  // A small window has no room for chat beside the picture's own controls.
+  // Chat opened while watching stays, also after reading another channel.
+  const [wasViewing, setWasViewing] = useState(false)
+  if (wasViewing !== viewing) {
+    setWasViewing(viewing)
+    if (viewing && compact && roomPanel === 'chat') setRoomPanel(null)
   }
   const [reading, setReading] = useState({ selected, readingLink })
   if (reading.selected !== selected || reading.readingLink !== readingLink) {
@@ -290,6 +299,15 @@ export function ChannelWorkspace({ server }: { server: string }) {
     }
     previousSelection.current = destination
   }, [showChannels, destination])
+  // Joining the room you are reading moves its chat into the panel. Focus the
+  // room, not the panel's close button.
+  const previousRoom = useRef(activeRoom)
+  useLayoutEffect(() => {
+    if (previousRoom.current === activeRoom) return
+    previousRoom.current = activeRoom
+    if (inRoom && !showChannels && !document.querySelector('dialog[open]'))
+      destinationHeading.current?.focus({ preventScroll: true })
+  }, [activeRoom, inRoom, showChannels])
   function startCreation(button: HTMLButtonElement, category?: ChannelView) {
     if (!user) return
     button.focus()
@@ -315,6 +333,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
     setDmWarning('')
     select(server, id, message ? { message: true } : undefined)
     if (selected === id) destinationHeading.current?.focus({ preventScroll: true })
+  }
+  function openRoomChat(id: string) {
+    openDestination(id)
+    if (id === activeRoom) setRoomPanel('chat')
   }
   // Where an app goes when it moves from its room to beside chat.
   const lastChannel = useRef<string>(undefined)
@@ -773,6 +795,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                           compact={compact}
                           occupants={participants.length}
                           open={() => openDestination(channel.id)}
+                          openChat={() => openRoomChat(channel.id)}
                           manage={(opener) => manageRoom(channel, opener)}
                         />
                       </div>

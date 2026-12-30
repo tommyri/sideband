@@ -225,6 +225,10 @@ export async function checkViewer(page, url, member) {
   await checkFirstPicture(page, button)
   await stage.waitFor()
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+  // A small window closes chat when the picture opens. A large one keeps it.
+  const closeChat = button('Close room chat')
+  assert.equal(await closeChat.isVisible(), page.viewportSize().width > 900)
+  if (await closeChat.isVisible()) await closeChat.click()
   const beforeMessage = await page.evaluate(() => window.placement['viewer-7'].bounds)
   await page.evaluate(() => window.previewRoomMessage('Soundcheck tonight'))
   await page.getByText('Soundcheck tonight').waitFor()
@@ -712,6 +716,7 @@ export async function checkStrip(page, url, member) {
   await people.getByRole('button').last().focus()
   await page.waitForFunction(() => document.querySelector('.viewer-people').scrollLeft > 0)
   await button('Focus Mina’s screen').click()
+  await button('Close room chat').click()
   const visiblePair = (first, last, hidden) =>
     page.waitForFunction(
       ([first, last, hidden]) => {

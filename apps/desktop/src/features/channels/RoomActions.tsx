@@ -6,6 +6,7 @@ import {
   MicOff,
   LockKeyhole,
   Headphones,
+  MessageSquare,
   Volume2,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -33,6 +34,7 @@ export function ChannelActions({
   joined,
   busy,
   open,
+  openChat,
   compact,
   manage,
 }: RoomProps & {
@@ -43,6 +45,7 @@ export function ChannelActions({
   compact: boolean
   manage: (opener: HTMLButtonElement) => void
   open: () => void
+  openChat: () => void
 }) {
   const voice = channel.kind === 3
   const canJoin = voice && !joined && connected && channel.canJoin && !busy
@@ -84,43 +87,63 @@ export function ChannelActions({
       )}
     </>
   )
+  // A pointer shortcut. The room name and the Room chat button already cover
+  // the keyboard, so it adds no tab stop.
+  const chat = voice && channel.roomChat && (
+    <button
+      type="button"
+      className="room-chat-shortcut"
+      tabIndex={-1}
+      aria-label={'Read ' + channel.name + ' chat'}
+      title={'Read ' + channel.name + ' chat'}
+      onClick={openChat}
+    >
+      <MessageSquare size={16} aria-hidden="true" />
+    </button>
+  )
   if (!connected || !channel.canManageRoom) {
     return (
-      <button
-        id={id}
-        className={className}
-        aria-label={label}
-        title={title}
-        {...trigger}
-        onClick={open}
-      >
-        {content}
-      </button>
+      <>
+        <button
+          id={id}
+          className={className}
+          aria-label={label}
+          title={title}
+          {...trigger}
+          onClick={open}
+        >
+          {content}
+        </button>
+        {chat}
+      </>
     )
   }
   return (
-    <ActionMenu
-      ref={opener}
-      triggerId={id}
-      triggerProps={trigger}
-      className={className}
-      menuClassName="room-context-menu"
-      title={title}
-      label={label}
-      onActivate={open}
-      actions={[
-        {
-          label: 'Room settings',
-          group: channel.name,
-          icon: <SlidersHorizontal size={18} aria-hidden="true" />,
-          onSelect: () => {
-            if (opener.current) manage(opener.current)
+    <>
+      <ActionMenu
+        ref={opener}
+        triggerId={id}
+        triggerProps={trigger}
+        className={className}
+        menuClassName="room-context-menu"
+        title={title}
+        label={label}
+        onActivate={open}
+        actions={[
+          {
+            label: 'Room settings',
+            group: channel.name,
+            icon: <SlidersHorizontal size={18} aria-hidden="true" />,
+            onSelect: () => {
+              if (opener.current) manage(opener.current)
+            },
           },
-        },
-      ]}
-    >
-      {content}
-    </ActionMenu>
+        ]}
+      >
+        {content}
+      </ActionMenu>
+      {chat}
+    </>
   )
 }
 
