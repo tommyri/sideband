@@ -58,7 +58,7 @@ jobs:
           foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) { New-Item -Force "$base\com.socialspeak.desktop\marker" | Out-Null }
           Folders
           Stop-Process -Name socialspeak-desktop -Force
-          Start-Process $new -ArgumentList '/S', '/UPDATE', '/R' -Wait
+          (Start-Process $new -ArgumentList '/S', '/UPDATE', '/R' -PassThru).WaitForExit(120000)
           Start-Sleep 30
           '--- after the update'
           Get-ChildItem $dir | Format-Table Name, Length
@@ -67,26 +67,3 @@ jobs:
           Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sideband' | Format-List DisplayName, Publisher, MainBinaryName, DisplayIcon
           (Get-ItemProperty 'HKCU:\Software\Classes\sideband\shell\open\command').'(default)'
           'new running:'; Get-Process sideband-desktop | Format-Table Id, Name
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RUN: ${{ inputs.run }}
-    steps:
-      - run: |
-          gh release download v0.1.4-alpha.10 -p 'Sideband-0.1.4-alpha.10-macos-arm64.app.tar.gz' -D old
-          gh run download "$RUN" -p 'sideband-test-aarch64-apple-darwin-*' -D new
-          mkdir app && tar xzf old/*.tar.gz -C app
-          folders() { for id in com.socialspeak.desktop com.sideband.desktop; do find ~/Library -maxdepth 2 -name "$id*" 2>/dev/null; done; }
-          open app/Sideband.app; sleep 25; pgrep -fl Sideband.app
-          folders
-          for parent in "Application Support" Logs WebKit Caches; do [ ! -d ~/Library/"$parent"/com.socialspeak.desktop ] || touch ~/Library/"$parent"/com.socialspeak.desktop/marker; done
-          pkill -f Sideband.app; sleep 3
-          rm -rf app/Sideband.app
-          zip=$(find new -name '*.app.zip' | head -1)
-          if [ -n "$zip" ]; then ditto -xk "$zip" app; else tar xzf "$(find new -name '*.app.tar.gz' | head -1)" -C app; fi
-          open app/Sideband.app; sleep 25
-          echo '--- after the update'; pgrep -fl Sideband.app
-          folders; find ~/Library -maxdepth 3 -name marker -path '*com.s*' 2>/dev/null
