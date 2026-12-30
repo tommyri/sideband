@@ -56,7 +56,12 @@ async fn count(
         .read()
         .await
         .map_err(HttpError::internal)?;
-    let visible: Vec<_> = state.perms.visible_channels(user).into_iter().collect();
+    let visible: Vec<_> = state
+        .perms
+        .visible_channels(user)
+        .into_iter()
+        .filter(|id| !state.perms.is_app_chat(*id))
+        .collect();
     let query = text_stats::Query {
         user,
         time: from..to,

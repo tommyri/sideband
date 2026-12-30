@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   putBeside,
+  roundIn,
   setApps,
   useApps,
   useBeside,
@@ -23,7 +24,7 @@ const KEY = 'sideband.apps.beside'
 afterEach(() => {
   cleanup()
   localStorage.clear()
-  useApps.setState({ apps: {}, posts: {}, beside: {} })
+  useApps.setState({ apps: {}, beside: {} })
 })
 
 it('keeps the app beside chat for each server and account, also after a restart', async () => {
@@ -59,18 +60,26 @@ it.each(['{', '[]', 'null', '{"a":1}'])(
 )
 
 it('finds the app of a message on its own server only', () => {
-  setApps('night', [app('pip', ['card']), app('power', ['room'])], {
-    a: 'pip',
-    b: 'power',
-    c: 'no',
-  })
-  const found = (server: string, message: string) =>
-    renderHook(() => usePosted(server)).result.current(message)?.id
-  expect(found('night', 'a')).toBe('pip')
-  expect(['b', 'c', 'd'].map((message) => found('night', message))).toEqual([
-    undefined,
-    undefined,
-    undefined,
-  ])
-  expect(found('day', 'a')).toBeUndefined()
+  setApps('night', [app('pip', ['card']), app('power', ['room'])])
+  const found = (server: string, app?: string) =>
+    renderHook(() => usePosted(server)).result.current(
+      app === undefined ? {} : { appPost: { app, round: '2026-12-30' } },
+    )?.id
+  expect(found('night', 'pip')).toBe('pip')
+  for (const other of ['power', 'gone', undefined]) expect(found('night', other)).toBeUndefined()
+  expect(found('day', 'pip')).toBeUndefined()
+})
+
+it('shows the round of a card, open or not', () => {
+  const earlier = { data: { round: { day: '2026-12-29' } }, save: async () => {} }
+  const krillion = {
+    ...app('krillion', ['card']),
+    data: { round: { day: '2026-12-30' } },
+    rounds: { '2026-12-29': earlier },
+  }
+  expect(roundIn(krillion, '2026-12-30')).toBe(krillion)
+  expect(roundIn(krillion, '2026-12-29')).toBe(earlier)
+  expect(roundIn(krillion, '2026-12-28')).toBeUndefined()
+  const pip = app('pip', ['card'])
+  expect(roundIn(pip, '2026-12-28')).toBe(pip)
 })

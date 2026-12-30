@@ -205,7 +205,7 @@ pub fn visible_conversation(state: &State, channel: Id) -> bool {
     if let Some(room) = state.channels.get(&channel) {
         room.kind != i32::from(v1::ChannelKind::Voice) || ChatRights::of(state, channel).is_some()
     } else {
-        state.direct_messages.contains_key(&channel)
+        state.conversation(channel).is_some()
     }
 }
 

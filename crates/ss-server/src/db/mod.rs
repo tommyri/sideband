@@ -59,7 +59,7 @@ pub use link_previews::NewLinkPreview;
 pub use messages::NewMessage;
 pub(crate) use model::REDACTED;
 pub use model::{
-    Attachment, AuditEntry, Ban, Channel, ChannelOverride, Invite, LinkPreview, Message,
+    About, Attachment, AuditEntry, Ban, Channel, ChannelOverride, Invite, LinkPreview, Message,
     MessageLink, PreviewStatus, ReadState, Role, Session, Setting, User, Webhook,
 };
 pub use roles::{ADMIN_ROLE_ID, EVERYONE_ROLE_ID, NewRole, RoleUpdate};
@@ -428,6 +428,64 @@ mod tests {
         assert_eq!(user.id, id);
         assert_eq!(user.username, "desk.mix_2");
         assert_eq!(user.display_name, "Desk Mix");
+    }
+
+    /// The check on `channels.kind` changes in place (0036), with every row
+    /// that points at a channel still there.
+    #[tokio::test]
+    async fn upgrading_lets_a_channel_stand_beside_an_app() {
+        use super::{NewChannel, channels, testing};
+        use sqlx::{Connection, SqliteConnection};
+        use ss_core::ChannelKind;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.db");
+        let mut old = SqliteConnection::connect_with(&super::options(&path, true))
+            .await
+            .unwrap();
+        super::migrator().run_to(35, &mut old).await.unwrap();
+        let (user, channel) = (testing::id(1), testing::id(2));
+        for sql in [
+            "INSERT INTO users(id, username, display_name, kind, created_at) VALUES(?1, 'mina', 'Mina', 0, 0)",
+            "INSERT INTO channels(id, kind, name, position, created_by, created_at) VALUES(?2, 1, 'general', 0, ?1, 0)",
+            "INSERT INTO channel_members(channel_id, user_id) VALUES(?2, ?1)",
+        ] {
+            sqlx::query(sql)
+                .bind(user)
+                .bind(channel)
+                .execute(&mut old)
+                .await
+                .unwrap();
+        }
+        old.close().await.unwrap();
+
+        let pool = Pool::open(&path).await.unwrap();
+        let mut conn = pool.write().await;
+        assert_eq!(channels::members(&mut conn, channel).await.unwrap(), [user]);
+        let new = NewChannel {
+            id: testing::id(3),
+            kind: ChannelKind::App,
+            name: "Answers".into(),
+            topic: None,
+            parent_id: None,
+            position: 0,
+            voice_profile: None,
+            voice_bitrate: None,
+            user_limit: None,
+            created_by: user,
+        };
+        channels::insert(&mut conn, new).await.unwrap();
+        let unknown = sqlx::query("UPDATE channels SET kind = 6").execute(&mut *conn);
+        assert!(unknown.await.is_err());
+        let left = sqlx::query("UPDATE sqlite_schema SET sql = sql").execute(&mut *conn);
+        assert!(left.await.is_err(), "the schema can still be written");
+        let sound: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(sound, "ok");
+        drop(conn);
+        check(&path).await.unwrap();
     }
 
     #[tokio::test]

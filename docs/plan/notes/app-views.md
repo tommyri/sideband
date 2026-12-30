@@ -21,35 +21,30 @@ the [test page](#try-it).
 ```js
 app({
   view: ({ where, hungry, log }) => {
-    if (where === "line")
-      return { text: hungry ? "Hungry" : "Full and happy", waits: hungry };
-    const feed = { button: "Feed Pip", does: "feed", main: hungry };
-    if (where === "card") return [{ text: "Pip", as: "title" }, feed];
+    if (where === 'line') return { text: hungry ? 'Hungry' : 'Full and happy', waits: hungry }
+    const feed = { button: 'Feed Pip', does: 'feed', main: hungry }
+    if (where === 'card') return [{ text: 'Pip', as: 'title' }, feed]
     return [
       {
         tabs: [
-          { tab: "Attic", parts: [{ text: "Pip", as: "title" }] },
+          { tab: 'Attic', parts: [{ text: 'Pip', as: 'title' }] },
           {
-            tab: "Diary",
+            tab: 'Diary',
             parts: [
               {
-                title: "Latest",
-                columns: ["Who", "What", "Berries"],
-                table: log.map(({ who, what, berries }) => [
-                  { person: who },
-                  what,
-                  berries,
-                ]),
+                title: 'Latest',
+                columns: ['Who', 'What', 'Berries'],
+                table: log.map(({ who, what, berries }) => [{ person: who }, what, berries]),
               },
             ],
           },
         ],
         end: [feed],
       },
-    ];
+    ]
   },
-  actions: { feed: () => [{ set: "hungry", to: false }] },
-});
+  actions: { feed: () => [{ set: 'hungry', to: false }] },
+})
 ```
 
 An app doesn't have to be in every place. The author picks which. A press in one place changes all of them.
@@ -68,6 +63,8 @@ A view is a list of these. They can be put inside each other freely.
 | `{ earlier: 'Dive 168', says: '…' }`  | The name of the round that shows, a line below it, and arrows to [earlier ones](app-data.md#rounds).                                                                                              |
 | `{ tabs: […], start: […], end: […] }` | [Tabs](#tabs).                                                                                                                                                                                    |
 | `{ title: 'Latest', table: […], … }`  | [A table or a list](#tables-and-lists).                                                                                                                                                           |
+
+A button with `opens: 'room'` goes to the app's own room. On a card, it shows the round of that card.
 
 `null` and `false` are left out, so `hungry && { … }` works. Unknown parts and fields are refused, unless
 the part has a `fallback`. That text shows instead.
@@ -100,12 +97,13 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 - A column's name can be `{ person }` instead of a text.
 - A cell is a text, a number, `{ person }`, `{ text, as }`, a button, or a `column` of texts. An empty one shows “–”.
 - `{ column: […], marked: true }` makes a cell stand out. Say why in words too.
+- `about` on a `column` gives the cell a button that replies to it in [the app's chat](app-data.md#a-chat-behind-the-seal).
 - Columns that only hold numbers stand to the right.
 - **Without `columns` it's a plain list.** That fits beside chat.
 
 ## What Sideband takes care of
 
-- **A card shows how things are now**, also in an old message, and marks nothing as unread. It never gets
+- **A card shows how its round is now**, also in an old message, and marks nothing as unread. It never gets
   lower while it shows, so the chat doesn't jump.
 - **The panel beside chat stays** until the member closes it, also after a restart. Members and Search cover
   it for as long as they are open. In the app's own room it's away.

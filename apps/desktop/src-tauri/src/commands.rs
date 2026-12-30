@@ -977,6 +977,16 @@ pub async fn send_message(
         content: input.content,
         reply_to: input.reply_to.as_deref().map(id_bytes).transpose()?,
         gif_id: input.gif_id,
+        about: input
+            .about
+            .map(|about| {
+                Ok::<_, ApiError>(ss_client_core::v1::AppEntryRef {
+                    entry_id: id_bytes(&about.id)?,
+                    list: about.list,
+                    row: about.row,
+                })
+            })
+            .transpose()?,
         attachment_ids: input
             .attachment_ids
             .iter()

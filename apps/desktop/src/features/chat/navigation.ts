@@ -1,8 +1,10 @@
 import type { Gif } from './api'
 import { create } from 'zustand'
+import type { BridgeAbout } from '../../lib/generated/BridgeAbout'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
+import { openAppChat } from '../apps/chats'
 import { parseMessageLink } from './rich-model'
 export const useChatNavigation = create<{
   request: { server: string; channel: string; message: string; sequence: number } | null
@@ -13,7 +15,8 @@ export function navigateMessage(value: string) {
   if (!useAppStore.getState().servers.some((s) => s.id === target.server))
     throw new Error('Connect to this message’s server first.')
   useAppStore.getState().selectServer(target.server)
-  useVoiceStore.getState().select(target.server, target.channel, { message: true })
+  if (!openAppChat(target.server, target.channel))
+    useVoiceStore.getState().select(target.server, target.channel, { message: true })
   useChatNavigation.setState((s) => ({
     request: { ...target, sequence: (s.request?.sequence ?? 0) + 1 },
   }))
@@ -36,6 +39,8 @@ type ChatDraft = {
   selections?: BridgeMessage['emojiRefs']
   text: string
   reply: ReplyDraft | null
+  /** What it is about, in the chat beside an app. */
+  about?: BridgeAbout | null
   sending: boolean
 }
 const emptyDraft: ChatDraft = { text: '', reply: null, sending: false }
@@ -56,7 +61,7 @@ export function updateDraft(key: string, patch: Partial<ChatDraft>) {
   useDrafts.setState((drafts) => {
     const draft = { ...(drafts[key] ?? emptyDraft), ...patch }
     const next = { ...drafts }
-    if (draft.gif || draft.text || draft.reply || draft.sending) next[key] = draft
+    if (draft.gif || draft.text || draft.reply || draft.about || draft.sending) next[key] = draft
     else delete next[key]
     return next
   }, true)

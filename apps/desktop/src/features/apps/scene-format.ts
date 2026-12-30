@@ -3,7 +3,7 @@
 // makes everything that can be pressed work with a keyboard and a screen reader.
 //
 // docs/plan/notes/scene-format.md describes the format for authors.
-import { action, field, isRaw, kindOf, line, text, type Action, type Data, type Raw } from './check'
+import { action, field, isRaw, kindOf, line, text, type Data, type Press, type Raw } from './check'
 
 /** Moves, turns and resizes what is drawn at 0, 0. The same six numbers as in SVG. */
 export type Matrix = readonly [number, number, number, number, number, number]
@@ -29,7 +29,7 @@ const movesOf = ({ moves, waits, takes }: Moves): Moves =>
 export interface Touch {
   says: string
   more: string
-  action?: Action
+  action?: Press
 }
 
 interface Paint {
@@ -61,7 +61,7 @@ export type Front = Placed &
     /** Words in the place of a part that this version doesn't know. */
     | { kind: 'words'; text: string }
     /** `known` is what the author calls someone who isn't in the server any more. */
-    | { kind: 'person'; user: string; wide: number; known: string; more: string; action?: Action }
+    | { kind: 'person'; user: string; wide: number; known: string; more: string; action?: Press }
   )
 
 export interface Scene {
@@ -83,7 +83,7 @@ const MAX_NUMBER = 100000
 const MAX_MOVE_MS = 5000
 
 const PLACE = ['id', 'x', 'y', 'turn', 'size', 'fade', 'moves', 'waits', 'takes', 'fallback']
-const TOUCH = ['says', 'more', 'does', 'with']
+const TOUCH = ['says', 'more', 'does', 'with', 'about']
 const PAINT = ['fill', 'line', 'thick']
 const FIELDS: Record<string, string[]> = {
   circle: [...PLACE, ...TOUCH, ...PAINT],
@@ -91,7 +91,7 @@ const FIELDS: Record<string, string[]> = {
   path: [...PLACE, ...TOUCH, ...PAINT],
   group: [...PLACE, ...TOUCH],
   label: [...PLACE, 'as', 'color', 'tall', 'align'],
-  person: [...PLACE, 'wide', 'more', 'does', 'with'],
+  person: [...PLACE, 'wide', 'more', 'does', 'with', 'about'],
 }
 const PATH = /^\s*[Mm][MmLlHhVvCcSsQqTtAaZz\d\s,.eE+-]*$/
 const COLOR = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i

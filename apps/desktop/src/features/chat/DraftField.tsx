@@ -34,6 +34,8 @@ type Props = {
   refs: BridgeEmojiRef[]
   catalog: EmojiSet
   disabled: boolean
+  /** What it says while it's empty. */
+  write?: string
   busy: boolean
   change: (value: string, cursor: number, refs: BridgeEmojiRef[]) => void
   onCursor: (cursor: number) => void
@@ -51,6 +53,7 @@ export function DraftField({
   refs,
   catalog,
   disabled,
+  write,
   busy,
   change,
   onCursor,
@@ -78,7 +81,9 @@ export function DraftField({
     'aria-busy': busy,
     'aria-label': 'Message',
   } as const
-  const placeholder = disabled ? 'You cannot send messages right now' : 'Write a message…'
+  const placeholder = disabled
+    ? 'You cannot send messages right now'
+    : (write ?? 'Write a message…')
 
   function remember() {
     const input = editor.current

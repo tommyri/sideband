@@ -215,7 +215,12 @@ impl Server {
             messages,
             webhooks,
             topics: Topics::new(Arc::clone(&perms)),
-            apps: Apps::start(Arc::clone(&perms), Arc::clone(&registry), stop.subscribe()),
+            apps: Apps::start(
+                Arc::clone(&perms),
+                Arc::clone(&registry),
+                bus.clone(),
+                stop.subscribe(),
+            ),
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
             emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
             reactions: crate::handlers::Reactions::new(
@@ -262,8 +267,10 @@ impl Server {
         actor: Id,
         file: Vec<u8>,
         only_for: Option<Vec<Id>>,
+        posts_in: Option<Id>,
     ) -> Result<Id, crate::handlers::Error> {
-        Ok(self.apps.install(actor, file.into(), only_for).await?)
+        let installed = self.apps.install(actor, file.into(), only_for, posts_in);
+        Ok(installed.await?)
     }
 
     /// Commands about apps, for the routes that take a file.
@@ -470,7 +477,7 @@ impl Server {
                             let connection = timeout(OPEN_TIMEOUT, incoming.accept())
                                 .await
                                 .map_err(|_| Error::Timeout)??;
-                            server.session(connection).await
+                            Box::pin(server.session(connection)).await
                         }
                         .await;
                         if let Err(error) = result {
@@ -1515,6 +1522,10 @@ async fn announce_channel(
     msg: &server_envelope::Msg,
     channel: Id,
 ) -> Result<(), Error> {
+    // The device hears about this one from the app it stands beside.
+    if server.perms.is_app_chat(channel) {
+        return Ok(());
+    }
     if view.refresh_at.is_some() {
         sync_channels(server, context, view, outbound).await?;
     }

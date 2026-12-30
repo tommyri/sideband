@@ -62,7 +62,7 @@ pub struct ChannelUpdate {
 
 const BY_ID: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE id = ?";
 const LIVE: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL ORDER BY position, id";
-const LIVE_GUILD: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL AND kind NOT IN (3, 4) ORDER BY position, id";
+const LIVE_GUILD: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL AND kind NOT IN (3, 4, 5) ORDER BY position, id";
 /// A member's live conversations with their newest visible message, keyed by
 /// that message id or, without messages, the channel id. Both are ULIDs, so
 /// the key orders conversations by last activity.
@@ -336,7 +336,7 @@ pub async fn list(conn: &mut SqliteConnection) -> Result<Vec<Channel>, Error> {
     rows.into_iter().map(ChannelRow::into_channel).collect()
 }
 
-/// Live guild channels (no DMs), in sibling order.
+/// Live guild channels (no DMs and no chats beside an app), in sibling order.
 pub async fn list_guild(conn: &mut SqliteConnection) -> Result<Vec<Channel>, Error> {
     let rows = db(sqlx::query_as::<_, ChannelRow>(LIVE_GUILD)
         .fetch_all(&mut *conn)
@@ -495,6 +495,65 @@ pub async fn set_invited(
     Ok(())
 }
 
+/// The chat beside an app in one round.
+pub(crate) async fn app_chat(
+    conn: &mut SqliteConnection,
+    app: Id,
+    round: &str,
+) -> Result<Option<Id>, Error> {
+    db(
+        sqlx::query_scalar("SELECT channel_id FROM app_chats WHERE app_id = ? AND round = ?")
+            .bind(app)
+            .bind(round)
+            .fetch_optional(conn)
+            .await,
+    )
+}
+
+/// The app and the round that a chat stands beside.
+pub(crate) async fn app_of_chat(
+    conn: &mut SqliteConnection,
+    channel: Id,
+) -> Result<Option<(Id, String)>, Error> {
+    db(
+        sqlx::query_as("SELECT app_id, round FROM app_chats WHERE channel_id = ?")
+            .bind(channel)
+            .fetch_optional(conn)
+            .await,
+    )
+}
+
+/// Marks a new channel as the chat of an app's round.
+pub(crate) async fn mark_app_chat(
+    conn: &mut SqliteConnection,
+    channel: Id,
+    app: Id,
+    round: &str,
+    opens: i64,
+) -> Result<(), Error> {
+    db(sqlx::query(
+        "INSERT INTO app_chats (channel_id, app_id, round, opens) VALUES (?, ?, ?, ?)",
+    )
+    .bind(channel)
+    .bind(app)
+    .bind(round)
+    .bind(opens)
+    .execute(conn)
+    .await)?;
+    Ok(())
+}
+
+/// Chats beside apps that are installed: the channel, its app and when it
+/// opens for everyone.
+pub(crate) async fn app_chats(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id, i64)>, Error> {
+    db(sqlx::query_as(
+        "SELECT c.channel_id, c.app_id, c.opens FROM app_chats c
+         JOIN apps a ON a.id = c.app_id WHERE a.removed_at IS NULL",
+    )
+    .fetch_all(conn)
+    .await)
+}
+
 /// Every channel membership.
 pub async fn memberships(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id)>, Error> {
     let rows = db(sqlx::query_as::<_, MemberRow>(
@@ -538,7 +597,7 @@ pub async fn place(
 /// Guild channels ever created, including soft-deleted rows. DMs are excluded.
 pub async fn guild_count(conn: &mut SqliteConnection) -> Result<i64, Error> {
     db(
-        sqlx::query_scalar("SELECT COUNT(*) FROM channels WHERE kind NOT IN (3, 4)")
+        sqlx::query_scalar("SELECT COUNT(*) FROM channels WHERE kind NOT IN (3, 4, 5)")
             .fetch_one(&mut *conn)
             .await,
     )
@@ -765,6 +824,19 @@ mod tests {
         use sqlx::{Connection, SqliteConnection};
         use testing::id;
 
+        // In the columns the old database has.
+        async fn write(old: &mut SqliteConnection, n: u8, channel: u8) {
+            sqlx::query(
+                "INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES (?, ?, ?, 'hi', 0)",
+            )
+            .bind(id(n))
+            .bind(id(channel))
+            .bind(id(1))
+            .execute(old)
+            .await
+            .unwrap();
+        }
+
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("upgrade.db");
         let mut old = SqliteConnection::connect_with(&crate::db::options(&path, true))
@@ -773,13 +845,13 @@ mod tests {
         crate::db::migrator().run_to(29, &mut old).await.unwrap();
         let conversations = conversations(&mut old).await;
         for (n, _, _) in &conversations {
-            testing::message(&mut old, n + 100, id(*n), id(1)).await;
+            write(&mut old, n + 100, *n).await;
             crate::db::reactions::insert(&mut old, id(n + 100), id(1), "👍", 1)
                 .await
                 .unwrap();
         }
         // Deleted before the upgrade, so it keeps its own time.
-        testing::message(&mut old, 90, id(ABANDONED[0]), id(1)).await;
+        write(&mut old, 90, ABANDONED[0]).await;
         let earlier = ss_core::Timestamp::from_millis(4);
         crate::db::messages::soft_delete(&mut old, id(90), earlier)
             .await

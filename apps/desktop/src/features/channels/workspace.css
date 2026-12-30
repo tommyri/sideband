@@ -546,6 +546,9 @@
     padding-inline: 8px;
     gap: 6px;
   }
+  .conversation-toolbar .workspace-panel-toggle:has(+ .workspace-panel-buttons) {
+    margin-right: 0;
+  }
   .room-people[data-count='3'] .people-grid {
     display: flex;
     flex-direction: column;

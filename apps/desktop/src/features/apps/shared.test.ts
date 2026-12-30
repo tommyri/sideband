@@ -16,6 +16,7 @@ const update = (more: Partial<AppUpdateView>): AppUpdateView => ({
   round: null,
   manager: null,
   lists: [],
+  chat: null,
   ...more,
 })
 const rules = {
@@ -107,4 +108,11 @@ test('what a press leads to becomes changes for the server', () => {
     [7],
   ])
     expect(() => wantedChanges(wrong)).toThrow()
+})
+
+test('the chat is here until a reset comes without it', () => {
+  const first = learn(nothingKnown(), update({ reset: true, chat: 'c1' }))
+  const later = learn(first, update({ manager: true }))
+  expect(later.chat).toBe('c1')
+  expect(learn(later, update({ reset: true })).chat).toBeNull()
 })

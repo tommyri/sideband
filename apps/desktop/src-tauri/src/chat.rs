@@ -122,6 +122,23 @@ fn reference_views(message: &v1::Message) -> Result<Vec<BridgeEmojiRef>, ApiErro
     Ok(refs)
 }
 
+fn attachment_view(a: &v1::Attachment) -> Result<BridgeAttachment, ApiError> {
+    Ok(BridgeAttachment {
+        id: display(&a.id)?,
+        filename: a.filename.clone(),
+        mime: a.mime.clone(),
+        size: a.size,
+        width: a.width,
+        height: a.height,
+        removal: match v1::AttachmentState::try_from(a.state) {
+            Ok(v1::AttachmentState::Available) => None,
+            Ok(v1::AttachmentState::Expired) => Some(AttachmentRemoval::Expired),
+            Ok(v1::AttachmentState::Removed) => Some(AttachmentRemoval::Removed),
+            Err(_) => return Err(ApiError::new("invalid", "Invalid attachment state.")),
+        },
+    })
+}
+
 pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiError> {
     Ok(BridgeMessage {
         emoji_refs: reference_views(message)?,
@@ -138,6 +155,27 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
             .map(crate::topics::topic)
             .transpose()?,
         group: message.group.clone().map(Into::into),
+        about: message
+            .about
+            .as_ref()
+            .map(|about| {
+                Ok::<_, ApiError>(crate::types::BridgeAbout {
+                    list: about.list.clone(),
+                    id: display(&about.entry_id)?,
+                    row: about.row,
+                })
+            })
+            .transpose()?,
+        app_post: message
+            .app_post
+            .as_ref()
+            .map(|post| {
+                Ok::<_, ApiError>(crate::types::BridgeAppPost {
+                    app: display(&post.app_id)?,
+                    round: post.round.clone(),
+                })
+            })
+            .transpose()?,
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,
@@ -160,24 +198,7 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
         attachments: message
             .attachments
             .iter()
-            .map(|a| {
-                Ok(BridgeAttachment {
-                    id: display(&a.id)?,
-                    filename: a.filename.clone(),
-                    mime: a.mime.clone(),
-                    size: a.size,
-                    width: a.width,
-                    height: a.height,
-                    removal: match v1::AttachmentState::try_from(a.state) {
-                        Ok(v1::AttachmentState::Available) => None,
-                        Ok(v1::AttachmentState::Expired) => Some(AttachmentRemoval::Expired),
-                        Ok(v1::AttachmentState::Removed) => Some(AttachmentRemoval::Removed),
-                        Err(_) => {
-                            return Err(ApiError::new("invalid", "Invalid attachment state."));
-                        }
-                    },
-                })
-            })
+            .map(attachment_view)
             .collect::<Result<_, ApiError>>()?,
         previews: message
             .link_previews
