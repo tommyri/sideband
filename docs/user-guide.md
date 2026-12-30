@@ -1155,6 +1155,18 @@ to sign in again. Screen sharing stays off.
 For builds without signed updates, install a newer download. On Linux only
 the AppImage updates itself.
 
+### Use an app
+
+Apps are below the channels. A dot beside one means that it waits for something
+from you.
+
+When you add something, the form says who can see it, and when. In some apps it
+stays hidden from others until they have added theirs, also from administrators.
+If the server doesn’t answer, choose **Try again**: it is never added twice. If
+the day ends while you type, you can copy what you typed.
+
+The arrows beside a day or a round show earlier ones.
+
 ## For administrators
 
 Choose **Server administration** from the menu above Channels or from Settings.

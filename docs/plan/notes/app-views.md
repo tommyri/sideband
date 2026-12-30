@@ -58,15 +58,16 @@ An app doesn't have to be in every place. The author picks which. A press in one
 
 A view is a list of these. They can be put inside each other freely.
 
-| Part                                 | What it is                                                                                               |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `{ text: 'Hello' }`                  | `as`: `title`, `strong` or `note`.                                                                       |
-| `{ button: 'Feed', does: 'feed' }`   | Runs an action. `with` is a value for it, and `main: true` gives it colour. Or `link`, an https address. |
-| `{ row: […] }`, `{ column: […] }`    | Beside each other, or below each other.                                                                  |
-| `{ scene: […], … }`                  | A picture of your own. See the [scene format](scene-format.md).                                          |
-| `{ person: id }`                     | Picture and name. Pressing it opens their profile. `fallback` is their name if they have left.           |
-| `{ tabs: […], end: […] }`            | [Tabs](#tabs).                                                                                           |
-| `{ title: 'Latest', table: […], … }` | [A table or a list](#tables-and-lists).                                                                  |
+| Part                                  | What it is                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ text: 'Hello' }`                   | `as`: `title`, `strong` or `note`.                                                                                                                                                                |
+| `{ button: 'Feed', does: 'feed' }`    | Runs an action. `with` is a value for it, and `main: true` gives it colour. Or `link`, an https address, or `form`, [a form](app-data.md#forms) of the app, with the `id` of an entry it changes. |
+| `{ row: […] }`, `{ column: […] }`     | Beside each other, or below each other.                                                                                                                                                           |
+| `{ scene: […], … }`                   | A picture of your own. See the [scene format](scene-format.md).                                                                                                                                   |
+| `{ person: id }`                      | Picture and name. Pressing it opens their profile. `fallback` is their name if they have left.                                                                                                    |
+| `{ earlier: 'Dive 168', says: '…' }`  | The name of the round that shows, a line below it, and arrows to [earlier ones](app-data.md#rounds).                                                                                              |
+| `{ tabs: […], start: […], end: […] }` | [Tabs](#tabs).                                                                                                                                                                                    |
+| `{ title: 'Latest', table: […], … }`  | [A table or a list](#tables-and-lists).                                                                                                                                                           |
 
 `null` and `false` are left out, so `hungry && { … }` works. Unknown parts and fields are refused, unless
 the part has a `fallback`. That text shows instead.
@@ -83,6 +84,7 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 ```
 
 - Give all tabs at once. **Each member picks their own**, and the app isn't told.
+- `start` stands before the tabs. It's for `earlier` or a short name.
 - `end` stands at the other end of the bar on every tab. It's for a short note and the most important buttons.
 - Two tabs can't have the same name.
 
@@ -93,7 +95,8 @@ member. Use it for that only, not for news. Longer lines are cut, because the wo
 ```
 
 - `title` is required, and `says` is a second line.
-- A cell is a text, a number, `{ person }`, `{ text, as }` or a button. An empty one shows “–”.
+- A column's name can be `{ person }` instead of a text.
+- A cell is a text, a number, `{ person }`, `{ text, as }`, a button, or a `column` of texts. An empty one shows “–”.
 - Columns that only hold numbers stand to the right.
 - **Without `columns` it's a plain list.** That fits beside chat.
 

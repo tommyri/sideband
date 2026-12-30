@@ -4,9 +4,10 @@ How an app keeps things that everyone on a server shares, for
 [#243](https://github.com/tommyri/sideband/issues/243). The author describes the data and who may do
 what. The server keeps it and enforces the rules, so a mistake in an app can't reveal a secret.
 
-**Approved on 29 December 2026.** Of what comes first, everything is built except forms and `earlier`, and
-[an app's file](app-file.md) can be installed. [What an app shows](app-views.md) is the other half. The parts
-`earlier`, `form` and `about` on this page are new there. A room drawn as a
+**Approved on 29 December 2026.** What comes first is built, and
+[an app's file](app-file.md) can be installed. [What an app shows](app-views.md) is the other half. The part
+`about` on this page is new there. The whole of Krillion is in
+[the examples](../../../examples/apps/krillion/app.js). A room drawn as a
 [web page](../07-sideband-apps.md#web-pages) uses the same data and actions. An app's picture and which places it shows in
 belong to [its file](app-file.md).
 
@@ -182,7 +183,7 @@ round: { every: "week", on: "monday", at: "18:00", in: "Europe/Oslo" }
   part of a round, so it can change at any time, whichever round someone looks at. If someone is typing just then, Sideband
   says so and lets them copy what they typed.
 - A round stays until the app is removed for good. `{ earlier: "Dive 160", says: "…" }` in a view draws its name with
-  arrows to the earlier ones. Each member picks their own, and the same view is asked for that round.
+  arrows to the earlier ones. The first one like it in the view also gives a round its name in what Sideband says about it. Each member picks their own, and the same view is asked for that round.
 
 ## Seals
 
@@ -358,7 +359,7 @@ It can hide more, and it can change words, limits and who may add, change or rem
 
 A member can export and delete what is theirs, in every app, also from closed rounds. Points that are counted
 from it change too. Deleting something from a round that is still sealed doesn't let them add again. **Whoever runs the server's computer can read its files,** also what is
-sealed. Sideband says so in its [security notes](../../security.md) when this is built.
+sealed. Sideband says so in its [security notes](../../security.md#83-app-code).
 
 ## Tried on three apps
 

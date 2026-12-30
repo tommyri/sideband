@@ -736,6 +736,9 @@ What this does not protect against:
 - **What an app says.** It can write anything in its own place, including
   something untrue. Drawing apps must keep it apart from Sideband's own
   controls and words.
+- **Sealed things, from whoever runs the server.** The server keeps what is
+  sealed from every member, also administrators and the owner. The person who
+  has the server's computer can still read its files.
 - **Short bursts.** An app can use its cores for a second, and memory can pass
   the limit before the process ends: 1.4 GB was the most we measured. Nothing
   limits how often an app sends a large view, which uses memory in Sideband's
