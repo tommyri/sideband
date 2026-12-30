@@ -436,7 +436,7 @@ main() {
   if [[ -n "$restore" ]]; then
     confirm "Replace the server's data with $restore? Anything newer is only kept in a new backup."
   else
-    confirm "Stop the server, back it up and upgrade it? Calls are cut off."
+    confirm "Stop the server, back it up and upgrade it? Anyone in voice is cut off."
   fi
   switch_to "$target" "$restore"
 

@@ -105,7 +105,10 @@ Direct dependencies and Cargo.lock were reviewed against crates.io stable
 releases, including major updates. Keep pre-release TLS versions out until the
 QUIC stack supports them. `quinn-udp` stays on 0.5 to match Quinn 0.11: its
 macOS batching feature must apply to the actual transport dependency, rather
-than an unused parallel 0.6 copy. The reqwest and ACME features retain the
+than an unused parallel 0.6 copy. Dependabot skips 0.6 and later for that reason.
+Remove the rule in `.github/dependabot.yml` when Quinn moves, then check with
+`cargo tree --locked --target aarch64-apple-darwin -i quinn-udp -e features` that
+Quinn and `ss-net` share one copy with `fast-apple-datapath`. The reqwest and ACME features retain the
 ring TLS provider. `ss_net::tls::crypto_provider` makes the same selection for
 QUIC and HTTPS. [Rustls 0.23.48](https://github.com/rustls/rustls/releases/tag/v%2F0.23.48)
 deprecated ring because it lacks post-quantum support. Revisit the provider
