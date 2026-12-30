@@ -381,6 +381,8 @@ export async function checkViewer(page, url, member) {
   await page.waitForFunction(() => document.activeElement?.dataset.tool === 'fullscreen')
   await button('Exit cinema').click()
   await people.waitFor()
+  // Focus returns a frame later. Before that, it could take the next key press.
+  await page.waitForFunction(() => document.activeElement?.dataset.tool === 'cinema')
   await button('Grid').waitFor()
   assert.equal(await page.evaluate(() => window.video.watching.length), 2)
   await channels()
