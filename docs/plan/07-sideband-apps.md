@@ -72,7 +72,9 @@ bot to fetch the server's status and an app to show it.
 5. **Sharing in chat** ([#241](https://github.com/tommyri/sideband/issues/241)), then the
    [store](#the-store).
 
-Krillion reads screenshots too. Its sealed chat and post in the channel are next, before its first week. The week, trophies and look-alikes come after it. Their designs stay approved. Voice rooms wait too.
+Krillion reads screenshots too. Its sealed chat and post in the channel are next. The week,
+trophies and look-alikes come after its first week. Their designs stay approved. Voice rooms
+wait too.
 
 The three stages below say what belongs together and when each is done. Where they differ, the
 list above decides what comes first.
