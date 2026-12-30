@@ -1,7 +1,17 @@
 # An app's file
 
 What is in the one file that an app comes as, for [#87](https://github.com/tommyri/sideband/issues/87).
-Nothing makes one for an author yet: those tools come with the small Krillion.
+
+## Making one
+
+`node scripts/app-file.mjs examples/apps/krillion` makes `krillion-1.0.sideband`. The folder has:
+
+- `app.js`, the code. The rules are read from what it gives to `app()`, so making the file runs the code.
+- `app.json` with `id`, `version`, `author` and `places`.
+- A picture called `icon`, and one called `picture`. Both can be left out.
+
+The first time, it makes your key in `~/.sideband/app-author.pem`. **Keep that file, and don't share it.** Use
+`--key` for another place. Give each update a new version.
 
 **Built on 29 December 2026.** The server checks and keeps it, and people install it on the
 [Apps page](../07-sideband-apps.md#managing-apps).

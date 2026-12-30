@@ -49,7 +49,7 @@ jobs:
             node --test --test-name-pattern='room player, mini player and fullscreen at' e2e/compact-call.mjs
           done
       - name: Packaging script tests
-        run: node --test scripts/build-test-desktop.test.mjs scripts/release-desktop.test.mjs scripts/check-desktop-toolchain.test.mjs scripts/check-alpha.test.mjs scripts/ci-scope.test.mjs
+        run: node --test scripts/build-test-desktop.test.mjs scripts/release-desktop.test.mjs scripts/check-desktop-toolchain.test.mjs scripts/check-alpha.test.mjs scripts/ci-scope.test.mjs scripts/app-file.test.mjs
       - name: Preserve viewer failure traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
