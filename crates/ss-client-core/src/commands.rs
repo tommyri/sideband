@@ -28,6 +28,7 @@ empty_commands! {
     request_keyframe: RequestKeyframe, set_preferred_quality: SetPreferredQuality,
     set_presence: SetPresence, delete_webhook: DeleteWebhook, revoke_bot_token: RevokeBotToken,
     add_reaction: AddReaction, remove_reaction: RemoveReaction,
+    pin_message: PinMessage, unpin_message: UnpinMessage,
     set_topic_followed: SetTopicFollowed,
     watch_apps: WatchApps, watch_app: WatchApp, unwatch_app: UnwatchApp, change_app: ChangeApp,
     set_app_access: SetAppAccess, remove_app: RemoveApp, restore_app: RestoreApp, delete_app: DeleteApp,

@@ -180,6 +180,10 @@ message Message {
   // Then there is no author, and `webhook_name` is what the app is called.
   // Such a message makes no sound and shows no notification.
   optional AppPost app_post = 21;
+  // Whether it is pinned in its channel. Set in history pages; always false
+  // in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client
+  // keeps what it holds. `MessagePinned` and `MessageUnpinned` change it.
+  bool pinned = 22;
 }
 
 // A message that an app gets when a round is done. Draw the app's card for
@@ -327,6 +331,39 @@ message EditMessage {
 message DeleteMessage {
   // Message to delete.
   bytes message_id = 1;
+}
+
+// Pin a message in its text channel or voice room. Needs `VIEW_CHANNEL` and
+// `MANAGE_MESSAGES` there. A message that is pinned already stays as it is:
+// `Ack.empty` and no event. Refused with `PIN_LIMIT` when 50 are pinned.
+message PinMessage {
+  // Message to pin.
+  bytes message_id = 1;
+}
+
+// Unpin a message. Needs what `PinMessage` needs. One that isn't pinned stays
+// as it is.
+message UnpinMessage {
+  // Message to unpin.
+  bytes message_id = 1;
+}
+
+// A message was pinned. Read the list again to show it. Goes to every session
+// that can view the channel, the one that pinned it included.
+message MessagePinned {
+  // The message.
+  bytes message_id = 1;
+  // Its channel.
+  bytes channel_id = 2;
+}
+
+// A message was unpinned. Sent as `MessagePinned` is. Deleting a message
+// unpins it without this event.
+message MessageUnpinned {
+  // The message.
+  bytes message_id = 1;
+  // Its channel.
+  bytes channel_id = 2;
 }
 
 // Typing indicator. Clients should send at most one per 5 seconds.

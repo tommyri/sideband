@@ -4234,6 +4234,9 @@ mod profile_devices;
 #[path = "client_core/voice_room_chat.rs"]
 mod voice_room_chat;
 
+#[path = "client_core/pins.rs"]
+mod pins;
+
 #[path = "client_core/catch_up.rs"]
 mod catch_up;
 
