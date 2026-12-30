@@ -9,7 +9,7 @@ import type { ServerApp } from '../../lib/generated/ServerApp'
 import { useAppStore } from '../../store/app-store'
 import { appFile, changeApp, onAppsEvent, unwatchApp, watchApp, watchApps } from './api'
 import { readApp, type AppFile } from './file'
-import { setApps, type InstalledApp } from './installed'
+import { setApps, type InstalledApp, type Save } from './installed'
 import { learn, nothingKnown, viewData, wantedChanges, type Known } from './shared'
 
 /** The apps this member may know about, also those someone manages but can't use. */
@@ -48,16 +48,22 @@ interface Copy {
   whole: Known | null
 }
 
+/** An earlier round that someone looks at. */
+interface Look extends Copy {
+  day: string
+}
+
 let watches = 0
 
 class Live {
   private readonly shown = new Map<string, Copy>()
   private readonly next = new Map<string, Copy>()
+  private readonly looks = new Map<string, Look>()
   /** The connection each file that isn't here yet was asked for on. */
   private readonly reading = new Map<string, number>()
   private built = new Map<
     string,
-    { app: ServerApp; whole: Known; file: AppFile; made: InstalledApp }
+    { app: ServerApp; whole: Known; look?: Known; file: AppFile; made: InstalledApp }
   >()
   private list: ServerApp[] = []
   private connection = 0
@@ -114,6 +120,7 @@ class Live {
   private *copies() {
     yield* this.shown.values()
     yield* this.next.values()
+    yield* this.looks.values()
   }
 
   private hearList(apps: ServerApp[]) {
@@ -125,6 +132,14 @@ class Live {
         const wanted = usable.get(id)
         if (!wanted || (kept === this.next && wanted.hash !== copy.hash)) this.drop(kept, id)
       }
+    for (const [id, look] of this.looks) {
+      const hash = usable.get(id)?.hash
+      if (hash === undefined) this.drop(this.looks, id)
+      else {
+        look.hash = hash
+        this.watch(id, look)
+      }
+    }
     for (const app of apps) this.read(app)
     for (const [id, { hash }] of usable) {
       let copy = this.shown.get(id)
@@ -155,24 +170,45 @@ class Live {
   }
 
   private hearEnd(watch: number) {
-    for (const kept of [this.shown, this.next])
+    for (const kept of [this.shown, this.next, this.looks])
       for (const [id, copy] of kept) if (copy.watch === watch) kept.delete(id)
     this.show()
   }
 
-  private drop(kept: Map<string, Copy>, id: string) {
+  private drop(kept: Map<string, Copy> | Map<string, Look>, id: string) {
     const copy = kept.get(id)
     kept.delete(id)
     // The server may have ended it already.
     if (copy) void unwatchApp(this.server, copy.watch).catch(() => {})
   }
 
-  private watch(id: string, copy: Copy) {
+  /** Shows an earlier round, or the open one again. */
+  private look(id: string, day: string | null) {
+    const open = this.shown.get(id)
+    if (!open || this.looks.get(id)?.day === day) return
+    this.drop(this.looks, id)
+    // Days are written so that they sort by date.
+    if (day !== null && open.known.round && day < open.known.round.day) {
+      const look = {
+        hash: open.hash,
+        day,
+        watch: ++watches,
+        asked: 0,
+        known: nothingKnown(),
+        whole: null,
+      }
+      this.looks.set(id, look)
+      this.watch(id, look)
+    }
+    this.show()
+  }
+
+  private watch(id: string, copy: Copy | Look) {
     const { connection } = this
     if (copy.asked === connection) return
     copy.asked = connection
     this.keepAsking(
-      () => watchApp(this.server, id, copy.watch),
+      () => watchApp(this.server, id, copy.watch, 'day' in copy ? copy.day : null),
       () => copy.asked === this.connection && [...this.copies()].includes(copy),
     )
   }
@@ -239,8 +275,12 @@ class Live {
       if (!copy?.whole || !file) continue
       const { whole } = copy
       const old = this.built.get(app.id)
-      const same = old?.app === app && old.whole === whole && old.file === file
-      built.set(app.id, same ? old : { app, whole, file, made: this.make(app, file, whole) })
+      // Until the round someone chose is here, the one before it stays.
+      const chosen = this.looks.get(app.id)
+      const look = chosen && (chosen.whole ?? old?.look)
+      const same = old?.app === app && old.whole === whole && old.file === file && old.look === look
+      const made = same ? old.made : this.make(app, file, whole, look)
+      built.set(app.id, same ? old : { app, whole, look, file, made })
     }
     const before = [...this.built.values()]
     const now = [...built.values()]
@@ -252,7 +292,13 @@ class Live {
       )
   }
 
-  private make(app: ServerApp, file: AppFile, known: Known): InstalledApp {
+  private make(app: ServerApp, file: AppFile, known: Known, look?: Known): InstalledApp {
+    const save =
+      ({ round }: Known): Save =>
+      async (changes, id) => {
+        const wanted = wantedChanges(changes, id)
+        if (wanted.length) await changeApp(this.server, app.id, round?.day ?? null, wanted)
+      }
     return {
       id: app.id,
       name: file.name,
@@ -261,10 +307,10 @@ class Live {
       code: file.code,
       data: viewData(file.rules, known, this.user),
       addedBy: app.installedBy,
-      save: async (changes) => {
-        const wanted = wantedChanges(changes)
-        if (wanted.length) await changeApp(this.server, app.id, known.round?.day ?? null, wanted)
-      },
+      save: save(known),
+      rules: file.rules,
+      ...(look && { earlier: { data: viewData(file.rules, look, this.user), save: save(look) } }),
+      ...(known.round && { goTo: (day) => this.look(app.id, day) }),
     }
   }
 }

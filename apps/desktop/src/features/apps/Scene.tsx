@@ -317,7 +317,7 @@ export const Scene = memo(function Scene({ server, scene, at, presses, openProfi
 /** Whether something that shows now has just arrived, or was there from the start. */
 const Arriving = createContext(false)
 const Fresh = Arriving.Provider
-function useArrived(moves?: string) {
+function useArrived({ moves }: Pick<Shape, 'moves'>) {
   const later = useContext(Arriving)
   const [arrived, setArrived] = useState(later)
   return {
@@ -330,13 +330,20 @@ function useArrived(moves?: string) {
   }
 }
 
+/** The author's own times. Without them, scene.css has the usual ones. */
+const timing = ({ waits, takes }: Pick<Shape, 'waits' | 'takes'>) =>
+  ({
+    ...(waits && { '--waits': `${waits}ms` }),
+    ...(takes && { '--takes': `${takes}ms`, '--pace': 'cubic-bezier(0.25, 0.4, 0.5, 1)' }),
+  }) as CSSProperties
+
 const Shapes = memo(function Shapes({ shapes }: { shapes: Shape[] }) {
   return shapes.map((shape) => <OneShape key={shape.key} shape={shape} />)
 })
 
 function OneShape({ shape }: { shape: Shape }) {
   const { matrix, fade, moves, touch, kind } = shape
-  const arrival = useArrived(moves)
+  const arrival = useArrived(shape)
   const common = {
     // As a style and not as an attribute, so that it can move there.
     style: {
@@ -344,6 +351,7 @@ function OneShape({ shape }: { shape: Shape }) {
         ? { transform: `matrix(${matrix.join(',')})` }
         : {}),
       ...(fade < 1 && { opacity: fade }),
+      ...timing(shape),
     },
     ...arrival,
     'data-thing': touch && shape.key,
@@ -477,7 +485,7 @@ function Words({
   scale: number
   look?: Look
 }) {
-  const arrival = useArrived(item.moves)
+  const arrival = useArrived(item)
   const label = item.kind === 'label'
   const tall = label && item.tall * scale * Math.hypot(item.matrix[0], item.matrix[1])
   return (
@@ -495,6 +503,7 @@ function Words({
         transform: `translate(${x + (look?.dx ?? 0)}px, ${y + (look?.dy ?? 0)}px)`,
         opacity: item.fade < 1 ? item.fade : undefined,
         ...(tall ? { fontSize: Math.max(12, tall) } : {}),
+        ...timing(item),
       }}
     >
       <span style={{ color: look?.color, background: look?.plate }}>{item.text}</span>
@@ -528,7 +537,7 @@ function Person({
   state: ReturnType<Presses['state']>
   common: object
 }) {
-  const moves = useArrived(item.moves)
+  const moves = useArrived(item)
   const { x, y, r } = spot
   const more = details && (sayState(state) || item.more)
   const opacity = item.fade < 1 ? item.fade : undefined
@@ -550,6 +559,7 @@ function Person({
           height: 2 * r,
           fontSize: Math.max(11, r * 0.7),
           opacity,
+          ...timing(item),
         }}
         onPointerEnter={() => point(item.key)}
         onPointerLeave={() => point('')}
@@ -576,7 +586,11 @@ function Person({
         data-name={item.key}
         data-hidden={!name || undefined}
         {...moves}
-        style={{ transform: `translate(${name?.x ?? x}px, ${name?.y ?? y}px)`, opacity }}
+        style={{
+          transform: `translate(${name?.x ?? x}px, ${name?.y ?? y}px)`,
+          opacity,
+          ...timing(item),
+        }}
       >
         <span>
           <strong>{person.title}</strong>
@@ -688,6 +702,18 @@ function useCalmOrder<T extends { key: string }>(sorted: T[], moving: boolean) {
 
 type Point = readonly [number, number]
 
+/** How long it takes before everything in a new picture is in its place. */
+function longest({ shapes, front }: SceneOf): number {
+  const time = ({ moves, waits = 0, takes = TRAVEL_MS }: Shape | Front) =>
+    moves ? waits + takes : 0
+  const all = (list: Shape[]): number =>
+    list.reduce(
+      (most, shape) => Math.max(most, time(shape), shape.kind === 'group' ? all(shape.shapes) : 0),
+      TRAVEL_MS,
+    )
+  return front.reduce((most, item) => Math.max(most, time(item)), all(shapes))
+}
+
 /** Where everything is that travels. */
 function travellers(scene: SceneOf) {
   const found = new Map<string, Point>()
@@ -741,7 +767,7 @@ function useMovement(scene: SceneOf, still: boolean, size: object) {
   }
   useEffect(() => {
     if (!moving) return
-    const timer = window.setTimeout(() => setMoving(false), TRAVEL_MS + 50)
+    const timer = window.setTimeout(() => setMoving(false), longest(scene) + 50)
     return () => window.clearTimeout(timer)
   }, [moving, scene])
   return { moving, trails }

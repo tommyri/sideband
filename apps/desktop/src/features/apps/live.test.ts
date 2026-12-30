@@ -192,3 +192,43 @@ test('what fails is asked for again, less and less often', async () => {
   await act(() => vi.advanceTimersByTimeAsync(1))
   expect(shown()).toHaveLength(1)
 })
+
+test('an earlier day is asked for apart, and today goes on', async () => {
+  const today = { day: '2026-12-29', opens: 1, closes: 2, open: true }
+  const then = { day: '2026-12-28', opens: 0, closes: 1, open: false }
+  await hear({ kind: 'list', apps: [app()] })
+  const open = watch()
+  await hear(update(open, 'mina'))
+  const go = (day: string | null) => act(async () => shown()[0]!.goTo!(day))
+  // There is nothing after today.
+  await go(today.day)
+  expect(mocked.watchApp).toHaveBeenCalledOnce()
+
+  await go(then.day)
+  const look = watch()
+  expect(mocked.watchApp).toHaveBeenLastCalledWith(id(), 'krillion', look, then.day)
+  expect(shown()[0]!.earlier).toBeUndefined()
+  await hear(update(look, 'owen', { round: then }))
+  await hear(update(open, 'alex'))
+  expect(shown()[0]).toMatchObject({
+    data: { round: today, dives: { all: [{ by: 'alex' }] } },
+    earlier: { data: { round: then, dives: { all: [{ by: 'owen' }] } } },
+  })
+  await shown()[0]!.earlier!.save([{ remove: 'dives', id: 'a' }])
+  expect(mocked.changeApp.mock.lastCall![2]).toBe(then.day)
+
+  // The day before stays until the next one is here.
+  await go('2026-12-27')
+  expect(mocked.unwatchApp).toHaveBeenLastCalledWith(id(), look)
+  expect(shown()[0]!.earlier!.data.round).toEqual(then)
+
+  // A new connection asks for both again.
+  await hear({ kind: 'again' })
+  mocked.watchApp.mockClear()
+  await hear({ kind: 'list', apps: [app()] })
+  expect(mocked.watchApp.mock.calls.map(([, , , day]) => day).sort()).toEqual(['2026-12-27', null])
+
+  await go(null)
+  expect(shown()[0]!.earlier).toBeUndefined()
+  expect(mocked.unwatchApp).toHaveBeenCalledTimes(2)
+})

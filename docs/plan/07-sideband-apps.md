@@ -65,14 +65,16 @@ bot to fetch the server's status and an app to show it.
 3. **A small Krillion** that the group uses for a week
    ([#246](https://github.com/tommyri/sideband/issues/246)): type in the dive, keep it sealed, and see
    **Depth** and **Catch**, also for earlier days.
+   [Built](../../examples/apps/krillion/app.js) on 30 December. The week of trying it comes next.
 4. **Web pages and internet access** ([#279](https://github.com/tommyri/sideband/issues/279)). Draw
    Krillion's room once more as a page on the same data, and let the group compare. If the page
    clearly wins, it becomes the usual way to draw a room.
 5. **Sharing in chat** ([#241](https://github.com/tommyri/sideband/issues/241)), then the
    [store](#the-store).
 
-Krillion's sealed chat, post in the channel, reading of screenshots, week, trophies and
-look-alikes come after its first week. Their designs stay approved. Voice rooms wait too.
+Krillion reads screenshots too. Its sealed chat and post in the channel are next. The week,
+trophies and look-alikes come after its first week. Their designs stay approved. Voice rooms
+wait too.
 
 The three stages below say what belongs together and when each is done. Where they differ, the
 list above decides what comes first.

@@ -4,7 +4,7 @@ What an app returns to draw a picture of its own, for [#244](https://github.com/
 The app describes shapes, and Sideband draws them. The
 [design](../../design/README.md#desktop-prototypes) shows how scenes look.
 
-**Built, but no app shows in Sideband yet.** Apps can't be installed so far. Until then, try one on the
+**Built.** Someone with **Manage apps** can install [an app's file](app-file.md), or try one on the
 [test page](#try-it). [What an app shows](app-views.md) has the other parts and the places.
 
 ## Write a scene
@@ -68,7 +68,7 @@ such as a score, make the scale fit the largest one.
 | `{ label: 'Hello' }`     | `as`: `strong`, `title` or `note`. `color`, `align` (`left`, `center` or `right`) and `tall`, the height in the scene. Without `tall`, the text has the same size in every window. |
 | `{ person: id }`         | Someone on the server. `wide` is the width in the scene. `fallback` is their name if they have left.                                                                               |
 
-Every part can have `id`, `x`, `y`, `turn` (degrees), `size`, `fade` (0 to 1), `moves` and `fallback`.
+Every part can have `id`, `x`, `y`, `turn` (degrees), `size`, `fade` (0 to 1), `moves`, `waits`, `takes` and `fallback`.
 Shapes need a `fill`, a `line` or both. `thick` is the width of the line. Groups have no colour.
 Colours are written as `#ffcf70`, `#fc7` or, see-through, `#ffcf7080`.
 
@@ -100,7 +100,10 @@ Give the part an `id` and say why it moves:
 - `moves: 'travel'`: it goes from its old place to its new one.
 - `moves: 'enter'`: it wasn't there before.
 
-Only a new picture makes something move. With reduced motion, nothing travels, and a dotted line shows
+`waits` is how long it waits first, and `takes` how long it moves, both in milliseconds and at most 5,000. With
+them, things can come one after another.
+
+Only a new picture makes something move. With reduced motion, nothing travels or waits, and a dotted line shows
 where it came from.
 
 ## What Sideband takes care of

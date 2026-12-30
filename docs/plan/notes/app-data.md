@@ -4,9 +4,10 @@ How an app keeps things that everyone on a server shares, for
 [#243](https://github.com/tommyri/sideband/issues/243). The author describes the data and who may do
 what. The server keeps it and enforces the rules, so a mistake in an app can't reveal a secret.
 
-**Approved on 29 December 2026.** Of what comes first, everything is built except forms and `earlier`, and
-[an app's file](app-file.md) can be installed. [What an app shows](app-views.md) is the other half. The parts
-`earlier`, `form` and `about` on this page are new there. A room drawn as a
+**Approved on 29 December 2026.** What comes first is built, and
+[an app's file](app-file.md) can be installed. [What an app shows](app-views.md) is the other half. The part
+`about` on this page is new there. The whole of Krillion is in
+[the examples](../../../examples/apps/krillion/app.js). A room drawn as a
 [web page](../07-sideband-apps.md#web-pages) uses the same data and actions. An app's picture and which places it shows in
 belong to [its file](app-file.md).
 
@@ -54,6 +55,7 @@ nobody can rewrite the words. Everyone sees a change at once.
 ```js
 const START = Date.parse("2026-07-16");
 const number = (round) => (Date.parse(round.day) - START) / 86400000 + 1;
+const total = ({ prompts }) => prompts.reduce((sum, { points }) => sum + points, 0);
 
 app({
   format: 1,
@@ -62,8 +64,6 @@ app({
   data: {
     dives: {
       list: {
-        dive: { number: "Dive", min: 1 },
-        score: { number: "Score", min: 0, max: 700 },
         prompts: {
           rows: "Rounds",
           one: "Round",
@@ -85,15 +85,10 @@ app({
     dive: {
       adds: "dives",
       title: "Add your dive",
-      says: "Type what Krillion showed you.",
+      says: "Type your answers and what each was worth.",
       send: "Share dive",
       fix: "Fix your dive",
-      check: (dive, { round }) => {
-        if (dive.dive !== number(round)) return `Today’s dive is ${number(round)}.`;
-        const sum = dive.prompts.reduce((all, { points }) => all + points, 0);
-        if (sum !== dive.score) return `The rounds add up to ${sum}, not ${dive.score}.`;
-        return { good: "Rounds match the score" };
-      },
+      check: (dive) => ({ good: `That makes ${total(dive)} points` }),
     },
   },
   view: ({ where, round, dives }) => {
@@ -105,7 +100,7 @@ app({
       { earlier: `Dive ${number(round)}`, says: `${dives.who.length} of ${all} have dived` },
       round.open && !mine && { button: "Add my dive", form: "dive", main: true },
       round.open && mine && { button: "Fix my dive", form: "dive", id: mine.id },
-      ...dives.all.map((dive) => ({ row: [{ person: dive.by }, { text: `${dive.score * 10} m` }] })),
+      ...dives.all.map((dive) => ({ row: [{ person: dive.by }, { text: `${total(dive) * 10} m` }] })),
     ];
   },
 });
@@ -182,7 +177,7 @@ round: { every: "week", on: "monday", at: "18:00", in: "Europe/Oslo" }
   part of a round, so it can change at any time, whichever round someone looks at. If someone is typing just then, Sideband
   says so and lets them copy what they typed.
 - A round stays until the app is removed for good. `{ earlier: "Dive 160", says: "…" }` in a view draws its name with
-  arrows to the earlier ones. Each member picks their own, and the same view is asked for that round.
+  arrows to the earlier ones. The first one like it in the view also gives a round its name in what Sideband says about it. Each member picks their own, and the same view is asked for that round.
 
 ## Seals
 
@@ -295,6 +290,7 @@ nobody else should know about yet.
 | `asks` | The fields to show, in order. All of them if left out. A form that adds must have every field that has to be filled in |
 | `fix` | The heading when a form with `adds` changes an entry instead |
 | `check` | Looks at what is typed |
+| `reads`, `pictures` | Fills in fields from pictures, and the line that asks for them |
 
 `{ button: "Add my dive", form: "dive" }` opens it, and with an `id` it changes that entry.
 
@@ -302,6 +298,30 @@ nobody else should know about yet.
 can't be sent. `{ good: "…" }` says that it fits, and nothing is fine too. It runs when every required field
 is filled in, on the member's own device. It helps people who type something wrong. It can't stop someone
 who has changed Sideband, so never rely on it for fairness.
+
+### Reading pictures
+
+With `reads`, a form also takes up to four pictures, pasted, dropped or chosen:
+
+```js
+pictures: "Paste your two screenshots from Krillion.",
+reads: (pictures, data) => ({ fill: { prompts }, keep: score, says: "Found 6 of 7 rounds." }),
+check: (dive, data, score) => …
+```
+
+Sideband reads the text on the member's own device, and the pictures go nowhere. The app never gets them. For
+each one, in the order they came, it gets the pieces of text from the top as `{ text, x, y, wide, tall }`.
+The numbers are shares of the picture, from its top left corner, so the size of the screen doesn't matter.
+
+- A text says what is wrong with the pictures, and nothing is filled in.
+- `fill` has values for the fields. In rows, `null` leaves a row as it is. What isn't there stays, and the
+  member can correct everything.
+- `says` is a line below the form.
+- `check` gets `keep` as its third value, or `null` without pictures. So a total that doesn't fit is caught
+  before it's shared.
+
+It runs again each time a picture is added or removed. Expect mistakes in small letters on top of a drawing: O for
+0, or NANE for NAME. Letters from Latin alphabets are read, æ, ø and å too.
 
 ## Looking back
 
@@ -358,7 +378,7 @@ It can hide more, and it can change words, limits and who may add, change or rem
 
 A member can export and delete what is theirs, in every app, also from closed rounds. Points that are counted
 from it change too. Deleting something from a round that is still sealed doesn't let them add again. **Whoever runs the server's computer can read its files,** also what is
-sealed. Sideband says so in its [security notes](../../security.md) when this is built.
+sealed. Sideband says so in its [security notes](../../security.md#83-app-code).
 
 ## Tried on three apps
 
@@ -378,7 +398,7 @@ in rows, and to clearer rules for removing and for when the post comes. What the
 ## Not in this version
 
 Rounds that someone starts, ends or cancels, reminders, dice and dealing, secrets for chosen people, turns,
-private data on your own devices, pictures, reading text from pictures, and
+private data on your own devices, pictures that others can see, and
 [the rest of what the server decides](../07-sideband-apps.md#what-the-server-decides). Nor
 [what five Discord apps would need](../07-sideband-apps.md#what-five-discord-apps-would-need), such as seats, closing
 times of their own and data for each channel.

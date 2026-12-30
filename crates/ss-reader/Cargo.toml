@@ -1,0 +1,17 @@
+[package]
+name = "ss-reader"
+description = "Reads the text in a picture on this computer, the same on every system."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+image.workspace = true
+rten.workspace = true
+rten-tensor.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

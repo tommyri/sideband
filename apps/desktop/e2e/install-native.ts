@@ -2,14 +2,17 @@
 // It keeps apps as the server does, as far as the desktop can tell.
 import type { AppsEvent } from '../src/lib/generated/AppsEvent'
 import type { AppEntryView } from '../src/lib/generated/AppEntryView'
+import type { AppChangeInput } from '../src/lib/generated/AppChangeInput'
 import type { ServerApp } from '../src/lib/generated/ServerApp'
+import type { Rules } from '../src/features/apps/file'
+import { openRound } from '../src/features/apps/pretend'
 import { madeUpNative } from './app-fixture'
 import ocean from './apps/ocean.js?raw'
 import { connectRoom } from './connected-room.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const asked = new URLSearchParams(location.search)
-const NAMES = ['Mina', 'Owen', 'Alex']
+const NAMES = ['Mina', 'Owen', 'Alex', ...(asked.has('own') ? ['Jules'] : [])]
 
 connectRoom({
   roomName: 'Green Room',
@@ -158,9 +161,9 @@ const DAY = 86_400_000
 interface Kept {
   app: ServerApp
   file: string
-  entries: AppEntryView[]
+  entries: (AppEntryView & { list: string; round: string })[]
 }
-const failure = (code: string, detail?: string) => ({ code, message: code, detail })
+const failure = (code: string, detail?: string, message = code) => ({ code, message, detail })
 export const server = {
   makeFile,
   apps: [] as Kept[],
@@ -169,6 +172,32 @@ export const server = {
   fails: null as null | { code: string; message?: string },
   /** The next change is made, but its answer gets lost. */
   loses: false,
+  /** What Sideband reads in a picture, by the size of the file. */
+  reads: {} as Record<number, unknown[]>,
+  /** How far its clock is ahead. */
+  ahead: 0,
+  /** Someone adds something, today or `ago` days ago. */
+  someone(by: string, list: string, item: AppEntryView['item'], ago = 0, changed = false) {
+    const kept = server.apps[0]!
+    const at = Date.now() + server.ahead - ago * DAY
+    const { day } = roundOf(kept, null, ago)
+    kept.entries.push({
+      id: `${by} ${day}`,
+      by,
+      at,
+      changed: changed ? at : null,
+      item,
+      list,
+      round: day,
+    })
+    tell()
+  },
+  today: () => roundOf(server.apps[0]!, null).day,
+  /** The open round closes, and the next one starts. */
+  nextRound() {
+    server.ahead += DAY
+    tell()
+  },
   /** Apps that have been started. */
   ran: 0,
   roles: [
@@ -217,6 +246,52 @@ const find = (id: unknown) => {
   if (!kept) throw failure('not_found')
   return kept
 }
+const rulesOf = (kept: Kept) => JSON.parse(JSON.parse(kept.file).app).rules as Rules
+function roundOf(kept: Kept, day: string | null, ago = 0) {
+  const { round } = rulesOf(kept)
+  const open = openRound(round!, Date.now() + server.ahead - ago * DAY)!
+  const back = day ? Date.parse(open.day) - Date.parse(day) : 0
+  return { day: day ?? open.day, opens: open.opens - back, closes: open.closes - back, open: !back }
+}
+
+/** What each watch follows. Each update has all of it. */
+const watches = new Map<number, { appId: unknown; day: string | null }>()
+function tell(only?: number) {
+  for (const [watchId, { appId, day }] of watches) {
+    const kept = server.apps.find(({ app }) => app.id === appId)
+    if (!kept || (only !== undefined && only !== watchId)) continue
+    const round = roundOf(kept, day)
+    const lists = Object.entries(rulesOf(kept).data ?? {}).map(([name, { see, shows }]) => {
+      const all = kept.entries.filter((entry) => entry.list === name && entry.round === round.day)
+      const mine = all.filter(({ by }) => by === 'jules')
+      const sees = see === 'everyone' || !round.open || (see === 'added' && mine.length > 0)
+      const who = [...new Set(all.map(({ by }) => by))]
+      const lately = kept.entries.filter((entry) => entry.list === name && entry.round < round.day)
+      const waiting = [...new Set(lately.map(({ by }) => by))].filter((by) => !who.includes(by))
+      return {
+        name,
+        entries: (sees ? all : mine).map(({ id, by, at, changed, item }) => ({
+          id,
+          by,
+          at,
+          changed,
+          item,
+        })),
+        removed: [],
+        facts: {
+          count: sees || shows ? all.length : null,
+          who: sees || shows ? who : null,
+          waiting,
+        },
+      }
+    })
+    emit({
+      kind: 'update',
+      update: { watchId, reset: true, more: false, round, manager: true, lists },
+    })
+  }
+}
+
 const heard = new Set<number>()
 const emit = (event: AppsEvent) =>
   heard.forEach((id) => bridge.runCallback(id, { payload: { serverId: 'night', event } }))
@@ -243,35 +318,47 @@ const native = madeUpNative({ asked: 0, refuses: false })
 const commands: Record<string, (args: Args) => unknown> = {
   app_roles: () => server.roles,
   watch_apps: () => server.list(),
-  watch_app: ({ appId, watchId }) =>
-    emit({
-      kind: 'update',
-      update: {
-        watchId: watchId as number,
-        reset: true,
-        more: false,
-        round: {
-          day: '2026-12-29',
-          opens: Date.now() - 1000,
-          closes: Date.now() + DAY,
-          open: true,
-        },
-        manager: true,
-        lists: [
-          {
-            name: 'dives',
-            entries: find(appId).entries,
-            removed: [],
-            facts: { count: 0, who: [], waiting: [] },
-          },
-        ],
-      },
-    }),
-  unwatch_app: () => {},
+  watch_app({ appId, watchId, round }) {
+    watches.set(watchId as number, { appId, day: round as string | null })
+    tell(watchId as number)
+  },
+  unwatch_app: ({ watchId }) => watches.delete(watchId as number),
   app_file: ({ appId }) => find(appId).file,
+  read_picture(file) {
+    const lines = server.reads[(file as unknown as Uint8Array).length]
+    if (!lines) throw failure('not_a_picture')
+    return lines
+  },
   check_app_file: ({ appId, file }) => check(file as string, appId),
 }
 const changes: Record<string, (args: Args) => unknown> = {
+  change_app({ appId, round, changes }) {
+    const kept = find(appId)
+    const { day } = roundOf(kept, null)
+    if (round !== day) throw failure('conflict', undefined, 'this round has closed')
+    for (const change of changes as AppChangeInput[]) {
+      const at = Date.now() + server.ahead
+      if (change.kind === 'add') {
+        // Sent again after its answer got lost.
+        if (kept.entries.some(({ id }) => id === change.id)) continue
+        kept.entries.push({
+          id: change.id!,
+          by: 'jules',
+          at,
+          changed: null,
+          item: change.item,
+          list: change.list,
+          round: day,
+        })
+      } else if (change.kind === 'edit')
+        kept.entries = kept.entries.map((entry) =>
+          entry.id === change.id
+            ? { ...entry, changed: at, item: { ...entry.item, ...change.to } }
+            : entry,
+        )
+    }
+    if (!server.loses) tell()
+  },
   install_app: ({ file, roles }) => server.add(file as string, 'jules', roles as string[] | null),
   update_app({ appId, file }) {
     const { version } = JSON.parse(JSON.parse(file as string).app)

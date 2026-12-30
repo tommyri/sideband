@@ -506,3 +506,25 @@ button.app-person:hover strong {
     width: min(100%, 446px);
   }
 }
+
+/* A colour the author picks. The words keep theirs, so they can always be read. */
+.card-text[data-dot]::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 0 1px rgb(13 17 22 / 35%);
+}
+.app-table td[data-marked] {
+  background: color-mix(in srgb, var(--mint) 13%, var(--panel));
+}
+/* With one tab, only what stands beside it shows. */
+.app-bar > [role='tablist'][hidden] {
+  display: none;
+}
+.app-bar > [role='tablist'][hidden] + * {
+  margin-left: auto;
+}

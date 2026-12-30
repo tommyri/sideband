@@ -51,6 +51,7 @@ sideband/                      # repository root (crates keep the ss- prefix)
 │   ├── ss-audio/              # device I/O, resampling, opus wrapper, jitter buffer, mixer, processing chain
 │   ├── ss-input/              # global raw input listener (PTT) per OS
 │   ├── ss-video/              # native screen/window capture, scale, H.264 encode
+│   ├── ss-reader/             # reads the text in a picture, for forms in apps
 │   ├── ss-client-core/        # profile rules, connection manager, state store, voice session, events
 │   ├── ss-cli/                # headless test client (spike, load tests, diagnostics)
 │   └── ss-server/             # the server binary
@@ -67,7 +68,8 @@ sideband/                      # repository root (crates keep the ss- prefix)
 Dependency direction (no cycles): `ss-core` ← `ss-proto` ← `ss-net` ←
 `ss-client-core` ← (`ss-cli`, `apps/desktop`); `ss-audio` and `ss-input` depend
 only on `ss-core`; `ss-video` is transport-independent and optionally feeds
-`ss-client-core`; `ss-server` depends on `ss-core`, `ss-proto`, `ss-net`.
+`ss-client-core`; `ss-reader` stands alone and only `apps/desktop` uses it;
+`ss-server` depends on `ss-core`, `ss-proto`, `ss-net`.
 
 ## Server runtime model
 

@@ -1,9 +1,10 @@
 // The apps on a server, through native code (#87, #243).
+import type { PictureText } from '../../lib/generated/PictureText'
 import type { AppChangeInput } from '../../lib/generated/AppChangeInput'
 import type { AppFoundView } from '../../lib/generated/AppFoundView'
 import type { AppsPayload } from '../../lib/generated/AppsPayload'
 import type { AppRole } from '../../lib/generated/AppRole'
-import { invokeBridge, isTauri } from '../../lib/tauri'
+import { invokeBridge, isTauri, sendFile } from '../../lib/tauri'
 
 export async function onAppsEvent(heard: (payload: AppsPayload) => void): Promise<() => void> {
   if (!isTauri()) return () => {}
@@ -14,8 +15,17 @@ export async function onAppsEvent(heard: (payload: AppsPayload) => void): Promis
 /** Those an app can be for, the highest first. */
 export const appRoles = (serverId: string) => invokeBridge<AppRole[]>('app_roles', { serverId })
 export const watchApps = (serverId: string) => invokeBridge<void>('watch_apps', { serverId })
-export const watchApp = (serverId: string, appId: string, watchId: number) =>
-  invokeBridge<void>('watch_app', { serverId, appId, watchId })
+/** The text in a picture. It is read on this computer, and the picture goes nowhere. */
+export const readPicture = async (file: Blob) =>
+  sendFile<PictureText[]>('read_picture', new Uint8Array(await file.arrayBuffer()))
+
+/** Without `round`, the one that is open, also when the next one starts. */
+export const watchApp = (
+  serverId: string,
+  appId: string,
+  watchId: number,
+  round: string | null = null,
+) => invokeBridge<void>('watch_app', { serverId, appId, watchId, round })
 export const unwatchApp = (serverId: string, watchId: number) =>
   invokeBridge<void>('unwatch_app', { serverId, watchId })
 export const changeApp = (

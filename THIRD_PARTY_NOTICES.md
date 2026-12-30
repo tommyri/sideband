@@ -103,6 +103,14 @@ IJG**. Parts of it are copyright (C) 1991-2020, Thomas G. Lane, Guido Vollbeding
 
 This software is based in part on the work of the Independent JPEG Group.
 
+## Models that read text
+
+The desktop app includes two PP-OCRv6 models by the
+[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) authors, licensed under the
+**Apache License 2.0**, as converted in [RapidOCR](https://github.com/RapidAI/RapidOCR)
+3.10.1. They are changed: the numbers have 16 bits, and only the letters of Latin
+alphabets are left. The [model README](crates/ss-reader/models/README.md) says how.
+
 ## Dependencies and native libraries
 
 Rust and frontend versions are pinned in `Cargo.lock`, `fuzz/Cargo.lock` and

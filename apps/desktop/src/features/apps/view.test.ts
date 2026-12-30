@@ -77,15 +77,15 @@ it.each<[string, Data]>([
   ['view must be a list of parts.', { text: 'Hi' }],
   ["view[0] must be a part, such as { text: 'Hello' }.", ['Hi']],
   [
-    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs, earlier or scene.',
     [{ picture: 'https://a.example/p.png' }],
   ],
   [
-    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs, earlier or scene.',
     [{ text: 'Hi', row: [] }],
   ],
   [
-    'view[0] must be one text, button, row, column, person, table, tabs or scene.',
+    'view[0] must be one text, button, row, column, person, table, tabs, earlier or scene.',
     [JSON.parse('{"__proto__":{"text":"Hi"}}')],
   ],
   ['view[0] can’t have “style”.', [{ text: 'Hi', style: 'position:fixed' }]],
@@ -143,6 +143,7 @@ it('reads people, tabs and tables', () => {
         { label: 'Attic', parts: [{ kind: 'text', text: 'Pip', style: 'body' }] },
         { label: 'Diary', parts: [] },
       ],
+      start: [],
       end: [{ kind: 'action', label: 'Feed', main: false, action: { name: 'feed', value: null } }],
     },
     {
@@ -199,4 +200,45 @@ it('reads one short line for the channel list', () => {
   expect(() => checkLine([{ text: 'a' }, { text: 'b' }])).toThrow('a view is one text')
   expect(() => checkLine([{ button: 'Feed', does: 'feed' }])).toThrow('a view is one text')
   expect(() => checkLine({ text: 'a', as: 'title' })).toThrow('can’t have “as”')
+})
+
+it('reads forms, days and people above columns', () => {
+  expect(
+    checkView([
+      { button: 'Fix', form: 'dive', id: 'a' },
+      { start: [{ earlier: 'Dive 168', says: '2 of 4' }], tabs: [{ tab: 'Depth' }] },
+      {
+        title: 'Catch',
+        columns: ['Round', { person: 'mina' }],
+        table: [
+          [
+            '1',
+            {
+              column: [
+                { text: 'Shrek', as: 'strong' },
+                { text: 30, as: 'note' },
+              ],
+            },
+          ],
+        ],
+      },
+    ]),
+  ).toMatchObject([
+    { kind: 'action', label: 'Fix', action: { form: 'dive', id: 'a' } },
+    { kind: 'tabs', start: [{ kind: 'earlier', name: 'Dive 168', says: '2 of 4' }] },
+    {
+      columns: ['Round', { user: 'mina' }],
+      rows: [[{}, { kind: 'column', parts: [{ text: 'Shrek' }, { text: '30' }] }]],
+    },
+  ])
+  expect(why([{ button: 'Fix', form: 'dive', does: 'fix' }])).not.toBe('accepted')
+})
+
+it('reads a dot before a text and a cell that stands out', () => {
+  const column = { column: [{ text: '85', dot: '#b79bff' }], marked: true }
+  expect(checkView([{ title: 'Catch', table: [[column]] }])).toMatchObject([
+    { rows: [[{ kind: 'column', marked: true, parts: [{ text: '85', dot: '#b79bff' }] }]] },
+  ])
+  expect(why([{ text: 'a', dot: 'red' }])).toBe('view[0].dot must be a colour such as #ffcf70.')
+  expect(why([{ column: [], marked: 1 }])).toBe('view[0].marked must be true or false.')
 })

@@ -91,6 +91,12 @@ test('what a press leads to becomes changes for the server', () => {
     { kind: 'edit', list: 'dives', id: 'a', to: { score: 4 } },
     { kind: 'remove', list: 'dives', id: 'a' },
   ])
+  // Only what comes first is what a form adds.
+  const add = { add: 'dives', item: {} }
+  expect(wantedChanges([add, add], 'MINE')).toEqual([
+    { kind: 'add', list: 'dives', item: {}, id: 'MINE' },
+    { kind: 'add', list: 'dives', item: {} },
+  ])
   for (const wrong of [
     { add: 'dives' },
     [{ set: 'dives', to: 1 }],

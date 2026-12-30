@@ -66,3 +66,18 @@ export function usePeople(server: string, people: Named[]) {
     [people, known, participants, own, speaking],
   )
 }
+
+/** Everyone who is here, for a field that asks for someone. */
+export function useEveryone(server: string) {
+  const pretend = useContext(PretendMembers)
+  const here = useVoiceStore((s) => s.views[server]?.members)
+  const members = pretend?.members ?? here
+  return useMemo(
+    () =>
+      (members ?? [])
+        .filter(({ deleted }) => !deleted)
+        .map(({ id, displayName, username }) => ({ id, name: displayName || username }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [members],
+  )
+}

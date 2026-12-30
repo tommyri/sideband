@@ -143,18 +143,28 @@ async fn an_app_from_its_file_to_what_it_keeps() {
     let empty = next(&mut events, items).await;
     assert_eq!(empty.facts.unwrap().count, Some(0));
     let item = json!({ "what": "Milk" }).as_object().unwrap().clone();
-    let add = AppChangeInput::Add {
-        list: "items".into(),
-        item: item.clone(),
-    };
-    let change = v1::ChangeApp {
+    let add = |chosen: Option<&str>| v1::ChangeApp {
         app_id: wire(id),
         round: None,
-        changes: vec![app_change(add).unwrap()],
+        changes: vec![
+            app_change(AppChangeInput::Add {
+                list: "items".into(),
+                id: chosen.map(Into::into),
+                item: item.clone(),
+            })
+            .unwrap(),
+        ],
     };
-    client.change_app(change).await.unwrap();
+    // The answer to the first got lost, so it is sent again.
+    let chosen = "5R9ZK3M7Q2V8X4N6T1W0YABCDE";
+    client.change_app(add(Some(chosen))).await.unwrap();
+    client.change_app(add(Some(chosen))).await.unwrap();
     let list = next(&mut events, items).await;
     assert_eq!(list.entries[0].item, item);
+    assert_eq!(list.entries[0].id, chosen);
+    client.change_app(add(None)).await.unwrap();
+    let list = next(&mut events, items).await;
+    assert_eq!(list.facts.unwrap().count, Some(2));
 
     client
         .update_app(id, settings.revision, file("1.1"))

@@ -717,6 +717,10 @@ layers:
    together, and at most four apps at work. Over a limit, Sideband ends the
    hidden page's process and stops the app that caused it. If the desktop
    can't measure that process, no app runs.
+   Pictures in an app's form are read by the window's own process, and the
+   app gets the text in them, never the picture. That text goes to nobody but
+   the app, which can't send it anywhere. A file can have 20 MB and its
+   models are part of Sideband.
 6. **Only tested systems.** No app runs on a system or web engine older than
    the oldest one that passed these attacks, or on an Intel Mac. Newer ones may
    run apps before they are tested.
@@ -736,6 +740,9 @@ What this does not protect against:
 - **What an app says.** It can write anything in its own place, including
   something untrue. Drawing apps must keep it apart from Sideband's own
   controls and words.
+- **Sealed things, from whoever runs the server.** The server keeps what is
+  sealed from every member, also administrators and the owner. The person who
+  has the server's computer can still read its files.
 - **Short bursts.** An app can use its cores for a second, and memory can pass
   the limit before the process ends: 1.4 GB was the most we measured. Nothing
   limits how often an app sends a large view, which uses memory in Sideband's

@@ -1,30 +1,44 @@
 // Draws what an app shows (#244). Text and buttons look like the rest of
 // Sideband. Inside a scene, the author decides.
-import { LoaderCircle } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { errorText, openChatLink } from '../chat/api'
 import { CardButton } from '../chat/AppCard'
 import { AppPerson } from './AppPerson'
 import { AppTable } from './AppTable'
 import { AppTabs } from './AppTabs'
-import type { Action } from './check'
+import type { Action, OpensForm } from './check'
 import { FAILED, usePresses, type Presses } from './presses'
 import { Scene } from './Scene'
 import type { AppPart } from './view'
 import '../chat/app-card.css'
 import './app-view.css'
 
+export interface Rounds {
+  before?: () => void
+  after?: () => void
+}
+
 interface AppViewProps {
   server: string
   parts: AppPart[]
   /** Settles when the server has taken the press, and fails if it didn't. */
-  send: (action: Action) => Promise<void>
+  send: (action: Action | OpensForm) => Promise<void>
+  /** Ways to the round before and after the one that shows. */
+  rounds?: Rounds
   openProfile: (user: string) => void
   /** The picture stays, but nothing in it can be pressed. */
   offline?: boolean
 }
 
-export function AppView({ server, parts, send, openProfile, offline = false }: AppViewProps) {
+export function AppView({
+  server,
+  parts,
+  send,
+  openProfile,
+  rounds = {},
+  offline = false,
+}: AppViewProps) {
   const presses = usePresses(parts, send, offline)
   const [error, setError] = useState('')
   const follow = (link: string) => {
@@ -41,6 +55,8 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
             key={at}
             className="card-text"
             data-style={part.style}
+            data-dot={(part.dot && !failed) || undefined}
+            style={part.dot ? ({ '--dot': part.dot } as CSSProperties) : undefined}
             data-failed={failed || undefined}
             role={failed ? 'alert' : undefined}
             dir="auto"
@@ -64,11 +80,14 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
         )
       case 'person':
         return <AppPerson key={at} {...{ server, part, openProfile }} />
+      case 'earlier':
+        return <Earlier key={at} part={part} rounds={rounds} />
       case 'tabs':
         return (
           <AppTabs
             key={at}
             labels={part.tabs.map((tab) => tab.label)}
+            start={part.start.map((inner, index) => draw(inner, `${at}.start.${index}`))}
             end={part.end.map((inner, index) => draw(inner, `${at}.end.${index}`))}
           >
             {(tab) =>
@@ -78,7 +97,11 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
         )
       case 'table':
         return (
-          <AppTable key={at} part={part}>
+          <AppTable
+            key={at}
+            part={part}
+            person={(part) => <AppPerson {...{ server, part, openProfile }} />}
+          >
             {(cell, column) => cell.kind !== 'plain' && draw(cell, inTable(at, column, cell))}
           </AppTable>
         )
@@ -92,6 +115,44 @@ export function AppView({ server, parts, send, openProfile, offline = false }: A
           {error || FAILED}
         </div>
       )}
+    </div>
+  )
+}
+
+/** The round that shows, between arrows to those beside it. */
+function Earlier({
+  part: { name, says },
+  rounds: { before, after },
+}: {
+  part: Extract<AppPart, { kind: 'earlier' }>
+  rounds: Rounds
+}) {
+  return (
+    <div className="app-earlier">
+      <div>
+        <strong dir="auto" aria-live="polite">
+          {name}
+        </strong>
+        {says && <span dir="auto">{says}</span>}
+      </div>
+      <button
+        type="button"
+        aria-label="Earlier"
+        title="Earlier"
+        aria-disabled={!before || undefined}
+        onClick={before}
+      >
+        <ChevronLeft size={18} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Later"
+        title="Later"
+        aria-disabled={!after || undefined}
+        onClick={after}
+      >
+        <ChevronRight size={18} aria-hidden="true" />
+      </button>
     </div>
   )
 }
@@ -156,6 +217,7 @@ function whereItFailed(parts: AppPart[], presses: Presses) {
     else if (part.kind === 'row' || part.kind === 'column')
       part.parts.forEach((inner, i) => look(inner, `${at}.${i}`, found))
     else if (part.kind === 'tabs') {
+      part.start.forEach((inner, i) => look(inner, `${at}.start.${i}`, found))
       part.end.forEach((inner, i) => look(inner, `${at}.end.${i}`, found))
       part.tabs.forEach((tab, i) => search(tab.parts, `${at}.${i}.`))
     } else if (part.kind === 'table')

@@ -11,6 +11,12 @@ export interface Action {
   value: Data
 }
 
+/** Pressing it opens one of the app's forms, for a new entry or for one that is there. */
+export interface OpensForm {
+  form: string
+  id: string
+}
+
 const MAX_ACTION = 100
 /** New lines, and characters that turn the direction of the text around. */
 const HIDDEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u

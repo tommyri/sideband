@@ -32,6 +32,7 @@ export function TryApp({ app }: { app: AppFile }) {
         name={app.name}
         icon={<AppIcon app={app} />}
         code={app.code}
+        rules={app.rules}
         openProfile={nobody}
         {...{ data, where, save }}
       />
