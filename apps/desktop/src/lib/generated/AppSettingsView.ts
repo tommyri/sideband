@@ -4,7 +4,11 @@ export type AppSettingsView = { revision: number, everyone: boolean,
 /**
  * Without `everyone`, those with one of these roles can use it.
  */
-roleIds: Array<string>, installedAt: number, 
+roleIds: Array<string>, 
+/**
+ * The channel that gets its posts.
+ */
+postChannel: string | null, installedAt: number, 
 /**
  * Set together: it was removed, and is deleted for good later.
  */

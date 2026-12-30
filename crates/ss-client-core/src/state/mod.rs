@@ -39,6 +39,9 @@ pub struct State {
     pub channels: BTreeMap<Id, v1::Channel>,
     /// Direct and group conversations.
     pub direct_messages: BTreeMap<Id, v1::Channel>,
+    /// Chats beside the apps that this device follows. The server sends one
+    /// while the member may read it.
+    pub app_chats: BTreeMap<Id, AppChat>,
     /// Set when the server sent only the most recently active conversations.
     /// [`crate::Client::list_dms`] loads the rest; `None` once all are here.
     pub direct_messages_next: Option<bytes::Bytes>,
@@ -183,12 +186,27 @@ impl State {
     /// Bits a newer server grants that this build has no name for are left
     /// out: no feature here could use them. The channel keeps the raw mask.
     pub fn permissions(&self, channel: Id) -> Option<Permissions> {
-        self.channels
-            .get(&channel)
-            .or_else(|| self.direct_messages.get(&channel))?
+        self.conversation(channel)?
             .effective_permissions
             .map(Permissions::from_bits_truncate)
     }
+
+    /// A channel, a direct conversation or the chat beside an app.
+    pub fn conversation(&self, channel: Id) -> Option<&v1::Channel> {
+        self.channels
+            .get(&channel)
+            .or_else(|| self.direct_messages.get(&channel))
+            .or_else(|| self.app_chats.get(&channel).map(|chat| &chat.channel))
+    }
+}
+
+/// The chat beside an app.
+#[derive(Clone, Debug)]
+pub struct AppChat {
+    /// Its channel.
+    pub channel: v1::Channel,
+    /// The `watch_id`s of the app it came with.
+    watches: BTreeSet<u32>,
 }
 
 /// The session and the live updates for one history request.
@@ -500,10 +518,7 @@ impl StateStore {
         live: impl Fn(&Id) -> bool,
     ) -> Result<(), Error> {
         let mut state = self.0.write();
-        if state.generation != generation
-            || (!state.channels.contains_key(&channel)
-                && !state.direct_messages.contains_key(&channel))
-        {
+        if state.generation != generation || state.conversation(channel).is_none() {
             return Err(Error::StateChanged);
         }
         let before = views::Badge::read(&state, channel);
@@ -548,6 +563,57 @@ impl State {
         }
         Ok(())
     }
+    /// The chat that came with an update of an app, if the member can read one.
+    fn app_chat(&mut self, update: &v1::AppUpdate) -> Result<(), Error> {
+        let sent = update
+            .chat
+            .as_ref()
+            .map(|chat| {
+                let channel = chat
+                    .channel
+                    .as_ref()
+                    .ok_or(Error::Protocol("missing channel"))?;
+                Ok::<_, Error>((id(&channel.id)?, channel, chat.read_state.as_ref()))
+            })
+            .transpose()?;
+        if update.reset || sent.is_some() {
+            self.leave_app_chats(update.watch_id, sent.as_ref().map(|(key, ..)| *key));
+        }
+        let Some((key, channel, read)) = sent else {
+            return Ok(());
+        };
+        let chat = self.app_chats.entry(key).or_insert_with(|| AppChat {
+            channel: channel.clone(),
+            watches: BTreeSet::new(),
+        });
+        chat.channel.clone_from(channel);
+        chat.watches.insert(update.watch_id);
+        if let Some(read) = read {
+            self.read_states.insert(key, read.clone());
+            self.unread_counted.insert(key);
+        }
+        Ok(())
+    }
+
+    /// Forgets the chats that came with `watch`, except `kept`.
+    fn leave_app_chats(&mut self, watch: u32, kept: Option<Id>) {
+        let left: Vec<Id> = self
+            .app_chats
+            .iter_mut()
+            .filter_map(|(key, chat)| {
+                (Some(*key) != kept && chat.watches.remove(&watch) && chat.watches.is_empty())
+                    .then_some(*key)
+            })
+            .collect();
+        for key in left {
+            self.app_chats.remove(&key);
+            self.messages.remove(&key);
+            self.followed.remove(&key);
+            self.read_states.remove(&key);
+            self.unread_counted.remove(&key);
+        }
+    }
+
     fn member(&mut self, member: v1::Member) -> Result<(), Error> {
         let user = member
             .user
@@ -569,7 +635,7 @@ impl State {
         let mut message = message.ok_or(Error::Protocol("missing message"))?;
         let channel = id(&message.channel_id)?;
         let key = id(&message.id)?;
-        if !self.channels.contains_key(&channel) && !self.direct_messages.contains_key(&channel) {
+        if self.conversation(channel).is_none() {
             return Ok(ClientEvent::MessagesChanged { channel });
         }
         let followed = self.follows(channel, key);
@@ -602,7 +668,9 @@ impl State {
                 .author
                 .as_ref()
                 .is_none_or(|author| author.id != own.id);
-            let unread = if !self.direct_messages.contains_key(&channel) || !from_other {
+            let counts = self.direct_messages.contains_key(&channel)
+                || self.app_chats.contains_key(&channel);
+            let unread = if !counts || !from_other {
                 0
             } else if deleted {
                 -1
@@ -650,7 +718,11 @@ impl State {
         } else {
             cache.upsert(message.clone(), created)?;
         }
-        if let Some(dm) = self.direct_messages.get_mut(&channel) {
+        let counted = match self.app_chats.get_mut(&channel) {
+            Some(chat) => Some(&mut chat.channel),
+            None => self.direct_messages.get_mut(&channel),
+        };
+        if let Some(dm) = counted {
             if deleted && dm.last_message_id.as_ref() == Some(&message.id) {
                 dm.last_message_id = cache.newest().map(|m| m.id.clone());
             } else if created
@@ -867,7 +939,9 @@ impl State {
                 // The server's count, for a DM even if not yet listed here:
                 // its messages arrive only after its `ChannelCreated`.
                 if !self.channels.contains_key(&key) {
-                    if !self.direct_messages.contains_key(&key) {
+                    if !self.direct_messages.contains_key(&key)
+                        && !self.app_chats.contains_key(&key)
+                    {
                         // Another device read a thread outside our current page.
                         self.older_dm_unread = None;
                     }
@@ -946,8 +1020,14 @@ impl State {
                 topic: id(&event.topic_id)?,
                 followed: event.followed,
             },
-            Msg::AppUpdate(event) => E::AppUpdate(event),
-            Msg::AppWatchEnded(event) => E::AppWatchEnded(event.watch_id),
+            Msg::AppUpdate(event) => {
+                self.app_chat(&event)?;
+                E::AppUpdate(Box::new(event))
+            }
+            Msg::AppWatchEnded(event) => {
+                self.leave_app_chats(event.watch_id, None);
+                E::AppWatchEnded(event.watch_id)
+            }
             Msg::AppsUpdated(event) => E::AppsUpdated(event.apps),
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
@@ -983,6 +1063,81 @@ impl State {
 mod tests {
     use super::*;
     use ss_proto::validate::id_to_bytes as wire;
+
+    /// The chat beside an app is here for as long as the app says so.
+    #[test]
+    fn an_apps_chat_comes_with_it_and_counts_what_is_new() {
+        let (own, other, chat, next) = (
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+        );
+        let user = |id| v1::User {
+            id: wire(id),
+            ..Default::default()
+        };
+        let mut state = State {
+            own_user: Some(user(own)),
+            server: Some(v1::ServerInfo {
+                features: vec![crate::unread::DM_UNREAD_COUNTS.into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let update = |watch_id, reset, chat: Option<Id>| {
+            Msg::AppUpdate(v1::AppUpdate {
+                watch_id,
+                reset,
+                chat: chat.map(|id| v1::AppChat {
+                    channel: Some(v1::Channel {
+                        id: wire(id),
+                        kind: v1::ChannelKind::App.into(),
+                        effective_permissions: Some(Permissions::DIRECT_MESSAGE.bits()),
+                        ..Default::default()
+                    }),
+                    read_state: Some(v1::ReadState {
+                        channel_id: wire(id),
+                        unread_count: 2,
+                        ..Default::default()
+                    }),
+                }),
+                ..Default::default()
+            })
+        };
+        let said = |by| {
+            Msg::MessageCreated(v1::MessageCreated {
+                message: Some(v1::Message {
+                    id: wire(Id::generate()),
+                    channel_id: wire(chat),
+                    author: Some(user(by)),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+        };
+        // Before the member may read it, it isn't there.
+        state.apply(update(1, true, None)).unwrap();
+        state.apply(said(other)).unwrap();
+        assert!(state.conversation(chat).is_none() && state.messages.is_empty());
+
+        state.apply(update(1, false, Some(chat))).unwrap();
+        state.apply(update(2, true, Some(chat))).unwrap();
+        state.apply(said(other)).unwrap();
+        state.apply(said(own)).unwrap();
+        assert_eq!(crate::unread::unread_count(&state, chat), Some(3));
+        assert!(crate::authority::ChatRights::of(&state, chat).unwrap().send);
+        assert_eq!(crate::unread::unread_conversations(&state), 0);
+
+        // The next round has another. This one stays while it is looked at.
+        state.apply(update(1, true, Some(next))).unwrap();
+        assert!(state.conversation(chat).is_some() && state.conversation(next).is_some());
+        state
+            .apply(Msg::AppWatchEnded(v1::AppWatchEnded { watch_id: 2 }))
+            .unwrap();
+        assert!(state.conversation(chat).is_none() && !state.messages.contains_key(&chat));
+        assert_eq!(crate::unread::unread_count(&state, chat), None);
+    }
 
     #[test]
     fn live_mentions_deduplicate_follow_edits_deletes_and_respect_read_cursors() {

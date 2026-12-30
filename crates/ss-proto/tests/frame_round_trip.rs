@@ -223,6 +223,14 @@ fn topic(sample: &Sample) -> ss_proto::v1::Topic {
     }
 }
 
+fn about(sample: &Sample) -> ss_proto::v1::AppEntryRef {
+    ss_proto::v1::AppEntryRef {
+        list: sample.text.clone(),
+        entry_id: sample.blob2.clone(),
+        row: Some(sample.pick),
+    }
+}
+
 fn message(sample: &Sample) -> Message {
     Message {
         emoji_refs: emoji_bindings(sample).refs,
@@ -250,6 +258,11 @@ fn message(sample: &Sample) -> Message {
         webhook_name: sample.flag.then(|| sample.text.clone()),
         test: sample.flag,
         topic: sample.flag.then(|| topic(sample)),
+        about: sample.flag.then(|| about(sample)),
+        app_post: sample.flag.then(|| ss_proto::v1::AppPost {
+            app_id: sample.blob.clone(),
+            round: sample.text.clone(),
+        }),
         group: sample.flag.then(|| ss_proto::v1::PostGroup {
             count: sample.pick,
             label: sample.text.clone(),
@@ -462,6 +475,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
                 name: sample.text.clone(),
                 id: Some(sample.text2.clone()),
             }),
+            about: sample.flag.then(|| about(sample)),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
             emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
@@ -687,12 +701,7 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
         }),
         56 => client_envelope::Msg::ChangeApp(app_change(sample)),
         57 => client_envelope::Msg::WatchApps(ss_proto::v1::WatchApps {}),
-        58 => client_envelope::Msg::SetAppAccess(ss_proto::v1::SetAppAccess {
-            app_id: sample.blob.clone(),
-            revision: sample.pick,
-            everyone: sample.flag,
-            role_ids: vec![sample.blob2.clone()],
-        }),
+        58 => client_envelope::Msg::SetAppAccess(app_access(sample)),
         59 => client_envelope::Msg::RemoveApp(ss_proto::v1::RemoveApp {
             app_id: sample.blob.clone(),
         }),
@@ -713,6 +722,16 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             max_fps: sample.pick,
             prefer_full: sample.flag,
         }),
+    }
+}
+
+fn app_access(sample: &Sample) -> ss_proto::v1::SetAppAccess {
+    ss_proto::v1::SetAppAccess {
+        app_id: sample.blob.clone(),
+        revision: sample.pick,
+        everyone: sample.flag,
+        role_ids: vec![sample.blob2.clone()],
+        post_channel_id: opt_blob(sample),
     }
 }
 
@@ -763,6 +782,7 @@ fn apps_updated(sample: &Sample) -> ss_proto::v1::AppsUpdated {
                 installed_at: i64::from(sample.pick),
                 removed_at: sample.flag.then_some(0),
                 deletes_at: Some(i64::from(sample.extra)),
+                post_channel_id: sample.flag.then(|| sample.blob.clone()),
             }),
         }],
     }
@@ -784,6 +804,10 @@ fn app_update(sample: &Sample) -> ss_proto::v1::AppUpdate {
             open: sample.flag,
         }),
         manager: sample.flag.then_some(false),
+        chat: sample.flag.then(|| ss_proto::v1::AppChat {
+            channel: Some(channel(sample)),
+            read_state: Some(read_state(sample)),
+        }),
         lists: vec![AppListUpdate {
             name: sample.text2.clone(),
             entries: vec![AppEntry {

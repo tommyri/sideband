@@ -39,8 +39,14 @@ export const appFile = (serverId: string, appId: string, hash: string) =>
 
 /** `null` is everyone. */
 export type Roles = string[] | null
-export const setAppAccess = (serverId: string, appId: string, revision: number, roles: Roles) =>
-  invokeBridge<void>('set_app_access', { serverId, appId, revision, roles })
+/** What someone who manages apps chooses for one. */
+export interface Choices {
+  roles: Roles
+  /** The channel that gets its posts, or `null` for none. */
+  channel: string | null
+}
+export const setAppAccess = (serverId: string, appId: string, revision: number, choices: Choices) =>
+  invokeBridge<void>('set_app_access', { serverId, appId, revision, ...choices })
 export const removeApp = (serverId: string, appId: string) =>
   invokeBridge<void>('remove_app', { serverId, appId })
 export const restoreApp = (serverId: string, appId: string) =>
@@ -50,7 +56,7 @@ export const deleteApp = (serverId: string, appId: string) =>
 /** With `appId`, whether the file can update that app. */
 export const checkAppFile = (serverId: string, appId: string | null, file: string) =>
   invokeBridge<AppFoundView>('check_app_file', { serverId, appId, file })
-export const installApp = (serverId: string, file: string, roles: Roles) =>
-  invokeBridge<string>('install_app', { serverId, file, roles })
+export const installApp = (serverId: string, file: string, choices: Choices) =>
+  invokeBridge<string>('install_app', { serverId, file, ...choices })
 export const updateApp = (serverId: string, appId: string, revision: number, file: string) =>
   invokeBridge<void>('update_app', { serverId, appId, revision, file })

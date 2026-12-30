@@ -2,9 +2,14 @@
 import type { ActiveVoiceView } from "./ActiveVoiceView";
 import type { ChannelView } from "./ChannelView";
 import type { ConnectedIdentity } from "./ConnectedIdentity";
+import type { ConversationBadge } from "./ConversationBadge";
 import type { DmView } from "./DmView";
 import type { MemberView } from "./MemberView";
 import type { ParticipantView } from "./ParticipantView";
 import type { ViewStamp } from "./ViewStamp";
 
-export type ServerView = { ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, moreDirectMessages: boolean, olderDmUnread?: number, supportsPrivateRooms?: boolean, supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, stamp?: ViewStamp, canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, canCreateEmoji?: boolean, canCreateChannels?: boolean, canManageEmoji?: boolean, canManageApps?: boolean, };
+export type ServerView = { ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, moreDirectMessages: boolean, olderDmUnread?: number, 
+/**
+ * The chats beside apps that this member may read.
+ */
+appChats?: Array<ConversationBadge>, supportsPrivateRooms?: boolean, supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, stamp?: ViewStamp, canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, canCreateEmoji?: boolean, canCreateChannels?: boolean, canManageEmoji?: boolean, canManageApps?: boolean, };

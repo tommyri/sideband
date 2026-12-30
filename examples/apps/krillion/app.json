@@ -1,6 +1,6 @@
 {
   "id": "krillion",
-  "version": "1.0",
+  "version": "1.1",
   "author": "Tommy",
-  "places": ["line", "room"]
+  "places": ["line", "card", "room"]
 }

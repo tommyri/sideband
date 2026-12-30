@@ -23,6 +23,9 @@ const OWEN: [u8; 32] = [2; 32];
 pub(crate) fn file(rules: &Value) -> Vec<u8> {
     let mut app = parts(rules);
     app["id"] = json!(Id::generate().to_string().to_lowercase());
+    if rules["post"].is_object() {
+        app["places"] = json!(["card", "room"]);
+    }
     signed(&app, MINA)
 }
 
@@ -127,7 +130,7 @@ impl World {
 }
 
 impl Device {
-    async fn watch_apps(&mut self) {
+    pub(crate) async fn watch_apps(&mut self) {
         let before = self.apps.len();
         self.manage(Msg::WatchApps(v1::WatchApps {})).await.unwrap();
         while self.apps.len() == before {
@@ -159,18 +162,19 @@ impl Device {
             revision,
             everyone: roles.is_empty(),
             role_ids: roles.iter().copied().map(id_to_bytes).collect(),
+            post_channel_id: None,
         }))
         .await
     }
 }
 
-fn restore(app: Id) -> Msg {
+pub(crate) fn restore(app: Id) -> Msg {
     Msg::RestoreApp(v1::RestoreApp {
         app_id: id_to_bytes(app),
     })
 }
 
-fn delete(app: Id) -> Msg {
+pub(crate) fn delete(app: Id) -> Msg {
     Msg::DeleteApp(v1::DeleteApp {
         app_id: id_to_bytes(app),
     })
@@ -444,7 +448,15 @@ async fn a_file_that_cant_be_used_says_why_and_changes_nothing() {
         ("changed", plain.to_string().into_bytes()),
         ("newer", newer.to_string().into_bytes()),
         ("newer", signed(&with("/page", json!("<html>")), MINA)),
-        ("newer", signed(&with("/rules/post", json!({})), MINA)),
+        ("newer", signed(&with("/rules/store", json!({})), MINA)),
+        // It would show as a card, and says that it has none.
+        (
+            "mistake",
+            signed(
+                &with("/rules/post", json!({ "says": "Open", "about": "dives" })),
+                MINA,
+            ),
+        ),
         ("newer", signed(&with("/rules/format", json!(2)), MINA)),
         (
             "mistake",
@@ -552,6 +564,7 @@ async fn only_someone_who_manages_apps_changes_them() {
                 revision,
                 everyone,
                 role_ids: roles.into_iter().map(id_to_bytes).collect(),
+                post_channel_id: None,
             }))
             .await;
         assert_eq!(code(answer), expected);

@@ -4,7 +4,6 @@ import { connectRoom } from './connected-room.mjs'
 
 const asked = new URLSearchParams(location.search)
 export const world = { asked: 0, refuses: false }
-export const POSTS = { post1: 'power', post2: 'pip' }
 
 connectRoom({
   roomName: 'Green Room',
@@ -37,13 +36,14 @@ const clock = (hour: number, minute: number) => new Date().setHours(hour, minute
 /** What was said in #general. Two of the messages show an app. */
 const said = (row: object) => {
   const by = (id: string, who: keyof typeof APPS | string, at: number, content: string) => {
-    const app = Object.values(APPS).find(({ name }) => name === who)
+    const [app] = Object.entries(APPS).find(([, { name }]) => name === who) ?? []
     return {
       ...row,
       id,
       content,
       createdAt: at,
       app: !!app,
+      ...(app && { appPost: { app, round: '2026-12-30' } }),
       authorId: app ? null : who.toLowerCase(),
       username: app ? null : who.toLowerCase(),
       authorName: who,

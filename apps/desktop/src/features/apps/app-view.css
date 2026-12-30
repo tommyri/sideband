@@ -50,6 +50,9 @@
   margin-right: 0;
   padding-right: 17px;
 }
+.app-parts .card-row > .app-person:not(:last-child) {
+  margin-right: 6px;
+}
 
 /* Beside chat, a row of buttons uses the whole width. */
 .app-place[data-where='beside'] .card-row:not(:has(> :not(.app-button))) > .app-button {

@@ -158,6 +158,40 @@ export function WhoCanUseIt({
   )
 }
 
+/** A text channel for its posts, or none. */
+export function WhereItPosts({
+  channel,
+  choose,
+  channels,
+  disabled,
+}: {
+  channel: string | null
+  choose: (channel: string | null) => void
+  channels: { id: string; name: string }[]
+  disabled: boolean
+}) {
+  return (
+    <label className="app-posts">
+      Where it posts
+      <select
+        value={channel ?? ''}
+        disabled={disabled}
+        onChange={({ target }) => choose(target.value || null)}
+      >
+        {channels.map(({ id, name }) => (
+          <option key={id} value={id}>
+            #{name}
+          </option>
+        ))}
+        {channel !== null && !channels.some(({ id }) => id === channel) && (
+          <option value={channel}>A channel you can’t see</option>
+        )}
+        <option value="">Nowhere</option>
+      </select>
+    </label>
+  )
+}
+
 export function AppFooter({ says, children }: { says: string; children: ReactNode }) {
   return (
     <footer className="app-footer">

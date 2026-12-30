@@ -5,9 +5,9 @@
 
 use serde_json::Value;
 use sqlx::SqliteConnection;
-use ss_core::Id;
+use ss_core::{Id, Timestamp};
 
-use super::{Error, db};
+use super::{Error, channels, db, messages};
 use crate::apps::file::AppFile;
 
 /// An installed app.
@@ -36,6 +36,8 @@ pub(crate) struct AppInfo {
     pub places: String,
     pub hash: Vec<u8>,
     pub size: u32,
+    /// Where it posts, unless that channel was deleted.
+    pub post_channel: Option<Id>,
     /// The roles that may use it. `None` is everyone.
     #[sqlx(skip)]
     pub only_for: Option<Vec<Id>>,
@@ -205,7 +207,9 @@ pub(crate) async fn file(
 pub(crate) async fn all(conn: &mut SqliteConnection) -> Result<Vec<AppInfo>, Error> {
     let mut apps: Vec<AppInfo> = db(sqlx::query_as(
         "SELECT id, everyone, installed_by, installed_at, revision, removed_at, author_key,
-                name_id, name, app_files.version, author, places, hash, size
+                name_id, name, app_files.version, author, places, hash, size,
+                (SELECT id FROM channels WHERE id = post_channel AND deleted_at IS NULL)
+                AS post_channel
          FROM apps JOIN app_files ON app_id = id ORDER BY installed_at, id",
     )
     .fetch_all(&mut *conn)
@@ -225,6 +229,74 @@ pub(crate) async fn all(conn: &mut SqliteConnection) -> Result<Vec<AppInfo>, Err
         });
     }
     Ok(apps)
+}
+
+/// An installed app with a channel for its posts.
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub(crate) struct Posting {
+    pub app: Id,
+    pub channel: Id,
+    /// A round that closed before this gets no post.
+    pub since: i64,
+}
+
+pub(crate) async fn posting(conn: &mut SqliteConnection) -> Result<Vec<Posting>, Error> {
+    db(sqlx::query_as(
+        "SELECT id AS app, post_channel AS channel, posts_since AS since FROM apps
+         WHERE post_channel IS NOT NULL AND removed_at IS NULL",
+    )
+    .fetch_all(&mut *conn)
+    .await)
+}
+
+/// Saves where an app posts, from now on.
+pub(crate) async fn set_post_channel(
+    conn: &mut SqliteConnection,
+    id: Id,
+    channel: Option<Id>,
+    now: i64,
+) -> Result<(), Error> {
+    db(
+        sqlx::query("UPDATE apps SET post_channel = ?, posts_since = ? WHERE id = ?")
+            .bind(channel)
+            .bind(now)
+            .bind(id)
+            .execute(&mut *conn)
+            .await,
+    )?;
+    Ok(())
+}
+
+/// Whether a round has had its post.
+pub(crate) async fn has_posted(
+    conn: &mut SqliteConnection,
+    id: Id,
+    round: &str,
+) -> Result<bool, Error> {
+    db(
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM app_posts WHERE app_id = ? AND round = ?)",
+        )
+        .bind(id)
+        .bind(round)
+        .fetch_one(&mut *conn)
+        .await,
+    )
+}
+
+pub(crate) async fn set_posted(
+    conn: &mut SqliteConnection,
+    id: Id,
+    round: &str,
+) -> Result<(), Error> {
+    db(
+        sqlx::query("INSERT INTO app_posts (app_id, round) VALUES (?, ?)")
+            .bind(id)
+            .bind(round)
+            .execute(&mut *conn)
+            .await,
+    )?;
+    Ok(())
 }
 
 /// Marks an app as removed, or brings it back with `None`.
@@ -272,8 +344,20 @@ pub(crate) async fn set_access(
     Ok(())
 }
 
-/// Removes an app with everything it keeps. `false` when it isn't there.
+/// Removes an app with everything it keeps, its chats too. `false` when it
+/// isn't there.
 pub(crate) async fn delete(conn: &mut SqliteConnection, id: Id) -> Result<bool, Error> {
+    let chats: Vec<Id> = db(sqlx::query_scalar(
+        "SELECT channel_id FROM app_chats WHERE app_id = ?",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await)?;
+    for chat in chats {
+        let now = Timestamp::now();
+        channels::soft_delete(conn, chat, now).await?;
+        messages::soft_delete_all(conn, chat, now).await?;
+    }
     Ok(db(sqlx::query("DELETE FROM apps WHERE id = ?")
         .bind(id)
         .execute(&mut *conn)

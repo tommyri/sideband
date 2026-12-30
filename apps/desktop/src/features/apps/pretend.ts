@@ -164,6 +164,7 @@ export function pretend({ rules }: AppFile, now = Date.now()): Pretend {
   const known = (): Known => ({
     manager: true,
     round,
+    chat: null,
     lists: Object.fromEntries(
       Object.entries(data).map(([name, { see, shows, lasts }]) => {
         const all = lists[name]!

@@ -4,7 +4,7 @@ What is in the one file that an app comes as, for [#87](https://github.com/tommy
 
 ## Making one
 
-`node scripts/app-file.mjs examples/apps/krillion` makes `krillion-1.0.sideband`. The folder has:
+`node scripts/app-file.mjs examples/apps/krillion` makes `krillion-1.1.sideband`. The folder has:
 
 - `app.js`, the code. The rules are read from what it gives to `app()`, so making the file runs the code.
 - `app.json` with `id`, `version`, `author` and `places`.

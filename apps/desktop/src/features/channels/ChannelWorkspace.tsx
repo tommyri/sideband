@@ -53,6 +53,7 @@ import { Chat, type ReadingPosition } from '../chat/Chat'
 import { iconTone } from '../chat/model'
 import { MemberPhoto } from '../profile/MemberPhoto'
 import { AppIcon } from '../apps/AppIcon'
+import { AppChatButton } from '../apps/AppChat'
 import { AppList } from '../apps/AppList'
 import { useLiveApps } from '../apps/live'
 import { InstalledPlace } from '../apps/InstalledPlace'
@@ -976,6 +977,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     <PanelRight size={20} aria-hidden="true" />
                   </button>
                 )}
+                {currentApp && <AppChatButton server={server} app={currentApp} where="room" />}
                 {inRoom && !viewing && (
                   <button
                     type="button"

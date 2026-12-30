@@ -1,12 +1,19 @@
 // The words that say who can use an app.
 import type { AppRole } from '../../../lib/generated/AppRole'
 import type { AppSettingsView } from '../../../lib/generated/AppSettingsView'
-import type { Roles } from '../../apps/api'
+import type { Choices, Roles } from '../../apps/api'
 
 const list = new Intl.ListFormat('en')
 
 export const rolesOf = (settings: AppSettingsView): Roles =>
   settings.everyone ? null : settings.roleIds
+
+export const choicesOf = (settings: AppSettingsView): Choices => ({
+  roles: rolesOf(settings),
+  channel: settings.postChannel,
+})
+export const sameChoices = (a: Choices, b: Choices) =>
+  a.channel === b.channel && sameRoles(a.roles, b.roles)
 
 export const sameRoles = (a: Roles, b: Roles) =>
   a === null || b === null ? a === b : a.length === b.length && a.every((id) => b.includes(id))

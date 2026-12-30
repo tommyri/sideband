@@ -17,26 +17,32 @@
 //! database.
 //!
 //! An app comes as one signed file, which [`file`] reads. [`update`] says what
-//! a new version of it may change.
+//! a new version of it may change. [`post`] sends the message a round gets when
+//! it is done.
 
 pub(crate) mod change;
 pub(crate) mod file;
 mod item;
+pub(crate) mod post;
 pub(crate) mod rounds;
 pub(crate) mod rules;
 pub(crate) mod update;
 pub(crate) mod watch;
 
+use std::collections::HashSet;
+
+use jiff::civil::Date;
 use sqlx::SqliteConnection;
 use ss_core::Id;
 
 use crate::{
     db::{
         self,
-        apps::{self, AppRow},
+        apps::{self, AppRow, Place},
     },
     perms::PermissionService,
 };
+use rounds::Rounds;
 use rules::{List, Rules, See};
 
 /// How long a removed app can be brought back.
@@ -48,7 +54,7 @@ pub(crate) struct App {
     pub id: Id,
     pub rules: Rules,
     /// The roles that may use it. `None` is everyone.
-    only_for: Option<Vec<Id>>,
+    pub only_for: Option<Vec<Id>>,
 }
 
 impl App {
@@ -88,6 +94,25 @@ impl App {
 /// Whether `user` may use an app that only `only_for` may, or everyone.
 pub(crate) fn may_use(perms: &PermissionService, only_for: Option<&[Id]>, user: Id) -> bool {
     !perms.is_bot(user) && only_for.is_none_or(|roles| perms.has_role(user, roles))
+}
+
+/// Rounds in which someone took part, to be waited for.
+const WAITING_ROUNDS: i32 = 7;
+
+/// Who took part in the rounds just before the one at `day` and can still do
+/// so, ordered by id.
+async fn regulars(
+    conn: &mut SqliteConnection,
+    perms: &PermissionService,
+    app: &App,
+    place: Place<'_>,
+    (rounds, day): (&Rounds, Date),
+    members: &HashSet<Id>,
+) -> Result<Vec<Id>, db::Error> {
+    let first = rounds::shift(day, -WAITING_ROUNDS * rounds.span()).to_string();
+    let mut regulars = apps::earlier_adders(conn, place, &first).await?;
+    regulars.retain(|user| members.contains(user) && app.may_use(perms, *user));
+    Ok(regulars)
 }
 
 /// Whether a member sees what others have added to a list in one round. Their

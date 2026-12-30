@@ -112,12 +112,12 @@ async fn an_app_from_its_file_to_what_it_keeps() {
     changed[at.unwrap()] = b's';
     let refused = client.check_app_file(None, changed).await.unwrap_err();
     assert_eq!(file_error(refused).code, "app_changed");
-    let large = client.install_app(vec![b' '; ss_client_core::apps::MAX_FILE + 1], None);
+    let large = client.install_app(vec![b' '; ss_client_core::apps::MAX_FILE + 1], None, None);
     assert_eq!(file_error(large.await.unwrap_err()).code, "app_too_large");
 
     let found = client.check_app_file(None, file("1.0")).await.unwrap();
     assert_eq!((&*found.name, &*found.version), ("Shopping", "1.0"));
-    let id = client.install_app(file("1.0"), None).await.unwrap();
+    let id = client.install_app(file("1.0"), None, None).await.unwrap();
     let app = next(&mut events, only_app).await;
     assert_eq!(app.id, id.to_string());
     assert_eq!(app.places, [AppPlaceName::Line, AppPlaceName::Room]);
@@ -180,6 +180,7 @@ async fn an_app_from_its_file_to_what_it_keeps() {
         revision: settings.revision,
         everyone: true,
         role_ids: Vec::new(),
+        post_channel_id: None,
     };
     let late = client.set_app_access(late).await.unwrap_err();
     assert_eq!(command_error(late).code, "conflict");

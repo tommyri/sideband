@@ -10,6 +10,7 @@ import {
 } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { unreadBadge, unreadLabel } from '../dm/model'
+import { AppChatButton } from '../apps/AppChat'
 import { AppIcon } from '../apps/AppIcon'
 import { InstalledPlace } from '../apps/InstalledPlace'
 import type { InstalledApp } from '../apps/installed'
@@ -235,6 +236,7 @@ function PanelHost({
             <header className="workspace-panel-heading">
               {!panel && <AppIcon app={app!} />}
               <h2 id="workspace-panel-title">{title}</h2>
+              {!panel && <AppChatButton server={server} app={app!} where="beside" />}
               {!panel && openAppRoom && (
                 <button
                   type="button"

@@ -113,7 +113,7 @@ impl Permissions {
     /// `(base & !deny) | allow`: a bit listed in both deny and allow stays
     /// set, and a later override wins over an earlier one.
     ///
-    /// [`ChannelKind::is_direct`] channels ignore roles and overrides. A member
+    /// [`ChannelKind::is_direct`] and [`ChannelKind::App`] channels ignore roles and overrides. A member
     /// receives [`Self::DIRECT_MESSAGE`]; anyone else receives [`Self::empty`].
     /// `is_member` is only read for those channels.
     #[must_use]
@@ -123,7 +123,7 @@ impl Permissions {
         kind: ChannelKind,
         is_member: bool,
     ) -> Self {
-        if kind.is_direct() {
+        if kind.is_direct() || kind == ChannelKind::App {
             return if is_member {
                 Self::DIRECT_MESSAGE
             } else {

@@ -1,13 +1,13 @@
 // Draws what an app shows (#244). Text and buttons look like the rest of
 // Sideband. Inside a scene, the author decides.
-import { ChevronLeft, ChevronRight, LoaderCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LoaderCircle, Reply } from 'lucide-react'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { errorText, openChatLink } from '../chat/api'
 import { CardButton } from '../chat/AppCard'
 import { AppPerson } from './AppPerson'
 import { AppTable } from './AppTable'
 import { AppTabs } from './AppTabs'
-import type { Action, OpensForm } from './check'
+import type { Press } from './check'
 import { FAILED, usePresses, type Presses } from './presses'
 import { Scene } from './Scene'
 import type { AppPart } from './view'
@@ -23,7 +23,7 @@ interface AppViewProps {
   server: string
   parts: AppPart[]
   /** Settles when the server has taken the press, and fails if it didn't. */
-  send: (action: Action | OpensForm) => Promise<void>
+  send: (action: Press) => Promise<void>
   /** Ways to the round before and after the one that shows. */
   rounds?: Rounds
   openProfile: (user: string) => void
@@ -101,6 +101,22 @@ export function AppView({
             key={at}
             part={part}
             person={(part) => <AppPerson {...{ server, part, openProfile }} />}
+            reply={(cell, column) => {
+              const place = inTable(at, column, cell)
+              const words = cell.parts.map((part) => (part.kind === 'text' ? part.text : ''))
+              return (
+                <button
+                  type="button"
+                  className="app-reply"
+                  aria-label={`Reply about ${words.join(', ')}`}
+                  title="Reply"
+                  aria-disabled={presses.blocked(place) || undefined}
+                  onClick={() => presses.press(place, cell.talks!)}
+                >
+                  <Reply size={15} aria-hidden="true" />
+                </button>
+              )
+            }}
           >
             {(cell, column) => cell.kind !== 'plain' && draw(cell, inTable(at, column, cell))}
           </AppTable>
@@ -233,4 +249,4 @@ function whereItFailed(parts: AppPart[], presses: Presses) {
 
 /** Rows can move while a press is on its way, so what it does tells them apart. */
 const inTable = (at: string, column: number, cell: object) =>
-  `${at}.${column}.${'action' in cell ? JSON.stringify(cell.action) : ''}`
+  `${at}.${column}.${'action' in cell || 'talks' in cell ? JSON.stringify(cell) : ''}`

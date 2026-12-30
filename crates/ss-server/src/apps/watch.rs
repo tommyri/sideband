@@ -27,29 +27,23 @@ use ss_proto::{
 };
 use tokio::sync::{Notify, watch};
 
-use super::{
-    App, KEPT_MS, may_use,
-    rounds::{self, Round},
-    rules::Shows,
-    sees_others,
-};
+use super::{App, KEPT_MS, may_use, rounds::Round, rules::Shows, sees_others};
 use crate::{
     db::{
         self,
         apps::{self, AppInfo, Entry, Place},
-        users,
+        channels, users,
     },
     handlers::Error,
     perms::PermissionService,
     registry::ConnectionRegistry,
+    snapshot,
 };
 
 /// Apps and rounds one connection follows at once.
 const MAX_WATCHES: usize = 64;
 /// Entries of others that a view gets from one list.
 const MAX_ENTRIES: i64 = 500;
-/// Rounds in which someone took part, to be waited for.
-const WAITING_ROUNDS: i32 = 7;
 /// Bytes of others' entries in a view, shared evenly between the app's lists.
 /// Not by need: then a small list would tell how full a hidden one is.
 const MAX_VIEW: usize = 4 * 1024 * 1024;
@@ -84,6 +78,8 @@ pub(crate) struct Watches {
     /// Apps where something may have changed.
     touched: parking_lot::Mutex<HashSet<Id>>,
     wake: Notify,
+    /// For whoever posts when a round is done.
+    changed: Notify,
     latest: parking_lot::Mutex<i64>,
 }
 
@@ -111,6 +107,7 @@ struct Listed {
 #[derive(Debug, PartialEq)]
 struct Sent {
     round: Option<v1::AppRound>,
+    chat: Option<Id>,
     manager: bool,
     lists: BTreeMap<String, SentList>,
 }
@@ -126,6 +123,7 @@ struct SentList {
 #[derive(Debug)]
 struct View {
     round: Option<v1::AppRound>,
+    chat: Option<(Id, v1::AppChat)>,
     manager: bool,
     lists: BTreeMap<String, Seen>,
 }
@@ -155,6 +153,7 @@ impl Watches {
             list_touched: AtomicBool::new(false),
             touched: parking_lot::Mutex::default(),
             wake: Notify::new(),
+            changed: Notify::new(),
             latest: parking_lot::Mutex::new(i64::MIN),
         }
     }
@@ -176,12 +175,19 @@ impl Watches {
     pub fn touch(&self, app: Id) {
         self.touched.lock().insert(app);
         self.wake.notify_one();
+        self.changed.notify_one();
+    }
+
+    /// Waits until something in an app may have changed, or who can use it.
+    pub async fn changed(&self) {
+        self.changed.notified().await;
     }
 
     /// Which apps there are, or what is said about one, may have changed.
     pub fn touch_list(&self) {
         self.list_touched.store(true, Ordering::Relaxed);
         self.wake.notify_one();
+        self.changed.notify_one();
     }
 
     /// Sends which apps there are, now and after each change.
@@ -484,6 +490,7 @@ fn installed(
                     installed_at: app.installed_at,
                     removed_at: app.removed_at,
                     deletes_at: app.removed_at.map(|at| at + KEPT_MS),
+                    post_channel_id: app.post_channel.map(id_to_bytes),
                 }),
             })
         })
@@ -585,11 +592,42 @@ impl Looking<'_> {
             };
             lists.insert(name.clone(), Seen { entries, facts });
         }
+        let chat = match round {
+            Some(round) if app.rules.chat.is_some() => {
+                Box::pin(self.chat(app.id, &round.day.to_string(), user)).await?
+            }
+            _ => None,
+        };
         Ok(View {
+            chat,
             round: round.map(|round| wire_round(round, is_open)),
             manager: self.perms.holds(user, None, Permissions::MANAGE_APPS),
             lists,
         })
+    }
+
+    /// The chat beside the app, if there is one that `user` may read. The
+    /// permission says so, as for everything in the chat.
+    async fn chat(
+        &mut self,
+        app: Id,
+        round: &str,
+        user: Id,
+    ) -> Result<Option<(Id, v1::AppChat)>, db::Error> {
+        let Some(id) = channels::app_chat(self.conn, app, round).await? else {
+            return Ok(None);
+        };
+        let reads = self.perms.holds(user, Some(id), Permissions::VIEW_CHANNEL);
+        let channel = if reads {
+            channels::get(self.conn, id).await?
+        } else {
+            None
+        };
+        let Some(channel) = channel else {
+            return Ok(None);
+        };
+        let chat = snapshot::app_chat(self.perms, self.conn, user, &channel).await?;
+        Ok(Some((id, chat)))
     }
 
     async fn share(
@@ -603,9 +641,15 @@ impl Looking<'_> {
         let count: i64 = adders.iter().map(|(_, count)| count).sum();
         let mut regulars = Vec::new();
         if let (Shows::Who, Some(day), Some(rounds)) = (shows, day, &app.rules.round) {
-            let first = rounds::shift(day, -WAITING_ROUNDS * rounds.span());
-            regulars = apps::earlier_adders(self.conn, place, &first.to_string()).await?;
-            regulars.retain(|user| self.members.contains(user) && app.may_use(self.perms, *user));
+            regulars = super::regulars(
+                self.conn,
+                self.perms,
+                app,
+                place,
+                (rounds, day),
+                &self.members,
+            )
+            .await?;
         }
         let mut room = MAX_VIEW / app.rules.lists.len().max(1);
         let newest = apps::newest(self.conn, place, MAX_ENTRIES)
@@ -646,6 +690,7 @@ impl View {
     fn sent(&self) -> Sent {
         Sent {
             round: self.round.clone(),
+            chat: self.chat.as_ref().map(|(id, _)| *id),
             manager: self.manager,
             lists: self
                 .lists
@@ -685,6 +730,11 @@ fn updates(watch_id: u32, before: Option<&Sent>, view: &View) -> Vec<v1::AppUpda
             .is_none_or(|before| before.manager != view.manager)
             .then_some(view.manager),
         lists: Vec::new(),
+        chat: view
+            .chat
+            .as_ref()
+            .filter(|(id, _)| before.and_then(|before| before.chat) != Some(*id))
+            .map(|(_, chat)| chat.clone()),
     };
     let mut parts = Parts {
         size: 0,
@@ -725,7 +775,12 @@ fn updates(watch_id: u32, before: Option<&Sent>, view: &View) -> Vec<v1::AppUpda
     }
     let mut updates = parts.updates;
     let first = &updates[0];
-    if !first.reset && first.round.is_none() && first.manager.is_none() && first.lists.is_empty() {
+    if !first.reset
+        && first.round.is_none()
+        && first.manager.is_none()
+        && first.chat.is_none()
+        && first.lists.is_empty()
+    {
         return Vec::new();
     }
     let last = updates.len() - 1;

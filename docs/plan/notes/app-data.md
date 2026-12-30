@@ -12,8 +12,8 @@ what. The server keeps it and enforces the rules, so a mistake in an app can't r
 belong to [its file](app-file.md).
 
 **First comes what the small Krillion needs:** lists, `each`, `see`, `shows`, `change`, rounds, forms with
-`check`, and `earlier`. Values, actions, the chat, the post and looking back follow, but the format has room for
-them from the start.
+`check`, and `earlier`. The chat and the post are built too. Values, actions and looking back follow, but the format
+has room for them from the start.
 
 ## A shared list
 
@@ -209,8 +209,15 @@ list's seal: whoever can't see the
 entries can't see the chat, search it, get a notification from it or see that it has anything new. Use a
 plural word, because Sideband writes "Answers are sealed". The chat goes on after the round closes.
 
-`{ button: "Reply", about: "dives", id }` opens the chat with that entry above the message. With `row: 3`
-it is the fourth row in it. In a scene, `about` works as `does` does.
+- **The list must last for a round,** and can't be one where only owners see their own.
+- An app that gets a chat in an update lets in everyone who had already added theirs. An update can't move the
+  chat to another list.
+- A round gets its chat when someone adds the first entry. Before that there is nothing to read.
+- With 860 pixels or more, the chat stands beside the app. With less, a button in the app's header opens it on top.
+
+`{ button: "Reply", about: { list: "dives", id } }` opens the chat with that entry above the message. With
+`row: 3` it is the fourth row in it. In a [scene](scene-format.md#press-it-or-point-at-it) and on a `column` in
+[a table](app-views.md#tables-and-lists), `about` works the same way.
 
 ### A post when it's done
 
@@ -221,10 +228,16 @@ comes when everyone's in, or else when the round closes, and not at all if nobod
   least two.
 - It waits for the round to close if `see` is `closed`, because there is nothing to look at before. The same
   goes without `shows: "who"`, because the post would tell on people.
-- The app draws it as a card, with `where: "card"` and that round. It follows the seal: someone who hasn't
+- `about` names a list that lasts for a round, and `says` is one line of at most 200 characters.
+- The app draws it as a card, with `where: "card"` and that round, so `card` must be one of
+  [its places](app-file.md). A button with `opens: "room"` goes to the app's own room with that round. It follows the seal: someone who hasn't
   added theirs gets the view without what is hidden.
 - The words are the same each time, so they can't name a winner. The card can. Notifications and search use
-  the words.
+  the words. Someone who can't use the app reads them too, instead of the card.
+- **It's quiet:** no sound, no notification and no mention. The channel gets a new message like any other.
+- Each round gets one at most, also when someone deletes it. A round that closed before the channel was chosen, or
+  while the app was removed, gets none. When a server has been off for days, only the latest round gets one.
+- Without a channel, or when it's deleted, the app posts nowhere.
 
 ## What a view gets
 

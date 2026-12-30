@@ -21,6 +21,7 @@ export function AppCards({
   server,
   apps,
   roles,
+  channels,
   edited,
   nameOf,
   paused,
@@ -32,6 +33,7 @@ export function AppCards({
   server: string
   apps: ServerApp[]
   roles: AppRole[]
+  channels: { id: string; name: string }[]
   /** Apps with changes here that aren't saved. */
   edited: (app: string) => boolean
   nameOf: (user: string) => string
@@ -71,7 +73,16 @@ export function AppCards({
             <Card
               key={app.id}
               {...{ server, app, paused, actions }}
-              who={edited(app.id) ? 'Not saved yet' : whoCanUse(rolesOf(app.settings!), roles)}
+              choices={
+                edited(app.id)
+                  ? ['Not saved yet']
+                  : [
+                      whoCanUse(rolesOf(app.settings!), roles),
+                      ...channels
+                        .filter(({ id }) => id === app.settings!.postChannel)
+                        .map(({ name }) => `Posts in #${name}`),
+                    ]
+              }
               addedBy={nameOf(app.installedBy)}
             />
           ))}
@@ -104,14 +115,14 @@ export function AppCards({
 function Card({
   server,
   app,
-  who,
+  choices,
   addedBy,
   paused,
   actions,
 }: {
   server: string
   app: ServerApp
-  who: string
+  choices: string[]
   addedBy: string
   paused: boolean
   actions: CardActions
@@ -129,7 +140,9 @@ function Card({
             {running?.places.includes('line') && <Line server={server} app={running} />}
           </div>
         </div>
-        <p>{who}</p>
+        <p>
+          <Dotted>{choices}</Dotted>
+        </p>
         <small>
           <Dotted>{[`Version ${app.version} by ${app.author}`, `Added by ${addedBy}`]}</Dotted>
         </small>
