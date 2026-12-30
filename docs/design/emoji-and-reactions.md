@@ -6,7 +6,8 @@
 drawn on 2026-12-07. The desktop app implements all three (T-124 to T-127) and the server side is in place. The
 states the app has beyond those frames, and the places where it differed, were drawn from the app and approved as
 built on 2026-12-11 (see [Approved as built](#approved-as-built-2026-12-11)), so the frames and the app match. This
-page records where the frames are, the decisions behind them, the copy, and what the frames do not show.
+page records where the frames are, the decisions behind them, the copy, and what the frames do not show. The workspace
+now keeps a few of these frames. The others are in the [version with every scenario](README.md#what-the-workspace-holds).
 
 The original emoji frames use Dark. See [Display](README.md#desktop-prototypes) for light examples. Compact frames are 760 × 600 and
 desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse the existing 720 × 556 compact and
