@@ -9,7 +9,7 @@ import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
 import { checkPanelEdges } from './panel-edges.mjs'
-import { checkSmallWindows } from './small-windows.mjs'
+import { checkHeaderGaps, checkNarrowKeyReminder, checkSmallWindows } from './small-windows.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -811,6 +811,24 @@ test('Channels stay beside the conversation and fill the narrowest window', asyn
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   await checkSmallWindows(page, `http://127.0.0.1:${server.httpServer.address().port}`, connectRoom)
+})
+
+test('Set up key leaves the room name readable in the narrowest window', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkNarrowKeyReminder(
+    page,
+    `http://127.0.0.1:${server.httpServer.address().port}`,
+    connectRoom,
+  )
+})
+
+test('header buttons keep their gap at every window width', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkHeaderGaps(page, `http://127.0.0.1:${server.httpServer.address().port}`, connectRoom)
 })
 
 test('Panel edges show their handle on hover and leave the scrollbar free', async (t) => {

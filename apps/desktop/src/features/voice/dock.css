@@ -549,3 +549,15 @@
     grid-row: 1 / 3;
   }
 }
+/* Too narrow to name the room beside it, so the reminder has its own line. */
+@media (max-width: 600px) {
+  .voice-bar .voice-dock:has(> .key-setup) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 12px 6px;
+  }
+  .voice-bar .voice-dock > .key-setup {
+    order: -3;
+    flex: 0 0 100%;
+  }
+}
