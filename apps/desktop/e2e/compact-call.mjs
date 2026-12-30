@@ -7,6 +7,7 @@ import { chooseTool, checkAdministration } from './administration.mjs'
 import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
+import { checkPanelEdges } from './panel-edges.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -794,6 +795,14 @@ for (const [label, check] of [
     )
   })
 }
+
+test('Panel edges show their handle on hover and leave the scrollbar free', async (t) => {
+  const visible = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+  t.after(() => visible.close())
+  const page = await visible.newPage({ viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(5000)
+  await checkPanelEdges(page, `http://127.0.0.1:${server.httpServer.address().port}`)
+})
 
 test('Sound switches save independently of previews, desktop alerts and channel levels', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })

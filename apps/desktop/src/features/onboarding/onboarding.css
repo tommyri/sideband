@@ -558,8 +558,6 @@
 .join-profile-setup .join-scroll {
   scroll-padding-block: var(--space-2);
   scrollbar-gutter: stable both-edges;
-  scrollbar-color: var(--muted) var(--border);
-  scrollbar-width: thin;
 }
 .join-server[data-setup] .join-profile-setup .join-content {
   padding-block: var(--space-4);
