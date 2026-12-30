@@ -53,6 +53,7 @@ function linkConversation() {
   }
   window.following = {
     sent,
+    lastRead: 'a39',
     position: () => {
       const { scrollTop, scrollHeight, clientHeight } = list()
       return { top: scrollTop, left: scrollHeight - scrollTop - clientHeight }
@@ -91,7 +92,8 @@ function linkConversation() {
   }
   bridge.invoke = async (command, args, options) => {
     if (command === 'send_message') {
-      const id = `b${sent.length}`
+      // In order with what others send, as real ids are.
+      const id = `c${String(rows.length).padStart(2, '0')}`
       sent.push(row(id, args.input.content, Date.now(), 'Jules'))
       rows.push(sent.at(-1))
       changed()
@@ -102,7 +104,7 @@ function linkConversation() {
     const result = await invoke(command, args, options)
     if (command === 'chat_snapshot') {
       result.messages = structuredClone(rows)
-      result.lastRead = 'a39'
+      result.lastRead = window.following.lastRead
     }
     return result
   }
@@ -318,5 +320,66 @@ export async function checkFollowingPastNotice(page, url, openGeneral) {
   await settle(page)
   assert.equal((await position()).top, top)
   assert.equal(await jump.count(), 1)
+  assert.deepEqual(errors, [])
+}
+
+// The “New messages” line marks what came while the reader was away, and goes
+// once they have seen it, without moving the newest message.
+export async function checkNewLine(page, url, openGeneral) {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: false })
+  await page.addInitScript(linkConversation)
+  await page.addInitScript(() => {
+    window.following.lastRead = 'a37'
+    window.away = false
+    document.hasFocus = () => !window.away
+  })
+  const line = page.locator('.chat-unread')
+  const receive = (content) => page.evaluate((text) => window.following.receive(text), content)
+  const away = (value) => page.evaluate((next) => (window.away = next), value)
+  const above = () => line.evaluate((e) => e.closest('[data-message-id]').dataset.messageId)
+  const atNewest = async (what) => {
+    await settle(page)
+    const position = await page.evaluate(() => window.following.position())
+    assert(position.left <= 8, `${what}: ${JSON.stringify(position)}`)
+  }
+  await page.goto(url)
+  await openGeneral(page)
+  await line.waitFor()
+  assert.equal(await above(), 'a38')
+  await atNewest('opened with the line')
+  if (process.env.NEW_LINE_SHOT)
+    await page.screenshot({ path: `${process.env.NEW_LINE_SHOT}-seen.png` })
+  await line.waitFor({ state: 'detached' })
+  await atNewest('after the line went')
+  if (process.env.NEW_LINE_SHOT)
+    await page.screenshot({ path: `${process.env.NEW_LINE_SHOT}-gone.png` })
+
+  await receive('Watched as it came')
+  await page.getByText('Watched as it came').waitFor()
+  await atNewest('a watched message')
+  assert.equal(await line.count(), 0, 'no line above a message watched as it came')
+
+  await away(true)
+  await receive('Missed first')
+  await receive('Missed second')
+  await page.getByText('Missed second').waitFor()
+  assert.equal(await above(), 'c41')
+  await page.waitForTimeout(4000)
+  assert.equal(await line.count(), 1, 'the line waits for the reader')
+  await away(false)
+  await line.waitFor({ state: 'detached' })
+  await atNewest('back again')
+
+  await away(true)
+  await receive('Missed before a reply')
+  await line.waitFor()
+  await away(false)
+  const field = page.getByRole('textbox', { name: 'Message', exact: true })
+  await field.fill('On my way')
+  await field.press('Enter')
+  await line.waitFor({ state: 'detached', timeout: 1500 })
+  await atNewest('after posting')
   assert.deepEqual(errors, [])
 }
