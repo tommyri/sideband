@@ -55,7 +55,7 @@ that a single “give this bot access to the room” switch would obscure.
 - **Identity.** [T-080](../tasks/T-080-bot-api.md) created a bot user with
   roles and a [single live credential](../../../crates/ss-server/migrations/0008_bot_tokens.sql).
   The token is long-lived. Only its hash is stored. The issuer is recorded on
-  each token. [Bot.active](../../../crates/ss-proto/proto/socialspeak/v1/bots.proto)
+  each token. [Bot.active](../../../crates/ss-proto/proto/sideband/v1/bots.proto)
   means a live token exists. It says nothing about a running program.
   [Management](../../../crates/ss-server/src/handlers/bots.rs) checks Manage
   server, the issuer's grants and hierarchy, audits changes and excludes bot

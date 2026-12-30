@@ -27,8 +27,7 @@ pub(super) fn eligible_name(name: &str) -> bool {
     !name.trim().is_empty()
         && ![
             "Sideband",
-            "socialspeak-desktop",
-            "socialspeak",
+            "sideband-desktop",
             "explorer",
             "ApplicationFrameHost",
             "ShellExperienceHost",

@@ -1,18 +1,18 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
-import "socialspeak/v1/apps.proto";
-import "socialspeak/v1/auth.proto";
-import "socialspeak/v1/bots.proto";
-import "socialspeak/v1/channels.proto";
-import "socialspeak/v1/common.proto";
-import "socialspeak/v1/emoji.proto";
-import "socialspeak/v1/messages.proto";
-import "socialspeak/v1/moderation.proto";
-import "socialspeak/v1/reactions.proto";
-import "socialspeak/v1/roles.proto";
-import "socialspeak/v1/voice.proto";
+import "sideband/v1/apps.proto";
+import "sideband/v1/auth.proto";
+import "sideband/v1/bots.proto";
+import "sideband/v1/channels.proto";
+import "sideband/v1/common.proto";
+import "sideband/v1/emoji.proto";
+import "sideband/v1/messages.proto";
+import "sideband/v1/moderation.proto";
+import "sideband/v1/reactions.proto";
+import "sideband/v1/roles.proto";
+import "sideband/v1/voice.proto";
 
 // Control-stream envelopes.
 // Spec: docs/plan/02-protocol.md section 3.

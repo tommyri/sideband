@@ -35,6 +35,7 @@
     "targets": "all",
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "shortDescription": "Self-hosted voice and text chat",
+    "publisher": "Sideband",
     "category": "SocialNetworking",
     "macOS": {
       "minimumSystemVersion": "15.0",

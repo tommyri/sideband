@@ -86,7 +86,7 @@ jobs:
             import { checkUnbundledWindows } from './scripts/build-test-desktop.mjs';
             import { appendFile, copyFile } from 'node:fs/promises';
             const dir = process.env.OUTPUT_DIR;
-            const result = await checkUnbundledWindows(dir, 'socialspeak-desktop.exe', {
+            const result = await checkUnbundledWindows(dir, 'sideband-desktop.exe', {
               commit: process.env.GITHUB_SHA, version: '0.0.1', origin: 'github-actions'
             });
             await copyFile('docs/windows-test.md', dir + '/README.md');
@@ -115,5 +115,5 @@ jobs:
           Quit Sideband from the tray, extract the ZIP and read README.md.
           The test uses your existing local profile. The installed app stays in place.
 
-          **socialspeak-desktop.exe SHA-256** $env:CHECKSUM
+          **sideband-desktop.exe SHA-256** $env:CHECKSUM
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8

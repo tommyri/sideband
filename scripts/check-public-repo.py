@@ -18,7 +18,7 @@ def violation(name: str, size: int = 0) -> str | None:
         return "environment data"
     if path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".db", ".sqlite", ".sqlite3"}:
         return "credential or runtime database"
-    # The CLI writes `socialspeak-pins.json`; any `*pins.json` is a pin store.
+    # The CLI writes `sideband-pins.json`; any `*pins.json` is a pin store.
     if path.name in {"sessions.json", "identity.json"} or path.name.endswith("pins.json"):
         return "local identity or session data"
     suffix = path.suffix.lower()

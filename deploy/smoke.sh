@@ -5,7 +5,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-image="${SMOKE_IMAGE:-socialspeak:smoke}"
+image="${SMOKE_IMAGE:-sideband:smoke}"
 health_port="${SMOKE_HEALTH_PORT:-19101}"
 quic_port="${SMOKE_QUIC_PORT:-4443}"
 spike_port="${SMOKE_SPIKE_PORT:-4433}"
@@ -26,8 +26,8 @@ compose_down() {
   done
 }
 cleanup() {
-  docker rm -f socialspeak-smoke socialspeak-spike >/dev/null 2>&1 || true
-  docker volume rm -f socialspeak-smoke socialspeak-spike >/dev/null 2>&1 || true
+  docker rm -f sideband-smoke sideband-spike >/dev/null 2>&1 || true
+  docker volume rm -f sideband-smoke sideband-spike >/dev/null 2>&1 || true
   compose_down
   if [[ -n "$log" ]]; then rm -f "$log"; fi
   if [[ -n "$tls_dir" ]]; then rm -rf "$tls_dir"; fi
@@ -35,7 +35,7 @@ cleanup() {
 cleanup
 trap cleanup EXIT
 
-docker run -d --name socialspeak-smoke \
+docker run -d --name sideband-smoke \
   --user 65532:65532 \
   --cap-add NET_BIND_SERVICE \
   -p "127.0.0.1:${health_port}:9101" \
@@ -44,7 +44,7 @@ docker run -d --name socialspeak-smoke \
   -e SS_BIND_QUIC=0.0.0.0:443 \
   -e SS_BIND_HTTP=0.0.0.0:443 \
   -e SS_INTERNAL_BIND=0.0.0.0:9101 \
-  -v socialspeak-smoke:/data \
+  -v sideband-smoke:/data \
   "$image"
 
 ready=0
@@ -56,7 +56,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
   sleep 1
 done
 if [[ "$ready" -ne 1 ]]; then
-  docker logs socialspeak-smoke >&2 || true
+  docker logs sideband-smoke >&2 || true
   echo "healthz did not return 200" >&2
   exit 1
 fi
@@ -70,7 +70,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 if [[ "$https" -ne 1 ]]; then
-  docker logs socialspeak-smoke >&2 || true
+  docker logs sideband-smoke >&2 || true
   echo "public HTTPS did not return server info" >&2
   exit 1
 fi
@@ -80,22 +80,22 @@ if curl -fsS "http://127.0.0.1:${quic_port}/api/v1/server" >/dev/null 2>&1; then
   exit 1
 fi
 
-docker run -d --name socialspeak-spike \
+docker run -d --name sideband-spike \
   --user 65532:65532 \
   -p "127.0.0.1:${spike_port}:4433/udp" \
-  -v socialspeak-spike:/data \
+  -v sideband-spike:/data \
   "$image" spike --data-dir /data --bind "0.0.0.0:4433"
 
 spike=0
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
-  if docker logs socialspeak-spike 2>&1 | grep -q "voice spike listening"; then
+  if docker logs sideband-spike 2>&1 | grep -q "voice spike listening"; then
     spike=1
     break
   fi
   sleep 1
 done
 if [[ "$spike" -ne 1 ]]; then
-  docker logs socialspeak-spike >&2 || true
+  docker logs sideband-spike >&2 || true
   echo "spike did not start" >&2
   exit 1
 fi

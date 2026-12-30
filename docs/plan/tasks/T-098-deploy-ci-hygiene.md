@@ -24,7 +24,7 @@ are untested and need a Linux host.
   `just check-desktop` fail early with a clear message on the wrong pnpm or
   Node version.
 - `check-public-repo.py` matches the exact name `pins.json`, while the CLI
-  writes `socialspeak-pins.json`; `.wav` and `.zip` are checked at the root
+  writes `sideband-pins.json`; `.wav` and `.zip` are checked at the root
   only. Match `*pins.json` and check all directories.
 - Decision for the maintainer, record the answer here: all workflows are
   manual-only, so pushes get no signal, Windows and Linux breakage is
@@ -103,7 +103,7 @@ regeneration below are done; neither is possible from this Mac.
   `scripts/check-deps.test.sh`). The graph is now captured first, a failure
   exits 1 with "cargo tree failed for <crate>", and the script only runs its
   checks when executed, so the test can source it.
-- Confirmed: `check-public-repo.py` missed `socialspeak-pins.json` and any
+- Confirmed: `check-public-repo.py` missed `sideband-pins.json` and any
   `.wav`/`.zip` below the root. It now matches `*pins.json` everywhere and
   `.wav`/`.zip` in every directory, except `.wav` under a `tests/fixtures/`
   directory (the licensed VAD fixture is the only tracked one).
@@ -257,7 +257,7 @@ regeneration below are done; neither is possible from this Mac.
     --property=DynamicUser=yes --property=StateDirectory=socialspeak /usr/bin/id
                                         # 2. must print the server's UID
   # 3. the backup command from deploy/README.md, then:
-  own; sudo stat -c '%u:%g %a %n' /var/lib/private/socialspeak/socialspeak.tar
+  own; sudo stat -c '%u:%g %a %n' /var/lib/private/socialspeak/sideband.tar
                                         #    unchanged; the tar owned by the same UID, 0600
   # 4. copy it off with `sudo cat`, stop the server, run the restore command, then:
   own                                   #    db owned by the same UID, 0600; no -wal

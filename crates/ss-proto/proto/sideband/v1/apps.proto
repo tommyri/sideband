@@ -1,9 +1,9 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
-import "socialspeak/v1/channels.proto";
-import "socialspeak/v1/messages.proto";
+import "sideband/v1/channels.proto";
+import "sideband/v1/messages.proto";
 
 // Which apps a server has, what an app keeps there, and who sees it.
 // Rules: docs/plan/notes/app-data.md. The file: docs/plan/notes/app-file.md.

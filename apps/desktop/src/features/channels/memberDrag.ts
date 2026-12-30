@@ -5,7 +5,7 @@ import { memberAction } from '../voice/api'
 import { joinRoom, runVoice, voiceReason } from '../voice/store'
 
 /** The drag type a member row carries; only Sideband reads it. */
-export const MEMBER_DRAG_TYPE = 'application/x-socialspeak-member'
+export const MEMBER_DRAG_TYPE = 'application/x-sideband-member'
 
 /** A member row being dragged in one server's channel list. */
 export type MemberDrag = {

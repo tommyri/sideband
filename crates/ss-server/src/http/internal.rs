@@ -34,77 +34,71 @@ async fn metrics_text(State(state): State<Arc<InternalState>>) -> impl IntoRespo
 }
 
 fn sample(server: &Server) {
-    metrics::describe_gauge!("socialspeak_connections", "Live QUIC sessions");
-    metrics::describe_gauge!("socialspeak_voice_members", "Members sitting in voice");
+    metrics::describe_gauge!("sideband_connections", "Live QUIC sessions");
+    metrics::describe_gauge!("sideband_voice_members", "Members sitting in voice");
     metrics::describe_counter!(
-        "socialspeak_datagrams_forwarded_total",
+        "sideband_datagrams_forwarded_total",
         "Datagrams accepted by a recipient"
     );
     metrics::describe_counter!(
-        "socialspeak_datagrams_dropped_total",
+        "sideband_datagrams_dropped_total",
         "Datagrams dropped before a recipient accepted them"
     );
     metrics::describe_counter!(
-        "socialspeak_datagrams_received_total",
+        "sideband_datagrams_received_total",
         "Datagrams read from senders"
     );
     metrics::describe_counter!(
-        "socialspeak_datagrams_rejected_total",
+        "sideband_datagrams_rejected_total",
         "Datagrams refused: bad header, wrong track, muted, or not seated"
     );
     metrics::describe_counter!(
-        "socialspeak_datagrams_rate_limited_total",
+        "sideband_datagrams_rate_limited_total",
         "Sender datagrams dropped for exceeding the bitrate budget"
     );
-    metrics::describe_counter!("socialspeak_messages_total", "Messages inserted");
+    metrics::describe_counter!("sideband_messages_total", "Messages inserted");
+    metrics::describe_counter!("sideband_sessions_total", "Authenticated sessions opened");
     metrics::describe_counter!(
-        "socialspeak_sessions_total",
-        "Authenticated sessions opened"
-    );
-    metrics::describe_counter!(
-        "socialspeak_slow_disconnects_total",
+        "sideband_slow_disconnects_total",
         "Connections closed because the control consumer fell behind"
     );
+    metrics::describe_histogram!("sideband_db_seconds", "Time a writer held the SQLite lock");
     metrics::describe_histogram!(
-        "socialspeak_db_seconds",
-        "Time a writer held the SQLite lock"
-    );
-    metrics::describe_histogram!(
-        "socialspeak_welcome_before_bytes",
+        "sideband_welcome_before_bytes",
         "Encoded Welcome envelope bytes before DM trimming"
     );
     metrics::describe_histogram!(
-        "socialspeak_welcome_after_bytes",
+        "sideband_welcome_after_bytes",
         "Encoded Welcome envelope bytes after DM trimming, including refusals"
     );
     metrics::describe_counter!(
-        "socialspeak_welcome_trimmed_total",
+        "sideband_welcome_trimmed_total",
         "Welcome candidates with DMs deferred to paging"
     );
     metrics::describe_counter!(
-        "socialspeak_welcome_dms_removed_total",
+        "sideband_welcome_dms_removed_total",
         "DM entries removed from Welcome candidates"
     );
     metrics::describe_counter!(
-        "socialspeak_welcome_oversize_total",
+        "sideband_welcome_oversize_total",
         "Sign-ins refused for exceeding one frame after DM trimming"
     );
-    metrics::gauge!("socialspeak_connections").set(as_f64(server.registry().connection_count()));
-    metrics::gauge!("socialspeak_voice_members").set(as_f64(server.voice_members()));
+    metrics::gauge!("sideband_connections").set(as_f64(server.registry().connection_count()));
+    metrics::gauge!("sideband_voice_members").set(as_f64(server.voice_members()));
     let video = server.stream_stats();
-    metrics::gauge!("socialspeak_video_tracks").set(as_f64(video.active));
-    metrics::counter!("socialspeak_video_bytes_forwarded_total").absolute(video.bytes_forwarded);
-    metrics::counter!("socialspeak_video_resets_total").absolute(video.resets);
-    metrics::counter!("socialspeak_video_rejected_total").absolute(video.rejected);
+    metrics::gauge!("sideband_video_tracks").set(as_f64(video.active));
+    metrics::counter!("sideband_video_bytes_forwarded_total").absolute(video.bytes_forwarded);
+    metrics::counter!("sideband_video_resets_total").absolute(video.resets);
+    metrics::counter!("sideband_video_rejected_total").absolute(video.rejected);
     let stats = server.media_stats();
-    metrics::counter!("socialspeak_datagrams_forwarded_total").absolute(stats.forwarded);
-    metrics::counter!("socialspeak_datagrams_dropped_total").absolute(stats.dropped);
-    metrics::counter!("socialspeak_datagrams_received_total").absolute(stats.received);
-    metrics::counter!("socialspeak_datagrams_rejected_total").absolute(stats.rejected);
-    metrics::counter!("socialspeak_datagrams_rate_limited_total").absolute(stats.rate_limited);
-    metrics::counter!("socialspeak_messages_total").absolute(observe::messages());
-    metrics::counter!("socialspeak_sessions_total").absolute(observe::sessions());
-    metrics::counter!("socialspeak_slow_disconnects_total").absolute(observe::slow_disconnects());
+    metrics::counter!("sideband_datagrams_forwarded_total").absolute(stats.forwarded);
+    metrics::counter!("sideband_datagrams_dropped_total").absolute(stats.dropped);
+    metrics::counter!("sideband_datagrams_received_total").absolute(stats.received);
+    metrics::counter!("sideband_datagrams_rejected_total").absolute(stats.rejected);
+    metrics::counter!("sideband_datagrams_rate_limited_total").absolute(stats.rate_limited);
+    metrics::counter!("sideband_messages_total").absolute(observe::messages());
+    metrics::counter!("sideband_sessions_total").absolute(observe::sessions());
+    metrics::counter!("sideband_slow_disconnects_total").absolute(observe::slow_disconnects());
 }
 
 fn as_f64(value: usize) -> f64 {

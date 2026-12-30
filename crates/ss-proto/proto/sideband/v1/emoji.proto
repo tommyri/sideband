@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
 // A server's custom emoji.
 // Spec: docs/plan/02-protocol.md sections 3, 6 and 7.

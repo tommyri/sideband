@@ -137,7 +137,7 @@ side of paging.
 
 **Files outside the Paths**
 
-`crates/ss-proto/proto/socialspeak/v1/{auth,envelope}.proto` and the
+`crates/ss-proto/proto/sideband/v1/{auth,envelope}.proto` and the
 round-trip sample in `ss-proto/tests/frame_round_trip.rs` (one field);
 `db/channels.rs` (`list_guild`, `direct_page`, `activity`, `groups_created`,
 `groups_joined`); `events.rs` (capacity); `auth/mod.rs` (the `last_seen_at`
@@ -152,7 +152,7 @@ DM, then moves 50 roles: compare read-pool wait and CPU against `main`
 (expect no per-session work for the DM, one diff per session for the burst);
 (2) 4,000 group DMs seeded for one account: time its Hello (expect one page
 query, not 4,000 `latest_id` reads); (3) hold a large upload or slow write and
-burst chat to 100 sessions: `socialspeak_slow_disconnects` should stay 0 and
+burst chat to 100 sessions: `sideband_slow_disconnects` should stay 0 and
 no client should miss a message.
 
 **Open questions and follow-ups**

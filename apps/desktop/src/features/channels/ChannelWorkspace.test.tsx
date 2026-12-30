@@ -1477,7 +1477,7 @@ describe('dragging members between voice rooms (#113)', () => {
     getData: vi.fn(() => ''),
     effectAllowed: 'uninitialized',
     dropEffect: 'none',
-    types: ['application/x-socialspeak-member'],
+    types: ['application/x-sideband-member'],
   })
 
   it('makes rows draggable only for members you may move, and your own seat', async () => {
@@ -1503,7 +1503,7 @@ describe('dragging members between voice rooms (#113)', () => {
     const data = transfer()
     fireEvent.dragStart(row(/@real_account/), { dataTransfer: data })
     expect(data.setData).toHaveBeenCalledWith(
-      'application/x-socialspeak-member',
+      'application/x-sideband-member',
       JSON.stringify({ server: 'server', user: 'remote' }),
     )
     expect(row(/@real_account/)).toHaveClass('dragging')

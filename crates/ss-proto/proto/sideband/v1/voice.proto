@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
 // Voice membership and media tracks.
 // Spec: docs/plan/02-protocol.md sections 3, 4, and 5.

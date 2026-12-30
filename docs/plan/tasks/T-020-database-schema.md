@@ -49,7 +49,7 @@ Business rules, HTTP, protocol.
 - Seeded roles use fixed ids: `@everyone` is 16 zero bytes ending in `01`
   (`EVERYONE_ROLE_ID`, `Permissions::EVERYONE`, position 0, `is_default`) and
   `Admin` ends in `02` (`ADMIN_ROLE_ID`, `Permissions::ADMINISTRATOR`,
-  position 1). `server_settings` starts as name `SocialSpeak`, empty
+  position 1). `server_settings` starts as name `Sideband`, empty
   description and icon, and `registration_mode=invite`.
 - Message and channel removal sets `deleted_at`. Pages skip deleted messages.
   `page_before` returns the newest `limit` visible rows older than the cursor,

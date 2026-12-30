@@ -1,5 +1,5 @@
 //! Hardware-backed native-window smoke test; no camera, screen capture or server.
-//! Run: cargo run -p socialspeak-desktop --example viewer_smoke
+//! Run: cargo run -p sideband-desktop --example viewer_smoke
 #[path = "../src/viewer_gpu.rs"]
 mod viewer_gpu;
 use std::{

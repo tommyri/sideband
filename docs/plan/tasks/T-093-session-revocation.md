@@ -4,7 +4,7 @@ Status: awaiting-acceptance
 Phase: 4
 Size: S
 Depends on: T-021, T-061
-Paths: `crates/ss-server/src/auth/`, `crates/ss-server/src/db/sessions.rs`, `crates/ss-server/src/main.rs`, `crates/ss-proto/proto/socialspeak/v1/`, `crates/ss-client-core/src/`, `apps/desktop/src-tauri/src/onboarding.rs`, `docs/security.md`, `docs/plan/02-protocol.md`
+Paths: `crates/ss-server/src/auth/`, `crates/ss-server/src/db/sessions.rs`, `crates/ss-server/src/main.rs`, `crates/ss-proto/proto/sideband/v1/`, `crates/ss-client-core/src/`, `apps/desktop/src-tauri/src/onboarding.rs`, `docs/security.md`, `docs/plan/02-protocol.md`
 
 ## Goal
 A stolen token can be made useless without banning the victim or editing

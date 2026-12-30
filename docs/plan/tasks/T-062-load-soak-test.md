@@ -48,9 +48,9 @@ Horizontal scaling.
 - Forwarding latency is measured client-side: datagram timestamps carry the
   bot process's 48 kHz send clock, and receivers in the same process
   subtract it. The server adds no per-packet timing.
-- Server additions: `socialspeak_datagrams_received_total`,
-  `socialspeak_datagrams_rejected_total`, `socialspeak_sessions_total`, and
-  `socialspeak_slow_disconnects_total` on `/metrics`;
+- Server additions: `sideband_datagrams_received_total`,
+  `sideband_datagrams_rejected_total`, `sideband_sessions_total`, and
+  `sideband_slow_disconnects_total` on `/metrics`;
   `SS_WORKER_THREADS=N` selects a multi-threaded runtime (default still one
   thread, which measured cheaper).
 - `scripts/load-metrics.py` (stdlib only; matplotlib is not installed here,

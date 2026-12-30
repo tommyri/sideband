@@ -88,8 +88,8 @@ not allow `done` while a dependency is `in-progress`. No code or manual
 check is left in this task's scope.
 
 **Testing.** `just check` (nightly rustfmt, clippy, workspace tests,
-plan-check); `cargo clippy -p socialspeak-desktop --all-targets -- -D
-warnings`; `cargo test -p socialspeak-desktop`.
+plan-check); `cargo clippy -p sideband-desktop --all-targets -- -D
+warnings`; `cargo test -p sideband-desktop`.
 
 **Files outside the Paths:** this task file and `INDEX.md`.
 

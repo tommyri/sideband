@@ -292,7 +292,7 @@ async fn server_info_is_public() {
         .await
         .unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(value["name"], "SocialSpeak");
+    assert_eq!(value["name"], "Sideband");
     assert_eq!(value["registrationMode"], "invite");
     assert_eq!(value["fingerprint"], "ab".repeat(32));
     assert!(value.get("version").is_none());

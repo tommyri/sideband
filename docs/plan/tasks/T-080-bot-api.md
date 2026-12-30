@@ -189,8 +189,8 @@ visibility filter or the stream revoke disabled, their tests failed.
 `just check` passes (nightly rustfmt, clippy `-D warnings`, 758 tests
 passed and 6 ignored in 63 binaries, `just plan-check`);
 `tests/bots.rs` passed 8 runs in a row. `cargo clippy -p
-socialspeak-desktop --all-targets -- -D warnings`, `cargo test -p
-socialspeak-desktop`, `cargo deny --all-features check`, and the frontend
+sideband-desktop --all-targets -- -D warnings`, `cargo test -p
+sideband-desktop`, `cargo deny --all-features check`, and the frontend
 `tsc -b`, `eslint .`, `prettier --check .` and `vitest run` (156 tests) pass.
 
 The authorization audit lists the four commands, the seven routes, the
@@ -199,7 +199,7 @@ code rather than strictly before it; the mutation runs stand in for the
 red step.
 
 **Files outside the Paths**
-- Protocol: `crates/ss-proto/proto/socialspeak/v1/{auth,envelope}.proto`
+- Protocol: `crates/ss-proto/proto/sideband/v1/{auth,envelope}.proto`
   (new tags only), new `bots.proto`, `crates/ss-proto/{Cargo.toml,build.rs,
   src/lib.rs,README.md}`, new `crates/ss-proto/tests/json.rs`,
   `docs/protocol/messages.md` (generated).

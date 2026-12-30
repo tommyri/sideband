@@ -102,7 +102,7 @@ it('redacts every address form seeded into notes, steps and trial fields', () =>
   const seeded = [
     'sideband://message/voice.friends.example%3A5781/01J0/01J1',
     'ss://voice.friends.example:5781',
-    'socialspeak://legacy.example/invite',
+    'oldapp://legacy.example/invite',
     'quic://203.0.113.9:5781/path',
     'lan-box:5781',
     'gaming-pc.local',

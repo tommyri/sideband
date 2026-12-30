@@ -1,6 +1,6 @@
 {
   "title": "Sideband server operations",
-  "uid": "socialspeak-operations",
+  "uid": "sideband-operations",
   "schemaVersion": 39,
   "version": 1,
   "editable": true,
@@ -10,7 +10,7 @@
     "to": "now"
   },
   "tags": [
-    "socialspeak"
+    "sideband"
   ],
   "__inputs": [
     {
@@ -39,7 +39,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "socialspeak_connections",
+          "expr": "sideband_connections",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -77,7 +77,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "socialspeak_voice_members",
+          "expr": "sideband_voice_members",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -115,7 +115,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_datagrams_forwarded_total[5m])",
+          "expr": "rate(sideband_datagrams_forwarded_total[5m])",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -153,7 +153,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_datagrams_dropped_total[5m])",
+          "expr": "rate(sideband_datagrams_dropped_total[5m])",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -191,7 +191,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_datagrams_rejected_total[5m]) + rate(socialspeak_datagrams_rate_limited_total[5m])",
+          "expr": "rate(sideband_datagrams_rejected_total[5m]) + rate(sideband_datagrams_rate_limited_total[5m])",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -229,7 +229,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_messages_total[5m]) * 60",
+          "expr": "rate(sideband_messages_total[5m]) * 60",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -267,7 +267,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(socialspeak_db_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(sideband_db_seconds_bucket[5m])))",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -305,7 +305,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_slow_disconnects_total[5m]) * 60",
+          "expr": "rate(sideband_slow_disconnects_total[5m]) * 60",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -343,7 +343,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_sessions_total[5m]) * 60",
+          "expr": "rate(sideband_sessions_total[5m]) * 60",
           "legendFormat": "{{instance}}"
         }
       ],
@@ -381,7 +381,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(socialspeak_video_bytes_forwarded_total[5m])",
+          "expr": "rate(sideband_video_bytes_forwarded_total[5m])",
           "legendFormat": "{{instance}}"
         }
       ],

@@ -26,17 +26,17 @@ import urllib.request
 from xml.sax.saxutils import escape
 
 COUNTERS = {
-    "socialspeak_connections": "connections",
-    "socialspeak_voice_members": "voice_members",
-    "socialspeak_datagrams_received_total": "received",
-    "socialspeak_datagrams_forwarded_total": "forwarded",
-    "socialspeak_datagrams_dropped_total": "dropped",
-    "socialspeak_datagrams_rejected_total": "rejected",
-    "socialspeak_messages_total": "messages",
-    "socialspeak_sessions_total": "sessions",
-    "socialspeak_slow_disconnects_total": "slow_disconnects",
-    "socialspeak_db_seconds_count": "db_count",
-    "socialspeak_db_seconds_sum": "db_sum",
+    "sideband_connections": "connections",
+    "sideband_voice_members": "voice_members",
+    "sideband_datagrams_received_total": "received",
+    "sideband_datagrams_forwarded_total": "forwarded",
+    "sideband_datagrams_dropped_total": "dropped",
+    "sideband_datagrams_rejected_total": "rejected",
+    "sideband_messages_total": "messages",
+    "sideband_sessions_total": "sessions",
+    "sideband_slow_disconnects_total": "slow_disconnects",
+    "sideband_db_seconds_count": "db_count",
+    "sideband_db_seconds_sum": "db_sum",
 }
 FIELDS = ["t_s", "rss_kb", "cpu_s", "cpu_pct", "fds"] + list(COUNTERS.values()) + [
     "db_p99_ms",
@@ -60,7 +60,7 @@ def parse_metrics(text):
             continue
         if name in COUNTERS and not labels:
             values[COUNTERS[name]] = number
-        elif name == "socialspeak_db_seconds" and labels:
+        elif name == "sideband_db_seconds" and labels:
             if 'quantile="0.99"' in labels:
                 values["db_p99_ms"] = number * 1000.0
             elif 'quantile="1"' in labels:

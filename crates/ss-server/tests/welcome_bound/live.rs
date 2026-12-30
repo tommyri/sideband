@@ -201,9 +201,9 @@ impl Live {
         let after = metrics.render();
         let delta = |key| sample(&after, key) - sample(&before, key);
         let size = Size {
-            before: delta("socialspeak_welcome_before_bytes_sum"),
-            after: delta("socialspeak_welcome_after_bytes_sum"),
-            removed: delta("socialspeak_welcome_dms_removed_total"),
+            before: delta("sideband_welcome_before_bytes_sum"),
+            after: delta("sideband_welcome_after_bytes_sum"),
+            removed: delta("sideband_welcome_dms_removed_total"),
         };
         let refused = size.after > MAX_FRAME_LEN;
         eprintln!(
@@ -213,14 +213,14 @@ impl Live {
             size.removed,
             if refused { "refused" } else { "admitted" }
         );
-        assert_eq!(delta("socialspeak_welcome_before_bytes_count"), 1);
-        assert_eq!(delta("socialspeak_welcome_after_bytes_count"), 1);
+        assert_eq!(delta("sideband_welcome_before_bytes_count"), 1);
+        assert_eq!(delta("sideband_welcome_after_bytes_count"), 1);
         assert_eq!(
-            delta("socialspeak_welcome_trimmed_total"),
+            delta("sideband_welcome_trimmed_total"),
             usize::from(size.removed > 0)
         );
         assert_eq!(
-            delta("socialspeak_welcome_oversize_total"),
+            delta("sideband_welcome_oversize_total"),
             usize::from(refused)
         );
         if refused {

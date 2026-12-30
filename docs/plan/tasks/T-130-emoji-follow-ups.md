@@ -64,7 +64,7 @@ a group DM proof for reactions. The maintainer approved all four pieces on
   `MessageReceived` (what the shell alerts on) or `ReadStatesChanged`. Its
   read state, unread mark, mention count (1) and the channel's newest
   message do not change.
-- `socialspeak-desktop` `notifications::tests::only_a_received_message_alerts_and_a_reaction_never_does`:
+- `sideband-desktop` `notifications::tests::only_a_received_message_alerts_and_a_reaction_never_does`:
   `observe`'s choice of what may alert is now `alert_candidate`, a pure
   function (no behaviour change). `MessagesChanged` and `ReadStatesChanged`
   give nothing; only `MessageReceived` does.

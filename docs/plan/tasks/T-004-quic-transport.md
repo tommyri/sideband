@@ -7,7 +7,7 @@ Depends on: T-002, T-003
 Paths: `crates/ss-net/src/`
 
 ## Goal
-Everything needed to open a SocialSpeak QUIC connection from either side, run
+Everything needed to open a Sideband QUIC connection from either side, run
 the control stream, and encode/decode media datagram headers. No business
 logic.
 

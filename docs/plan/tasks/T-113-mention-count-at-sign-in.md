@@ -114,7 +114,7 @@ which still calls `build_with` unchanged). No `.proto` or client change.
 
 **Tests.** `just check` passes: nightly rustfmt, clippy `-D warnings`, the
 workspace tests (732 passed, 6 ignored, in 58 binaries) and `just plan-check`.
-`cargo clippy -p socialspeak-desktop --all-targets -- -D warnings` passes.
+`cargo clippy -p sideband-desktop --all-targets -- -D warnings` passes.
 
 **Open questions**
 - `publish` skips every `MessageCreated` in a command reply on the grounds

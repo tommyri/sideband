@@ -4,7 +4,7 @@ Status: done
 Phase: 0
 Size: M
 Depends on: T-001
-Paths: `crates/ss-proto/proto/socialspeak/v1/*.proto`, `crates/ss-proto/src/`
+Paths: `crates/ss-proto/proto/sideband/v1/*.proto`, `crates/ss-proto/src/`
 
 ## Goal
 The protobuf schema from `02-protocol.md` §3 compiled with `prost`, plus the

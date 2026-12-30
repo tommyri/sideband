@@ -4,7 +4,7 @@ Status: awaiting-acceptance
 Phase: 4
 Size: M
 Depends on: T-081, T-082
-Paths: `crates/ss-proto/proto/socialspeak/v1/auth.proto`, `crates/ss-server/src/connection.rs`, `crates/ss-client-core/src/connection.rs`, `crates/ss-client-core/src/voice/mod.rs`, `crates/ss-client-core/src/voice/graph.rs`, `crates/ss-cli/src/load/session.rs`, `docs/plan/02-protocol.md`
+Paths: `crates/ss-proto/proto/sideband/v1/auth.proto`, `crates/ss-server/src/connection.rs`, `crates/ss-client-core/src/connection.rs`, `crates/ss-client-core/src/voice/mod.rs`, `crates/ss-client-core/src/voice/graph.rs`, `crates/ss-cli/src/load/session.rs`, `docs/plan/02-protocol.md`
 
 ## Goal
 Two devices on one account behave correctly in voice, and a server restart

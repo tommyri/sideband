@@ -76,7 +76,7 @@ impl Site {
     }
 
     fn target(&self) -> PathBuf {
-        self.out.path().join("socialspeak.tar")
+        self.out.path().join("sideband.tar")
     }
 
     fn backup(&self, target: &Path) -> Output {
@@ -144,7 +144,7 @@ async fn a_failed_run_keeps_the_previous_backup_and_leaves_nothing_behind() {
     let output = site.backup(&site.target());
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
-    assert_eq!(site.files(), ["socialspeak.tar"]);
+    assert_eq!(site.files(), ["sideband.tar"]);
     assert!(stderr(&output).contains(&stored), "{}", stderr(&output));
 }
 
@@ -165,7 +165,7 @@ async fn a_backup_replaces_the_previous_one() {
     succeeded(&output);
     assert_eq!(stderr(&output), "");
     assert_eq!(entries(&site.target())[&later], b"second");
-    assert_eq!(site.files(), ["socialspeak.tar"]);
+    assert_eq!(site.files(), ["sideband.tar"]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -189,7 +189,7 @@ async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
     let saved = entries(&site.target());
     assert_eq!(saved[&kept], b"kept");
     assert!(saved.contains_key("socialspeak.db") && !saved.contains_key(&lost));
-    assert_eq!(site.files(), ["socialspeak.tar"]);
+    assert_eq!(site.files(), ["sideband.tar"]);
 
     let restored = tempfile::tempdir().unwrap();
     tar::Archive::new(std::fs::File::open(site.target()).unwrap())
@@ -244,7 +244,7 @@ async fn an_attachments_folder_without_any_listed_file_fails_the_run() {
         let error = stderr(&output);
         assert_eq!(output.status.code(), Some(1), "{left}: {error}");
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS, "{left}");
-        assert_eq!(site.files(), ["socialspeak.tar"], "{left}");
+        assert_eq!(site.files(), ["sideband.tar"], "{left}");
         assert!(error.contains(folder.to_str().unwrap()), "{error}");
         assert!(error.contains("mounted"), "{error}");
         for private in ["private-name", "second.txt", "lea", "Lea"] {
@@ -302,7 +302,7 @@ async fn runs_at_the_same_time_do_not_share_a_temporary_file() {
         };
         assert_eq!(saved[name].len(), 2 << 20);
         assert!(saved[name].iter().all(|found| *found == byte));
-        assert_eq!(one.files(), ["socialspeak.tar"]);
+        assert_eq!(one.files(), ["sideband.tar"]);
     }
 }
 
@@ -313,7 +313,7 @@ async fn a_folder_is_refused_as_the_target() {
     let output = site.backup(&site.target());
     assert_eq!(output.status.code(), Some(1));
     assert!(site.target().is_dir());
-    assert_eq!(site.files(), ["socialspeak.tar"]);
+    assert_eq!(site.files(), ["sideband.tar"]);
 }
 
 #[cfg(unix)]
@@ -370,7 +370,7 @@ mod unix {
         let output = backup_after(&site, &format!("trap '' XFSZ; {SMALL_FILES}"));
         assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
-        assert_eq!(site.files(), ["socialspeak.tar"]);
+        assert_eq!(site.files(), ["sideband.tar"]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -401,7 +401,7 @@ mod unix {
         std::fs::write(site.blob(&stored), b"large").unwrap();
         let files = site.files();
         assert_eq!(files.len(), 2, "{files:?}");
-        let partial = files.iter().find(|name| *name != "socialspeak.tar");
+        let partial = files.iter().find(|name| *name != "sideband.tar");
         // The partial file was already private while it was being written.
         assert_eq!(mode(&site.out.path().join(partial.unwrap())), 0o600);
 
@@ -411,7 +411,7 @@ mod unix {
             std::fs::write(site.out.path().join(name), b"keep").unwrap();
         }
         succeeded(&site.backup(&site.target()));
-        assert_eq!(site.files(), [others[0], others[1], "socialspeak.tar"]);
+        assert_eq!(site.files(), [others[0], others[1], "sideband.tar"]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -427,7 +427,7 @@ mod unix {
         let output = site.backup(&site.target());
         assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
-        assert_eq!(site.files(), ["socialspeak.tar"]);
+        assert_eq!(site.files(), ["sideband.tar"]);
         assert!(stderr(&output).contains(&stored), "{}", stderr(&output));
     }
 
@@ -456,9 +456,9 @@ mod unix {
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_link_that_leads_back_to_itself_is_refused() {
         let site = Site::open().await;
-        symlink("socialspeak.tar", site.target()).unwrap();
+        symlink("sideband.tar", site.target()).unwrap();
         assert_eq!(site.backup(&site.target()).status.code(), Some(1));
-        assert_eq!(site.files(), ["socialspeak.tar"]);
+        assert_eq!(site.files(), ["sideband.tar"]);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -484,6 +484,6 @@ mod unix {
         assert!(stderr(&output).contains("regular file"));
         let kind = std::fs::symlink_metadata(site.target()).unwrap();
         assert!(kind.file_type().is_socket());
-        assert_eq!(site.files(), ["job.log", "link", "socialspeak.tar"]);
+        assert_eq!(site.files(), ["job.log", "link", "sideband.tar"]);
     }
 }

@@ -145,7 +145,7 @@ observe it.
 
 No `.proto` change. The `FrameDecoder` is unchanged, so no fuzz build.
 
-**Tests.** `just check` passes. `cargo clippy -p socialspeak-desktop
+**Tests.** `just check` passes. `cargo clippy -p sideband-desktop
 --all-targets -- -D warnings` passes. The pump tests, burst included,
 passed 5 runs of 5; the resync test 3 of 3.
 

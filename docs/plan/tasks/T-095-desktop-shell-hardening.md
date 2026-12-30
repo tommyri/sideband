@@ -60,7 +60,7 @@ Chat behaviour (T-096). Voice command locking (T-085).
 ## Acceptance criteria
 - A test or script asserts the capability file contains only permissions
   the frontend uses.
-- `cargo clippy -p socialspeak-desktop --all-targets -- -D warnings`
+- `cargo clippy -p sideband-desktop --all-targets -- -D warnings`
   passes with workspace lints enabled.
 - No `.lock().unwrap()` remains on a command path.
 - A packaged build shows no event inspector and no placeholder identity.

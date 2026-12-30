@@ -135,7 +135,7 @@ The new tests then ran against the unchanged worker logic:
   fallback and return, following the default, and Apply waking only a
   degraded stream.
 - Vitest: `deviceRouteText` in `features/voice/api.test.ts`.
-- `just check` passes. `cargo clippy -p socialspeak-desktop --all-targets
+- `just check` passes. `cargo clippy -p sideband-desktop --all-targets
   -- -D warnings` and `cargo clippy -p ss-client-core --all-targets -- -D
   warnings` (no `macos-voiceio`) are clean. `tsc -b`, `eslint .`,
   `prettier --check .` and `vitest run` pass in `apps/desktop`, and the

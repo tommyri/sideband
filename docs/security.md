@@ -577,11 +577,11 @@ The server preserves all stored content.
 Older servers above the channel or topic cap can still rename, move, shrink,
 clear and delete existing channels. They cannot increase an exceeded budget.
 
-The internal `/metrics` endpoint reports `socialspeak_welcome_before_bytes`
-and `socialspeak_welcome_after_bytes` for candidate sizes, including refusals.
-`socialspeak_welcome_trimmed_total` counts candidates trimmed at least once,
-`socialspeak_welcome_dms_removed_total` counts entries deferred and
-`socialspeak_welcome_oversize_total` counts size refusals. The series have
+The internal `/metrics` endpoint reports `sideband_welcome_before_bytes`
+and `sideband_welcome_after_bytes` for candidate sizes, including refusals.
+`sideband_welcome_trimmed_total` counts candidates trimmed at least once,
+`sideband_welcome_dms_removed_total` counts entries deferred and
+`sideband_welcome_oversize_total` counts size refusals. The series have
 no member, credential or room labels.
 
 ## 8. Transport and HTTP hardening

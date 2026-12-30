@@ -41,8 +41,8 @@ build-test-desktop *args:
 check-desktop:
     node scripts/check-desktop-toolchain.mjs
     cd apps/desktop && CI=true pnpm check
-    cargo test -p socialspeak-desktop
-    cargo clippy -p socialspeak-desktop --all-targets -- -D warnings
+    cargo test -p sideband-desktop
+    cargo clippy -p sideband-desktop --all-targets -- -D warnings
 
 # Fails if a crate depends on something above it in the graph.
 # Unix only (bash). CI runs this on Linux.

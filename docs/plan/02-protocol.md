@@ -173,7 +173,7 @@ behind the events in front of it, so the application keeps reading events
 while it awaits one; a client that stops reading is closed by the server as a
 slow consumer (code 2).
 
-## 3. Message schema (protobuf, `crates/ss-proto/proto/socialspeak/v1/*.proto`)
+## 3. Message schema (protobuf, `crates/ss-proto/proto/sideband/v1/*.proto`)
 
 Conventions: ids are `bytes` ULIDs (16 bytes); timestamps are `int64` Unix
 milliseconds; every request carries `request_id` (u32, client-chosen,

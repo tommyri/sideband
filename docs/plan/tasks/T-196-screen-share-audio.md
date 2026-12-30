@@ -305,7 +305,7 @@ end-to-end latency.
 The previous desktop debug binary imported the two process tap functions
 as required symbols, even with app sound off. The macOS desktop build now
 weak-links Core Audio so the availability check can run on older systems.
-After a fresh build, `nm -mu target/debug/socialspeak-desktop` showed weak
+After a fresh build, `nm -mu target/debug/sideband-desktop` showed weak
 imports for both `AudioHardwareCreateProcessTap` and
 `AudioHardwareDestroyProcessTap`. `xcrun vtool -show-build` reported a
 minimum OS of 13.0. An installed launch on that OS remains unverified.

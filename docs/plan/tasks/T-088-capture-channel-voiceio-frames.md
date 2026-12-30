@@ -155,7 +155,7 @@ Per-channel gain or mixing matrices.
   host). It fails without the new reopen condition.
 - `src-tauri/src/audio.rs`: `the_input_channel_reaches_the_device_layer`.
   Vitest: migration of `inputChannel`, and the select saving input 2.
-- `just check` passes. `cargo clippy -p socialspeak-desktop --all-targets
+- `just check` passes. `cargo clippy -p sideband-desktop --all-targets
   -- -D warnings` is clean, and so are `ss-audio` and `ss-client-core`
   without `macos-voiceio`. `cargo test -p ss-audio --features
   macos-voiceio` passes. `tsc -b`, `eslint .`, `prettier --check .` and

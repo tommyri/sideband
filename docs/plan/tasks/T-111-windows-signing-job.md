@@ -55,7 +55,7 @@ bundles `tauri-bundler` 2.10.4 (T-110 called it 2.12.4), says:
   --no-deps` (target directory, honouring `CARGO_TARGET_DIR`) and `rustc -vV`
   (host triple). It compiles nothing. It finds the main binary at
   `<target>/release/<name>.exe`, where the name is `mainBinaryName` or the
-  Cargo package name: here `socialspeak-desktop.exe` (only `src/main.rs`).
+  Cargo package name: here `sideband-desktop.exe` (only `src/main.rs`).
 - For each package type it patches `__TAURI_BUNDLE_TYPE_VAR_UNK` in the
   executable, signs it, builds the installer, and then restores the unsigned,
   unpatched copy. So the signed executable exists only inside the installers.
@@ -79,7 +79,7 @@ checklist below.
   environment check: it never needs a secret. For an update-enabled release
   (`inputs.environment != ''` and `inputs.updates`), Windows runs
   `build-test-desktop.mjs --no-bundle`, i.e. `tauri build --no-bundle`, and
-  uploads `socialspeak-desktop.exe`, `build-info.json` (identity plus
+  uploads `sideband-desktop.exe`, `build-info.json` (identity plus
   `unbundled`) and `SHA256SUMS` as
   `sideband-unbundled-x86_64-pc-windows-msvc-<sha>`. `publish` downloads only
   `sideband-test-*`, so that never becomes a release asset. Without updates,
@@ -187,17 +187,17 @@ The signing jobs run only from **Release desktop installers** with updates on
       with `--no-bundle` and "Unbundled executable for the Windows signing
       job"; the run's artifacts include `sideband-unbundled-…`.
 - [ ] `Windows bundling and signing`: every step passes; the log shows no
-      `pnpm`, `cargo build` or `tauri build`, "Checked socialspeak-desktop.exe
+      `pnpm`, `cargo build` or `tauri build`, "Checked sideband-desktop.exe
       … fetched the locked Tauri CLI", Tauri's output naming both
       installers, and `Successfully verified` from
       `signtool verify /pa` for the setup `.exe`, the `.msi` and
-      `socialspeak-desktop.exe` from the MSI image.
+      `sideband-desktop.exe` from the MSI image.
 - [ ] On a Windows machine, download `sideband-test-x86_64-pc-windows-msvc-…`
       (or the published assets), then in a Developer PowerShell:
       `signtool verify /pa /v .\Sideband_X.Y.Z_x64-setup.exe` and
       `signtool verify /pa /v .\Sideband_X.Y.Z_x64_en-US.msi`.
 - [ ] Install with the NSIS installer, then
-      `signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\socialspeak-desktop.exe"`
+      `signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\sideband-desktop.exe"`
       and `signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\uninstall.exe"`.
       Each must report the Sideband certificate and a timestamp. Record the
       run URL and output here, then mark the two T-111 rows in

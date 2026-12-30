@@ -619,7 +619,7 @@ test('no Tauri configuration runs a package script or custom signer during `taur
 test('the bundled executable is the Cargo package binary', async () => {
   const cargo = await readFile(new URL('../apps/desktop/src-tauri/Cargo.toml', import.meta.url), 'utf8')
   const config = JSON.parse(await readFile(new URL('../apps/desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'))
-  assert.equal(mainBinaryName(cargo, config), 'socialspeak-desktop.exe')
+  assert.equal(mainBinaryName(cargo, config), 'sideband-desktop.exe')
   assert.equal(mainBinaryName(cargo, { mainBinaryName: 'Sideband' }), 'Sideband.exe')
   assert.throws(() => mainBinaryName(cargo, { mainBinaryName: '../x' }), /binary name/)
 })
@@ -656,7 +656,7 @@ test('only an unsigned x64 Tauri executable is accepted for bundling', () => {
 const windowsIdentity = { schemaVersion: 1, channel: 'test', version: '0.2.0', commit: 'c'.repeat(40), dirty: false,
   target: windowsTarget, origin: 'github-actions', profile: 'release' }
 const windowsExpected = { version: '0.2.0', commit: 'c'.repeat(40), origin: 'github-actions' }
-const binary = 'socialspeak-desktop.exe'
+const binary = 'sideband-desktop.exe'
 
 async function unbundledOutput({ identity = windowsIdentity, image = peImage() } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'sideband-unbundled-test-'))

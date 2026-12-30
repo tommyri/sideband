@@ -46,7 +46,7 @@ Push-to-talk on any key or mouse button that still reaches the game.
 - Held inputs retain their side-specific virtual key and are checked with
   `GetAsyncKeyState` every 250 ms. A missing physical down state synthesizes
   the lost up edge, preventing a focus transition from leaving transmit open.
-- Capabilities detect a non-elevated SocialSpeak process facing an elevated
+- Capabilities detect a non-elevated Sideband process facing an elevated
   foreground application and name that window in the UIPI limitation shown to
   the settings UI.
 - Windows-target compilation and strict clippy run on every existing Windows

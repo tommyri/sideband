@@ -150,16 +150,16 @@ mod running_server {
         assert!(health.contains("200"), "{health}");
         let metrics = http_get(internal, "/metrics");
         for series in [
-            "socialspeak_connections",
-            "socialspeak_voice_members",
-            "socialspeak_datagrams_forwarded",
-            "socialspeak_datagrams_dropped",
-            "socialspeak_datagrams_received",
-            "socialspeak_datagrams_rejected",
-            "socialspeak_messages",
-            "socialspeak_sessions",
-            "socialspeak_slow_disconnects",
-            "socialspeak_db_seconds",
+            "sideband_connections",
+            "sideband_voice_members",
+            "sideband_datagrams_forwarded",
+            "sideband_datagrams_dropped",
+            "sideband_datagrams_received",
+            "sideband_datagrams_rejected",
+            "sideband_messages",
+            "sideband_sessions",
+            "sideband_slow_disconnects",
+            "sideband_db_seconds",
         ] {
             assert!(metrics.contains(series), "{series} missing from {metrics}");
         }
@@ -220,11 +220,11 @@ mod running_server {
     fn check_welcome_metrics(internal: SocketAddr, bytes: usize) {
         let metrics = http_get(internal, "/metrics");
         for (series, value) in [
-            ("socialspeak_welcome_before_bytes_sum", bytes),
-            ("socialspeak_welcome_after_bytes_sum", bytes),
-            ("socialspeak_welcome_trimmed_total", 0),
-            ("socialspeak_welcome_dms_removed_total", 0),
-            ("socialspeak_welcome_oversize_total", 0),
+            ("sideband_welcome_before_bytes_sum", bytes),
+            ("sideband_welcome_after_bytes_sum", bytes),
+            ("sideband_welcome_trimmed_total", 0),
+            ("sideband_welcome_dms_removed_total", 0),
+            ("sideband_welcome_oversize_total", 0),
         ] {
             let expected = format!("{series} {value}");
             assert!(

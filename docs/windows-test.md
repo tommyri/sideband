@@ -8,7 +8,7 @@ installed Sideband executable in place and does not install updates.
 
 - Confirm the commit in `build-info.json` and the executable's SHA-256 with
   the person who supplied the build. In PowerShell in the extracted folder,
-  run `Get-FileHash .\socialspeak-desktop.exe -Algorithm SHA256`. Stop if
+  run `Get-FileHash .\sideband-desktop.exe -Algorithm SHA256`. Stop if
   anything differs or Windows policy blocks the app. Keep security protections on.
 - **The test shares your Sideband profile and settings with the installed
   app under the same Windows account.** Back up your profile and keep the
@@ -20,7 +20,7 @@ installed Sideband executable in place and does not install updates.
 
 ## Run the test
 
-1. Extract the whole ZIP. Double-click `socialspeak-desktop.exe`.
+1. Extract the whole ZIP. Double-click `sideband-desktop.exe`.
 2. Open **About this test build** in the tray menu. Check the commit and
    test channel. Open Diagnostics with **Ctrl+Shift+D** before reproducing
    the issue. Follow your host's test instructions.

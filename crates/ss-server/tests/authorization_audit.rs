@@ -1761,7 +1761,7 @@ fn policy_failures(label: &str, policy: Policy, reached: &str) -> Vec<String> {
 }
 
 fn proto_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../ss-proto/proto/socialspeak/v1")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../ss-proto/proto/sideband/v1")
 }
 
 /// Message names inside `oneof msg { ... }` of `message ClientEnvelope`.

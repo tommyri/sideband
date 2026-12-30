@@ -71,7 +71,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Desktop tests
         if: ${{ !contains(fromJSON(inputs.workspace_test_targets), matrix.target) }}
-        run: cargo test --locked -p socialspeak-desktop
+        run: cargo test --locked -p sideband-desktop
       # No signing secret here: build scripts and proc macros run in this step, and
       # the script refuses to start if one is present. macOS is built ad-hoc and
       # signed by the macos-signing job below. For a signing build, Windows is built

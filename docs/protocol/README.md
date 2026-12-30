@@ -12,7 +12,7 @@ server.
 | [Message search](../message-search.md) | `GET /api/v1/search` and `GET /api/v1/recent-channels` |
 
 The schema itself is in
-[`crates/ss-proto/proto/socialspeak/v1/`](../../crates/ss-proto/proto/socialspeak/v1/).
+[`crates/ss-proto/proto/sideband/v1/`](../../crates/ss-proto/proto/sideband/v1/).
 If the protocol document and the schema disagree, the schema is what the
 server parses.
 

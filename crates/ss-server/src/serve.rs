@@ -241,7 +241,7 @@ pub fn init_logging(
 ) -> tracing_appender::non_blocking::WorkerGuard {
     let directory = data_dir.join("logs");
     let _ = std::fs::create_dir_all(&directory);
-    let rolling = tracing_appender::rolling::daily(directory, "socialspeak.log");
+    let rolling = tracing_appender::rolling::daily(directory, "sideband.log");
     let (file, guard) = tracing_appender::non_blocking(rolling);
     let writer = std::io::stderr.and(file);
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));

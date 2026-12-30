@@ -147,10 +147,10 @@ scratchpad.
 - Results:
   - `just check` passes: nightly rustfmt, clippy `-D warnings`, the
     workspace tests and `plan-check`;
-  - `cargo clippy -p socialspeak-desktop --all-targets -- -D warnings`
+  - `cargo clippy -p sideband-desktop --all-targets -- -D warnings`
     and `cargo clippy -p ss-audio --features macos-voiceio --all-targets
     -- -D warnings` are clean;
-  - `cargo test -p socialspeak-desktop` passes (106);
+  - `cargo test -p sideband-desktop` passes (106);
   - in `apps/desktop`, `tsc -b`, `eslint .`, `prettier --check .` and
     `vitest run` pass (161 tests);
   - the lockfile is unchanged and pnpm was not run.

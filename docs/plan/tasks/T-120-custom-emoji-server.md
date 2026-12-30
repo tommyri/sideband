@@ -4,7 +4,7 @@ Status: done
 Phase: 3
 Size: L
 Depends on: —
-Paths: `crates/ss-proto/proto/socialspeak/v1/`, `crates/ss-core/src/emoji.rs`, `crates/ss-core/data/`, `crates/ss-server/src/emoji/`, `crates/ss-server/src/handlers/emoji.rs`, `crates/ss-server/src/http/emoji.rs`, `crates/ss-server/src/db/custom_emoji.rs`, `crates/ss-server/migrations/`, `docs/`
+Paths: `crates/ss-proto/proto/sideband/v1/`, `crates/ss-core/src/emoji.rs`, `crates/ss-core/data/`, `crates/ss-server/src/emoji/`, `crates/ss-server/src/handlers/emoji.rs`, `crates/ss-server/src/http/emoji.rs`, `crates/ss-server/src/db/custom_emoji.rs`, `crates/ss-server/migrations/`, `docs/`
 
 ## Goal
 A server keeps its own set of custom emoji. Members with `CREATE_EMOJI` add

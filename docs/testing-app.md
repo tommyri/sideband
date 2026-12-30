@@ -233,8 +233,8 @@ platform. To exercise the OS credential store as well, run this from a local
 checkout in a signed-in desktop session:
 
 ```sh
-cargo test -p socialspeak-desktop --lib restore_and_export_the_interoperability_fixture_with_system_credentials -- --ignored
-cargo test -p socialspeak-desktop --lib two_desktop_installations_pair_and_enroll_as_the_same_server_member -- --ignored
+cargo test -p sideband-desktop --lib restore_and_export_the_interoperability_fixture_with_system_credentials -- --ignored
+cargo test -p sideband-desktop --lib two_desktop_installations_pair_and_enroll_as_the_same_server_member -- --ignored
 ```
 
 The pairing check starts two isolated installations and a local HTTPS/QUIC relay. It verifies rejection, replacement, matching phrases and separate sessions with the same membership. The Mac and Windows CI jobs run it with their native credential stores.

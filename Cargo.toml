@@ -249,7 +249,7 @@ zeroize = "1"
 # - module_name_repetitions: `server::ServerState` reads better than renaming
 # - missing_errors_doc / missing_panics_doc: the error type is the contract
 # - must_use_candidate: applied per function when dropping the value is a bug
-# - doc_markdown: proper nouns and protocol names (SocialSpeak, QUIC, Opus)
+# - doc_markdown: proper nouns and protocol names (Sideband, QUIC, Opus)
 #   are not code identifiers
 [workspace.lints.rust]
 unsafe_code = "deny"

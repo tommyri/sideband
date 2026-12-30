@@ -56,7 +56,7 @@ only GitHub and crates.io calls were reads.
   ("cannot update the lock file ... because --locked was passed").
 - `fuzz/Cargo.lock` was refreshed from the workspace lockfile: `cp Cargo.lock
   fuzz/`, then `cargo +nightly update --workspace` in `fuzz/`, which only
-  pruned and added `socialspeak-fuzz`, `libfuzzer-sys` 0.4.13 and
+  pruned and added `sideband-fuzz`, `libfuzzer-sys` 0.4.13 and
   `arbitrary` 1.5.0 (both the versions the old fuzz lockfile had). Every
   other one of the 456 registry packages now has exactly the version the
   workspace `Cargo.lock` pins. A plain `cargo update --workspace` on the old
@@ -85,7 +85,7 @@ was removed. The original November decision follows.
   crafted, the vector is local, and the victim must open them.
   `libsqlite3-sys` 0.37.0 here is built `bundled` (through sqlx's `sqlite`
   feature) and bundles SQLite 3.51.3 (`sqlite3.h`). Only `ss-server` links
-  it: `cargo tree -i libsqlite3-sys` is empty for `socialspeak-desktop` and
+  it: `cargo tree -i libsqlite3-sys` is empty for `sideband-desktop` and
   `ss-cli` without dev-dependencies, and `ss-client-core` has none. The
   server opens only `socialspeak.db` in its own data directory (WAL mode).
   Reaching the bug takes write access to that directory, which already

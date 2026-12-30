@@ -111,7 +111,7 @@ Implemented on 2026-11-12 on `task/T-115-default-ports-agree`.
   `ServerAddr` doc comments changed.
 - **Validation here (macOS).** `just check` passes (nightly fmt, clippy,
   workspace tests, `plan-check` with the link check);
-  `cargo clippy -p socialspeak-desktop --all-targets -- -D warnings`;
+  `cargo clippy -p sideband-desktop --all-targets -- -D warnings`;
   frontend `tsc -b`, `eslint`, `prettier --check`, `vitest run` (157 tests);
   `docker compose config` for both Compose files. `pnpm` was not run and the
   lockfile is unchanged.

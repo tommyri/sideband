@@ -75,8 +75,8 @@ container on its own.
 For an optional local source build:
 
 ```sh
-docker build -f deploy/Dockerfile -t socialspeak:local .
-SIDEBAND_IMAGE=socialspeak:local docker compose -f deploy/docker-compose.yml up -d
+docker build -f deploy/Dockerfile -t sideband:local .
+SIDEBAND_IMAGE=sideband:local docker compose -f deploy/docker-compose.yml up -d
 ```
 
 To publish a new image, tag a commit on `main` as `server-vX.Y.Z` (matching the
@@ -202,7 +202,7 @@ QUIC drops bursts when the socket buffers stay at the kernel default.
 Set both directions and keep the setting across reboot:
 
 ```sh
-sudo tee /etc/sysctl.d/80-socialspeak.conf >/dev/null <<'EOF'
+sudo tee /etc/sysctl.d/80-sideband.conf >/dev/null <<'EOF'
 net.core.rmem_max = 2500000
 net.core.wmem_max = 2500000
 EOF
@@ -301,19 +301,19 @@ sudo systemd-run --wait --pipe --collect \
   --property=DynamicUser=yes \
   --property=StateDirectory=socialspeak \
   --property=UMask=0077 \
-  /usr/local/bin/ss-server backup /var/lib/socialspeak/socialspeak.tar \
+  /usr/local/bin/ss-server backup /var/lib/socialspeak/sideband.tar \
   --data-dir /var/lib/socialspeak
 ```
 
 `systemd-run` returns the backup's own exit status. After 0 or 3, copy the file
-out. The copy is private, and an existing `socialspeak.tar` is replaced only
+out. The copy is private, and an existing `sideband.tar` is replaced only
 when it is complete:
 
 ```sh
-rm -f socialspeak.tar.new
-(umask 077 && sudo cat /var/lib/socialspeak/socialspeak.tar > socialspeak.tar.new) &&
-  mv socialspeak.tar.new socialspeak.tar &&
-  sudo rm /var/lib/socialspeak/socialspeak.tar
+rm -f sideband.tar.new
+(umask 077 && sudo cat /var/lib/socialspeak/sideband.tar > sideband.tar.new) &&
+  mv sideband.tar.new sideband.tar &&
+  sudo rm /var/lib/socialspeak/sideband.tar
 ```
 
 `User=socialspeak` matters. Without it the transient unit gets its own
@@ -336,7 +336,7 @@ sudo systemd-run --wait --pipe --collect \
   --property=StateDirectory=socialspeak \
   --property=UMask=0077 \
   /bin/sh -c 'cd /var/lib/socialspeak && rm -f socialspeak.db-wal socialspeak.db-shm && exec tar -xf -' \
-  < socialspeak.tar
+  < sideband.tar
 sudo systemctl start socialspeak
 ```
 
@@ -354,17 +354,17 @@ While the container is up:
 
 ```sh
 docker compose -f deploy/docker-compose.yml exec socialspeak \
-  /ss-server backup /data/socialspeak.tar --data-dir /data
+  /ss-server backup /data/sideband.tar --data-dir /data
 ```
 
 `docker compose exec` returns the backup's own exit status. In a scheduled job
 without a terminal, use `exec -T`. After 0 or 3, copy the file out:
 
 ```sh
-rm -f socialspeak.tar.new
-docker compose -f deploy/docker-compose.yml cp socialspeak:/data/socialspeak.tar ./socialspeak.tar.new &&
-  chmod 600 socialspeak.tar.new &&
-  mv socialspeak.tar.new socialspeak.tar
+rm -f sideband.tar.new
+docker compose -f deploy/docker-compose.yml cp socialspeak:/data/sideband.tar ./sideband.tar.new &&
+  chmod 600 sideband.tar.new &&
+  mv sideband.tar.new sideband.tar
 ```
 
 The copy in the volume stays until the next backup replaces it. The image
@@ -377,7 +377,7 @@ docker run --rm -i --network none --user 65532:65532 \
   --volumes-from "$(docker compose -f deploy/docker-compose.yml ps -aq socialspeak)" \
   alpine:3.22 \
   sh -c 'cd /data && rm -f socialspeak.db-wal socialspeak.db-shm && exec tar -xf -' \
-  < socialspeak.tar
+  < sideband.tar
 docker compose -f deploy/docker-compose.yml start socialspeak
 ```
 

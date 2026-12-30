@@ -32,8 +32,7 @@ belong to the tasks named below.
   those types or state exactly which are allowed.
 - `01-architecture.md`: the voice registry is described as a read-heavy
   `RwLock`; the code uses one mutex (T-094 decides which wins). The
-  directory tree calls the repository `socialspeak/`; the product is
-  Sideband.
+  directory tree uses an old repository name; the product is Sideband.
 - `03-data-model.md`: the owner rule and "only owner-created roles carry
   ADMINISTRATOR" are not implemented (T-090 decides which wins). The schema
   listing does not mention what migrations 0002, 0003 and 0005 added

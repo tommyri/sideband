@@ -4,7 +4,7 @@ Status: done
 Phase: 3
 Size: L
 Depends on: —
-Paths: `crates/ss-proto/proto/socialspeak/v1/`, `crates/ss-core/src/reaction.rs`, `crates/ss-core/src/permissions.rs`, `crates/ss-server/src/reactions.rs`, `crates/ss-server/src/handlers/reactions.rs`, `crates/ss-server/src/db/reactions.rs`, `crates/ss-server/src/http/`, `crates/ss-server/migrations/`, `crates/ss-client-core/src/`, `docs/`
+Paths: `crates/ss-proto/proto/sideband/v1/`, `crates/ss-core/src/reaction.rs`, `crates/ss-core/src/permissions.rs`, `crates/ss-server/src/reactions.rs`, `crates/ss-server/src/handlers/reactions.rs`, `crates/ss-server/src/db/reactions.rs`, `crates/ss-server/src/http/`, `crates/ss-server/migrations/`, `crates/ss-client-core/src/`, `docs/`
 
 ## Goal
 Members react to messages they can see with one built-in emoji or one of

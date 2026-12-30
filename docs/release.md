@@ -517,7 +517,7 @@ and the uninstaller inside them unsigned. So the build and the bundling are spli
 
 1. The Windows build job runs `tauri build --no-bundle` (through
    `build-test-desktop.mjs --no-bundle`) with no certificate and no environment.
-   It uploads `socialspeak-desktop.exe`, `build-info.json` and `SHA256SUMS` as
+   It uploads `sideband-desktop.exe`, `build-info.json` and `SHA256SUMS` as
    `sideband-unbundled-x86_64-pc-windows-msvc-<commit>`. That name is not a
    release asset: `publish` downloads only `sideband-test-*`.
 2. `windows-signing` runs on a fresh `windows-2025` runner in `desktop-signing`.
@@ -579,7 +579,7 @@ installer runs) and the executable inside the NSIS installer. Check those on a
 test machine after installing:
 
 ```powershell
-signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\socialspeak-desktop.exe"
+signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\sideband-desktop.exe"
 signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\uninstall.exe"
 signtool verify /pa /v .\Sideband-X.Y.Z-windows-x64-setup.exe
 signtool verify /pa /v .\Sideband-X.Y.Z-windows-x64.msi
