@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -27,7 +28,7 @@ export async function checkOwnConversation(page, url, member, openGeneral) {
   await page.goto(url)
   await openGeneral(page)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  if (compact) await button('Channels').click()
+  await openChannels(page)
   await button('Direct messages').click()
   // Choose yourself, listed last.
   await button('New direct message').click()

@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 // Server administration → Apps (#87): from a file to an app that everyone has,
 // and back. install-native.ts makes up the server.
 import assert from 'node:assert/strict'
@@ -29,7 +30,7 @@ async function open(t, { size = 'desktop', query = '' } = {}) {
   await page.goto(`http://127.0.0.1:${vite.httpServer.address().port}/e2e/install.html?${query}`)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const administration = async () => {
-    if (size === 'compact') await button('Channels').click()
+    await openChannels(page)
     await button('Server menu for Night Shift').click()
     await page.getByRole('menuitem', { name: 'Server administration' }).click()
     await chooseTool(page, 'Apps')

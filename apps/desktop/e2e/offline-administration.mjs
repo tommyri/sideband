@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { chooseTool } from './administration.mjs'
 import { connectRoom } from './connected-room.mjs'
@@ -145,7 +146,7 @@ export async function checkOfflineAdministration(page, url) {
   })
   await page.goto(url)
   await page.evaluate(() => document.fonts.ready)
-  if (compact) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await openChannels(page)
   await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
   await page.getByRole('menuitem', { name: 'Server administration' }).click()
   const dialog = await chooseTool(page, 'Welcome page')

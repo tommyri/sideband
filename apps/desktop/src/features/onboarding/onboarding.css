@@ -408,6 +408,11 @@
   .join-header ol {
     gap: 10px;
   }
+  /* The mark stays. The steps need the space of the name. */
+  .join-header .join-brand {
+    font-size: 0;
+    flex: none;
+  }
   .join-content {
     width: calc(100% - 32px);
   }

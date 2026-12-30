@@ -93,7 +93,9 @@ At **1440 × 900**, the [workspace](docs/design/replay/workspace-redesign.md) ha
 
 The [channel list](docs/design/replay/invitations-channels.md) follows server order. Only named categories divide the list. Keep creation in the server menu and on the category plus. Room settings belong beside Members and in the channel context menu. Participant cards float beside the list. Reserve channel drag handles for **Manage channels**, where a line marks insertion and a highlighted category accepts a channel. Keep Move for keyboard access.
 
-At **760 × 600**, Channels opens a drawer with the account dock. Keep a slim call bar below the conversation when the drawer is closed. Keep Send, mute, deafen, leave, pause and stop reachable. A compact panel slides in over the conversation. When watching, fit the picture beside the panel even at 125% interface size. Never save these temporary widths over desktop preferences.
+At **760 × 600**, Channels stays open beside the conversation at a fixed 220 px, and can be collapsed. The voice bar runs along the bottom. There is room for one view next to Channels, so the people in voice replace the room chat. A compact panel slides in over the conversation. When watching with a panel open, or with an app beside the chat, Channels opens as a drawer instead. Keep Send, mute, deafen, leave, pause and stop reachable. When watching, fit the picture beside the panel even at 125% interface size. Never save these temporary widths over desktop preferences.
+
+At **600 px and narrower**, down to the 380 px minimum, Channels fills the window and shows first. Choosing a conversation opens it at full width, and the Channels button returns to the list. A picture and its panel, or an app and the chat, share the height. Settings, dialogs and pickers must fit this width too. The minimum width grows with Text size.
 
 ### Scrollbars
 

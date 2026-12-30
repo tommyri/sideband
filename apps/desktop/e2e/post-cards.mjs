@@ -1,3 +1,4 @@
+import { foldChannels, openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -145,6 +146,7 @@ export async function checkPostCards(page, url, member, openGeneral) {
     )
     await page.reload()
     await openGeneral(page)
+    await foldChannels(page)
     await page.locator('.app-card').first().waitFor()
   }
   const shot = async (name) => {
@@ -294,7 +296,7 @@ export async function checkPostCards(page, url, member, openGeneral) {
   // A bot keeps its square icon in a direct message.
   await show(['Reminders'])
   const open = (name) => page.getByRole('button', { name, exact: true })
-  if (compact) await open('Channels').click()
+  await openChannels(page)
   await open('Direct messages').click()
   await page.locator('.dm-item').click()
   await page.locator('.conversation-app', { hasText: 'R' }).waitFor()

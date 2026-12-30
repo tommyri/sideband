@@ -369,12 +369,18 @@ fn apply_display(
         return Err("Unsupported display size".into());
     }
     let theme_result = window.set_theme(theme);
-    let zoom_result = window.set_zoom(f64::from(size) / 100.0);
+    let zoom = f64::from(size) / 100.0;
+    let zoom_result = window.set_zoom(zoom);
+    // The narrowest layout is as wide as in tauri.conf.json, at any text size.
+    let min_result = window.set_min_size(Some(tauri::LogicalSize::new(380.0 * zoom, 600.0)));
     // A platform appearance error must never leave the app invisible.
     if reveal {
         window.show().map_err(|e| e.to_string())?;
     }
-    theme_result.and(zoom_result).map_err(|e| e.to_string())
+    theme_result
+        .and(zoom_result)
+        .and(min_result)
+        .map_err(|e| e.to_string())
 }
 
 /// The window tells its saved choice at launch and after each change.

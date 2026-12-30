@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 import { liveSettings } from './live-settings.mjs'
@@ -18,7 +19,7 @@ export async function checkServerAccess(page, url) {
   })
   await page.addInitScript(liveSettings)
   await page.goto(url)
-  if (width < 972) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await openChannels(page)
   await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
   await page.getByRole('menuitem', { name: 'Server administration' }).click()
   const admin = await chooseTool(page, 'Server settings')

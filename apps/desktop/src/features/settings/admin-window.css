@@ -376,3 +376,18 @@
 .admin-window .invitation-preview textarea {
   scroll-margin-bottom: 56px;
 }
+@media (max-width: 600px) {
+  .admin-window {
+    width: calc(100vw - 32px);
+    height: calc(100dvh - 32px);
+  }
+  /* The section says enough. The server's name is behind the window. */
+  .admin-title {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+    padding-inline: 16px;
+  }
+  .admin-identity {
+    display: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { foldChannels, openChannels } from './channels.mjs'
 import { checkServerHome, checkEnrollment, checkHomeManagement } from './server-home.mjs'
 import { checkLocalProfiles } from './local-profiles.mjs'
 import { checkServerAccess } from './server-access.mjs'
@@ -8,6 +9,7 @@ import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
 import { checkPanelEdges } from './panel-edges.mjs'
+import { checkSmallWindows } from './small-windows.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -777,7 +779,7 @@ async function openAudioSettings(page) {
 async function openGeneral(page) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
-  if (page.viewportSize().width <= 900) await button('Channels').press('Enter')
+  await openChannels(page)
   await button('Open text channel general').press('Enter')
   await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
 }
@@ -802,6 +804,13 @@ for (const [label, check] of [
     )
   })
 }
+
+test('Channels stay beside the conversation and fill the narrowest window', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkSmallWindows(page, `http://127.0.0.1:${server.httpServer.address().port}`, connectRoom)
+})
 
 test('Panel edges show their handle on hover and leave the scrollbar free', async (t) => {
   const visible = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
@@ -1087,7 +1096,7 @@ for (const viewport of [
     await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
     const button = (name) => page.getByRole('button', { name, exact: true })
     await button('Members').waitFor()
-    if (await button('Channels').isVisible()) await button('Channels').click()
+    await openChannels(page)
     await button('Watch Mina’s screen').click()
     await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
     await button('Fullscreen Mina’s screen').click()
@@ -1191,7 +1200,7 @@ for (const viewport of [
         )
       }
     }
-    if (viewport.width === 760) await button(page, 'Channels').click()
+    await openChannels(page)
     await checkRows(tree)
     await assertReachable(watch(tree))
     await watch(tree).getByText('LIVE').click()
@@ -1256,7 +1265,7 @@ for (const viewport of [
     const button = (name) => page.getByRole('button', { name, exact: true })
     const heading = (name) => page.getByRole('heading', { name, exact: true })
     const checkChannels = async (room) => {
-      if (viewport.width === 760) await button('Channels').click()
+      await openChannels(page)
       await button('Show ' + room).waitFor()
       const tree = page.getByRole('complementary', { name: 'Channel tree' })
       assert.doesNotMatch(await tree.ariaSnapshot(), /switching rooms|disconnects? you from/i)
@@ -1273,7 +1282,7 @@ for (const viewport of [
     assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0)
     assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
     await shot('welcome')
-    if (viewport.width === 760) await button('Channels').press('Enter')
+    await openChannels(page)
     await assertReachable(button('Open Green Room chat'))
     await button('Open Green Room chat').focus()
     if (viewport.width === 760) await shot('drawer')
@@ -1346,7 +1355,7 @@ for (const viewport of [
       const dock = page.getByRole('region', { name: 'Voice controls' })
       const input = page.getByRole('textbox', { name: 'Message', exact: true })
       const tree = async () => {
-        if (viewport.width === 760) await button('Channels').click()
+        await openChannels(page)
       }
       await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
       await assertReachable(button('Search messages'))
@@ -1365,7 +1374,8 @@ for (const viewport of [
         assert.equal(await people.count(), 0)
         await button('People in voice').click()
         await people.waitFor()
-        await button('Close room chat').click()
+        if (viewport.width > 900) await button('Close room chat').click()
+        else assert.equal(await button('Close room chat').count(), 0)
         await tree()
         const icon = button('Read Green Room chat')
         const opacity = () => icon.evaluate((el) => getComputedStyle(el).opacity)
@@ -1416,7 +1426,7 @@ for (const viewport of [
     await openGeneral(page)
     const button = (name) => page.getByRole('button', { name, exact: true })
     const navigate = async (name) => {
-      if (viewport.width === 760) await button('Channels').click()
+      await openChannels(page)
       await button(name).click()
     }
     const input = page.getByRole('textbox', { name: 'Message', exact: true })
@@ -1479,7 +1489,7 @@ test('room alerts leave a native picture in place at 125% and moving over it rev
   await setupViewer(page, member)
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
   const click = async (name) => page.getByRole('button', { name, exact: true }).first().click()
-  await click('Channels')
+  await openChannels(page)
   await click('Watch Mina’s screen')
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
   const before = await page.evaluate(() => window.placement['viewer-7'].bounds)
@@ -1625,19 +1635,7 @@ test('connect to Welcome, read chat, and join from compact and wide Windows layo
     const channels = page.getByRole('button', { name: 'Channels', exact: true })
     const general = page.getByRole('button', { name: 'Open text channel general' })
     const voice = page.getByRole('button', { name: `Open ${roomName} chat` })
-    if (width <= 900) {
-      assert.equal(await channels.getAttribute('aria-label'), 'Channels')
-      await assertReachable(channels)
-      await channels.click()
-      assert.ok(
-        await page
-          .getByRole('button', { name: 'Welcome', exact: true })
-          .evaluate((el) => el === document.activeElement),
-      )
-      await page.keyboard.press('Escape')
-      assert.ok(await channels.evaluate((el) => el === document.activeElement))
-      await page.keyboard.press('Enter')
-    }
+    assert.equal(await channels.count(), 0, 'the list stays beside the conversation')
     await assertReachable(voice)
     await voice.click()
     const heading = page.getByRole('heading', { name: roomName, exact: true })
@@ -1650,7 +1648,6 @@ test('connect to Welcome, read chat, and join from compact and wide Windows layo
       .locator('.voice-dock')
       .getByRole('button', { name: 'Leave voice', exact: true })
       .waitFor()
-    if (width <= 900) await channels.click()
     await assertReachable(general)
     await general.focus()
     await page.keyboard.press('Enter')
@@ -2593,7 +2590,6 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.ok(await hasFocus(), 'Escape should return focus to dock Audio')
-  await page.getByRole('button', { name: 'Close Channels' }).press('Enter')
   assert.equal(await input.inputValue(), draft)
   assert.ok(await target.isVisible())
   await assertReachable(send)
@@ -2782,7 +2778,7 @@ for (const selfSigned of [true, false]) {
       installRevision: install?.split('/').at(-2) ?? null,
     })
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-    await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    await openChannels(page)
     await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
     await page.getByRole('menuitem', { name: 'Invite a friend', exact: true }).click()
     const dialog = page.getByRole('dialog')
@@ -3141,7 +3137,7 @@ for (const [width, height] of [
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
     const list = async () => {
-      if (width === 760) await button('Channels').click()
+      await openChannels(page)
     }
     await list()
     const root = button('Server menu for Night Shift')
@@ -3386,7 +3382,7 @@ for (const [width, height] of [
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (width === 760) await button('Channels').click()
+    await openChannels(page)
     const opener = page.locator('#room-row-voice')
     const item = page.getByRole('menuitem', { name: 'Room settings' })
     await page.locator('#room-row-general').click({ button: 'right' })
@@ -3513,7 +3509,7 @@ for (const [width, height] of [
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (width === 760) await button('Channels').click()
+    await openChannels(page)
     await button('Server menu for Night Shift').click()
     await page.getByRole('menuitem', { name: 'Create channel' }).click()
     const create = page.getByRole('dialog', { name: 'Create channel' })
@@ -3627,8 +3623,7 @@ for (const viewport of [
       'Hello from chat',
     )
     assert.equal(await page.evaluate(() => window.compactCall.audioTests), 0)
-    if (viewport.width === 760)
-      await page.getByRole('button', { name: 'Channels', exact: true }).press('Enter')
+    if (viewport.width === 760) await openChannels(page)
     await page.getByRole('button', { name: `Open ${roomName} chat` }).press('Enter')
     const joinVoice = page.getByRole('button', { name: 'Join voice', exact: true })
     await joinVoice.waitFor()
@@ -3947,7 +3942,7 @@ for (const viewport of [
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (viewport.width === 760) await button('Channels').click()
+    await openChannels(page)
     await button('Open Green Room chat').click()
     await page
       .locator('#join-guidance', {
@@ -4302,7 +4297,7 @@ test('the card follows the selected membership and edits only its selected profi
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (viewport.width === 760) await button('Channels').click()
+    await openChannels(page)
     await button('Server menu for Night Shift').click()
     await page.getByRole('menuitem', { name: 'Default profile…' }).click()
     await page.getByRole('button', { name: /Tommy @riska/ }).click()
@@ -4331,7 +4326,7 @@ test('the card follows the selected membership and edits only its selected profi
     await editedCard.getByText('@desk.mix · Night Shift').waitFor()
     await page.keyboard.press('Escape')
     await button('Server 0').click()
-    if (viewport.width === 760) await button('Channels').click()
+    await openChannels(page)
     const otherAvatar = button('Open profile for Server member')
     await otherAvatar.press('Enter')
     const passwordCard = page.getByRole('dialog', { name: 'Server member', exact: true })
@@ -4517,7 +4512,7 @@ test('headings, labels and messages render in the bundled Inter at both window s
     await assertInter(page.getByText('Who can bring a recorder?', { exact: true }))
     await assertInter(page.getByRole('button', { name: 'Send', exact: true }))
 
-    if (width < 900) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    await openChannels(page)
     await page.getByRole('button', { name: `Open ${roomName} chat` }).click()
     const room = page.getByRole('heading', { name: roomName, exact: true })
     await room.waitFor()
@@ -4565,7 +4560,7 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
     const compact = width < 900
     assert.equal(await font(title), '600 19px/26px')
     if (compact) {
-      await page.getByRole('button', { name: 'Channels', exact: true }).click()
+      await openChannels(page)
     }
     const serverName = page.getByRole('heading', {
       name: 'Server menu for Night Shift',
@@ -5062,6 +5057,7 @@ for (const [width, height] of [
     await page.addInitScript(withReactions)
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     await openGeneral(page)
+    await foldChannels(page)
     const fire = page.getByRole('button', { name: 'fire, 4 reactions, including yours' })
     await fire.waitFor()
     const box = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON())

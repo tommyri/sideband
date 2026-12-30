@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 // Where apps show in Sideband (#244): the channel list, chat, beside chat and a
 // room, all in the whole window. places.tsx makes up the server and its members.
 import assert from 'node:assert/strict'
@@ -34,7 +35,7 @@ async function open(t, { size = 'desktop', query = '', ...options } = {}) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   /** Opens something in the channel list, which is a drawer in a small window. */
   const go = async (name) => {
-    if (size === 'compact') await button('Channels').click()
+    await openChannels(page)
     await button(name).click()
   }
   const shot = async (name) => {

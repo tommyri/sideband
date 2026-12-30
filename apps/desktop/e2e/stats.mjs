@@ -1,3 +1,4 @@
+import { openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { connectRoom } from './connected-room.mjs'
@@ -122,7 +123,7 @@ export async function checkStatsProfiles(page, url) {
 async function goHome(page) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   // A small window shows the servers along with the channels.
-  if (page.viewportSize().width <= 900) await button('Channels').click()
+  await openChannels(page)
   await button('Sideband').click()
   await page.getByRole('heading', { name: 'Your servers' }).waitFor()
 }

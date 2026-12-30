@@ -14,7 +14,7 @@ frozen stream, audio problem or other fault, [report a problem](#report-a-proble
 ([profiles](#use-a-sideband-profile-on-mac-or-windows)). **User guide** opens this
 guide for your installed version. **Report a problem** lets you review a
 local snapshot. **Guided voice tests**, under **Testing**, records test
-evidence. In a compact window, open **Channels** for the Settings gear.
+evidence. If the channel list is hidden, open **Channels** for the Settings gear.
 
 > **What has been checked.** Every feature here is implemented and covered by
 > automated tests. The hands-on checks on real machines are still open for
@@ -311,7 +311,10 @@ Welcome. Event times use your device’s time zone. A room shortcut opens
 the chat without changing your microphone or voice connection. Resource
 buttons and web links open in your browser when you select them.
 
-In a compact window, choose **Channels** or the default page’s **Open Channels**. Select a
+Channels stays open beside the conversation, also in a small window. Collapse it
+if you want more room. Make the window narrower still, down to about 380 pixels, and
+Channels fills it. Select a conversation to open it, and **Channels** to
+return to the list. Select a
 text channel to read it. To read a voice room’s messages
 without joining audio, select the room once. You can
 return to **Welcome** from the top of Channels at any time.
@@ -412,8 +415,8 @@ a backup file you have saved keeps its copy.
 
 Select a voice room once to read its chat. To talk, choose **Join voice**
 in the header. When Channels stays open beside the conversation, you can
-also double-click the room. In the compact Channels drawer, use the header
-after opening the room. Joining another room moves your voice there.
+also double-click the room. In a very narrow window, use the header after
+opening the room. Joining another room moves your voice there.
 Point at a voice room in Channels and select the chat icon to open its
 chat at any time. Your voice connection stays as it is.
 
@@ -436,7 +439,8 @@ them. There you can switch between **Room chat**, **Members** and
 **Search**, or close the panel. **Hide people in voice** returns to the chat.
 Drag the edge of Channels or the right panel to resize it. With the
 divider focused, use the arrow keys. Sideband remembers each width on
-this computer. Compact windows use drawers instead.
+this computer. In a small window Channels keeps a fixed width, and the people in
+voice take the place of the chat.
 
 Read any conversation while talking. Select your connected room or its
 name in the voice bar to return to the chat, people or screen share as
@@ -1104,7 +1108,7 @@ background or you’re reading further up. Messages you watch arrive get no line
 Choose **Members** in the conversation header to see the server roster or
 the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
-compact window, **Channels** opens the channel list and server rail.
+very narrow window, **Channels** returns to the channel list and server rail.
 
 Open **Settings → Notifications**. **Room message previews** briefly
 shows new messages when you’re looking at the room with chat closed.
@@ -1344,7 +1348,7 @@ room. If the server refuses, the reason appears at the bottom of the window.
 
 ### Create a channel from the list
 
-With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select the server name above Channels and choose **Create channel** for a top-level channel, including the first channel on an empty server. Use the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
+With **Create channels** or **Manage channels**, open **Channels** if the list is hidden. Select the server name above Channels and choose **Create channel** for a top-level channel, including the first channel on an empty server. Use the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
 
 For an invite-only room, open **Room settings → Access**, choose an existing
 server member, then select **Invite to room**. The locked room appears

@@ -216,3 +216,10 @@
     min-height: 64px;
   }
 }
+
+@media (max-width: 600px) {
+  .storage-footer {
+    flex-wrap: wrap;
+    padding-block: 12px;
+  }
+}

@@ -1,3 +1,4 @@
+import { foldChannels, openChannels } from './channels.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -158,6 +159,7 @@ export async function checkGroupAndFollow(page, url, member, openGeneral) {
     await page.evaluate((name) => localStorage.setItem('post', name), post)
     await page.reload()
     await openGeneral(page)
+    await foldChannels(page)
     await page.locator('.topic-strip').first().waitFor()
     if (posts[post]) await page.locator('.card-picture img').waitFor()
     await page.evaluate(() => document.fonts.ready)
@@ -170,7 +172,7 @@ export async function checkGroupAndFollow(page, url, member, openGeneral) {
       await page.mouse.click(720, 300)
   }
   const openSettings = async () => {
-    if (compact) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    await openChannels(page)
     await page.getByRole('button', { name: 'Settings', exact: true }).first().click()
   }
   await page.addInitScript(connectRoom, {
