@@ -6,6 +6,7 @@ import { after, before, describe, test } from 'node:test'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { chooseTool } from './administration.mjs'
+import { openDock } from './dock.mjs'
 
 let browser, vite
 before(async () => {
@@ -303,5 +304,19 @@ describe('the Apps page', () => {
     )
     await page.getByText('Mod can use it').waitFor()
     assert.equal(await button('Open Krillion').count(), 0)
+  })
+
+  test('Open closes Settings too, when that is where you came from', async (t) => {
+    const { page, button } = await open(t, { query: 'installed' })
+    await page.locator('.admin-window').getByRole('button', { name: 'Close', exact: true }).click()
+    await (await openDock(page)).click()
+    const settings = page.locator('.settings-window')
+    await settings.waitFor()
+    await button('Server administration').click()
+    await chooseTool(page, 'Apps')
+    await button('Open Krillion').click()
+    await page.locator('.admin-window').waitFor({ state: 'detached' })
+    await settings.waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.conversation-title h1').innerText(), 'Night Shift\nKrillion')
   })
 })

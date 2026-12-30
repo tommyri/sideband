@@ -210,9 +210,9 @@ entries can't see the chat, search it, get a notification from it or see that it
 plural word, because Sideband writes "Answers are sealed". The chat goes on after the round closes.
 
 - **The list must last for a round,** and can't be one where only owners see their own.
-- An app that gets a chat in an update lets in everyone who had already added theirs. An update can't move the
-  chat to another list.
-- A round gets its chat when someone adds the first entry. Before that there is nothing to read.
+- An app that gets a chat in an update opens it at once for everyone who had already added theirs. An update
+  can't move the chat to another list.
+- Otherwise a round gets its chat when someone adds the first entry. Before that there is nothing to read.
 - With 860 pixels or more, the chat stands beside the app. With less, a button in the app's header opens it on top.
 
 `{ button: "Reply", about: { list: "dives", id } }` opens the chat with that entry above the message. With
