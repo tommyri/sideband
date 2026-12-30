@@ -172,7 +172,7 @@ Nothing in `auth/` or the `Hello` credential branch (T-080), nor
 
 **Tests.** `just check` passes: nightly rustfmt, clippy `-D warnings`, the
 workspace tests (746 passed, 6 ignored, in 59 binaries; 750 passed after the
-review fix) and `just plan-check`. `cargo clippy -p socialspeak-desktop --all-targets -- -D
+review fix) and `just plan-check`. `cargo clippy -p sideband-desktop --all-targets -- -D
 warnings` passes.
 
 **Open questions**

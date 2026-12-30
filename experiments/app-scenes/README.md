@@ -59,7 +59,7 @@ It takes about 70 seconds and shows a window on top of everything. Keep it visib
 
 ```sh
 cp experiments/app-scenes/scene_speed.* apps/desktop/src-tauri/examples/
-cargo build --locked --release -p socialspeak-desktop --example scene_speed
+cargo build --locked --release -p sideband-desktop --example scene_speed
 target/release/examples/scene_speed | python3 experiments/app-scenes/show.py
 rm apps/desktop/src-tauri/examples/scene_speed.*
 ```

@@ -88,7 +88,7 @@ struct LoadArgs {
     #[arg(long)]
     csv: Option<PathBuf>,
     /// TOFU pin file.
-    #[arg(long, default_value = "socialspeak-pins.json")]
+    #[arg(long, default_value = "sideband-pins.json")]
     pin_file: PathBuf,
     /// Accept an unpinned certificate without a prompt.
     #[arg(long)]
@@ -128,7 +128,7 @@ struct ConnectArgs {
     #[arg(long)]
     record: Option<PathBuf>,
     /// TOFU pin file.
-    #[arg(long, default_value = "socialspeak-pins.json")]
+    #[arg(long, default_value = "sideband-pins.json")]
     pin_file: PathBuf,
     /// Accept an unpinned certificate without a prompt.
     #[arg(long)]

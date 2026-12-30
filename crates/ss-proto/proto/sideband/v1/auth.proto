@@ -1,12 +1,12 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
-import "socialspeak/v1/channels.proto";
-import "socialspeak/v1/common.proto";
-import "socialspeak/v1/messages.proto";
-import "socialspeak/v1/roles.proto";
-import "socialspeak/v1/voice.proto";
+import "sideband/v1/channels.proto";
+import "sideband/v1/common.proto";
+import "sideband/v1/messages.proto";
+import "sideband/v1/roles.proto";
+import "sideband/v1/voice.proto";
 
 // Session open, keepalive, initial state and sign-in pages.
 // Spec: docs/plan/02-protocol.md sections 1, 3, and 7.

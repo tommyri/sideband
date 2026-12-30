@@ -37,12 +37,12 @@ acceptance thresholds in the task file are judged on the VPS, not here.
   write-lock histogram) plus `ps` RSS and CPU time and `lsof` descriptors.
   *Drop %* is `dropped / (forwarded + dropped)`: the router found a
   recipient's Quinn datagram buffer full. *SQLite write latency* is
-  `socialspeak_db_seconds`, which runs from asking for the single write
+  `sideband_db_seconds`, which runs from asking for the single write
   connection to releasing it, so it includes queueing behind other writers.
-- New server counters for this task: `socialspeak_datagrams_received_total`,
-  `socialspeak_datagrams_rejected_total` (both already counted by the router,
-  now exported), `socialspeak_sessions_total`, and
-  `socialspeak_slow_disconnects_total` (every `CLOSE_SLOW`). None touch the
+- New server counters for this task: `sideband_datagrams_received_total`,
+  `sideband_datagrams_rejected_total` (both already counted by the router,
+  now exported), `sideband_sessions_total`, and
+  `sideband_slow_disconnects_total` (every `CLOSE_SLOW`). None touch the
   datagram path beyond the existing relaxed atomics.
 
 ### Caveats of the local numbers

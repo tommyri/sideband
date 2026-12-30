@@ -40,7 +40,7 @@ exercised at runtime. Shares command modules with T-095; run after.
   `DiagnosticsPanel.tsx` has a bare `catch` with the same text. Use
   `errorText(e)`.
 - Evidence redaction (`report.ts`) matches only `https?` and the old
-  `socialspeak` scheme and IPv4. The app's own `sideband://` and `ss://`
+  `oldapp` scheme and IPv4. The app's own `sideband://` and `ss://`
   links, bare `host:port`, hostnames and IPv6 literals pasted into notes
   are exported verbatim. Redact any `scheme://` token, `host:port` and IPv6
   literals. `05-testing-app.md` requires this.
@@ -74,7 +74,7 @@ from the review.
 | Notices not shown | `ServerHome.test.tsx` (ban reason, rejoin failure, server error with wait, failed reason) | nothing shown |
 | `Lagged` skipped silently | `commands::tests::a_lagged_forwarder_resyncs_the_webview` | first item was the next event, no resync |
 | Export errors | `TestingPanel.test.tsx`, `DiagnosticsPanel.test.tsx` (an `ApiError` rejection) | "Check that Downloads is writable" |
-| Redaction | `report.test.ts` seeds `sideband://`, `ss://`, `socialspeak://`, `quic://`, `host:port`, `gaming-pc.local`, a hostname, bracketed and bare IPv6 with zone and port, IPv4 with port | `sideband://`, `ss://`, IPv6, host names and `host:port` exported; `quic://203.0.113.9:5781/path` became `quic://[redacted address]/path` |
+| Redaction | `report.test.ts` seeds `sideband://`, `ss://`, `oldapp://`, `quic://`, `host:port`, `gaming-pc.local`, a hostname, bracketed and bare IPv6 with zone and port, IPv4 with port | `sideband://`, `ss://`, IPv6, host names and `host:port` exported; `quic://203.0.113.9:5781/path` became `quic://[redacted address]/path` |
 | Unconfirmed: voice dock | `voice/store.test.ts` | dock hidden on any refresh error |
 
 Differences from the review:

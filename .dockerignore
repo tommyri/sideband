@@ -6,7 +6,7 @@ target
 **/dist
 **/target
 fuzz
-socialspeak-pins.json
+*-pins.json
 data
 logs
 recordings

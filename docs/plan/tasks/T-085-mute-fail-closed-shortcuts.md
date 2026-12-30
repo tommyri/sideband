@@ -118,7 +118,7 @@ unmute keeps the gate closed). Desktop
 while a history request stalls on an HTTPS port that never answers;
 mute/deafen toggles while `operations` is held). `PttArming` unit tests.
 Vitest `features/voice/api.test.ts`. `just check`, `cargo test` and clippy
-for `socialspeak-desktop`, and tsc, eslint, prettier and vitest from
+for `sideband-desktop`, and tsc, eslint, prettier and vitest from
 `apps/desktop` pass; the lockfile is unchanged.
 
 Hands-on checks in the installed app:

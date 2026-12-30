@@ -656,7 +656,7 @@ def reports(group, wide, offline):
             'schema.json': [
                 '{',
                 '    "$schema": "https://json-schema.org/draft/2020-12/schema",',
-                '    "$id": "https://socialspeak.local/schemas/voice-report-v1.json",',
+                '    "$id": "https://sideband.local/schemas/voice-report-v1.json",',
                 '    "title": "Sideband voice test report v1",',
                 '    "type": "object",',
                 '    "required": [',

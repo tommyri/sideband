@@ -81,7 +81,7 @@ impl World {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -1398,7 +1398,7 @@ async fn a_backup_restores_the_emoji_and_their_images() {
         .unpack(restored.path())
         .unwrap();
     let pool = Arc::new(
-        db::Pool::open(restored.path().join("socialspeak.db"))
+        db::Pool::open(restored.path().join("sideband.db"))
             .await
             .unwrap(),
     );

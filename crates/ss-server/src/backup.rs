@@ -46,7 +46,7 @@ pub struct Report {
     pub unflushed: Option<std::io::Error>,
 }
 
-/// Writes `socialspeak.db` and `attachments/` into `destination`, replacing
+/// Writes `sideband.db` and `attachments/` into `destination`, replacing
 /// the previous file only once the new one is complete and on disk.
 pub async fn write(pool: &Pool, data_dir: &Path, destination: &Path) -> Result<Report, Error> {
     std::fs::create_dir_all(folder(destination))?;
@@ -172,7 +172,7 @@ fn pack(
     header.set_size(u64::try_from(database.len()).unwrap_or(u64::MAX));
     header.set_mode(0o644);
     header.set_cksum();
-    builder.append_data(&mut header, "socialspeak.db", Cursor::new(database))?;
+    builder.append_data(&mut header, db::FILE, Cursor::new(database))?;
     // A directory walk would include uploads in progress and files still
     // waiting to be unlinked after expiry or administrative removal.
     let mut missing = Vec::new();

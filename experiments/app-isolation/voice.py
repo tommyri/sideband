@@ -18,7 +18,7 @@ os.makedirs(out, exist_ok=True)
 root = os.path.abspath('target/release')
 app = f'{root}/bundle/macos/Sideband Isolation Test.app'
 mac, dot = sys.platform == 'darwin', '.exe' if os.name == 'nt' else ''
-exe = f'{app}/Contents/MacOS/socialspeak-desktop' if mac else f'{root}/socialspeak-desktop{dot}'
+exe = f'{app}/Contents/MacOS/sideband-desktop' if mac else f'{root}/sideband-desktop{dot}'
 data, state, pins = f'{out}/server', f'{out}/users.txt', f'{out}/pins.json'
 TALKERS, USERS = 6, 9
 running = []

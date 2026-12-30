@@ -12,13 +12,13 @@ server.
 | [Message search](../message-search.md) | `GET /api/v1/search` and `GET /api/v1/recent-channels` |
 
 The schema itself is in
-[`crates/ss-proto/proto/socialspeak/v1/`](../../crates/ss-proto/proto/socialspeak/v1/).
+[`crates/ss-proto/proto/sideband/v1/`](../../crates/ss-proto/proto/sideband/v1/).
 If the protocol document and the schema disagree, the schema is what the
 server parses.
 
 ## The shape of a session
 
-1. Open a QUIC connection with ALPN `socialspeak/1` and datagram support, to
+1. Open a QUIC connection with ALPN `sideband/1` and datagram support, to
    the server's UDP port. Verify the certificate the way the desktop app does:
    a public certificate by hostname, or a self-signed one by its SHA-256
    fingerprint pinned on first use (§1 and security §3).

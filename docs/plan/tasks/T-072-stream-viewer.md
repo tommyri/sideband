@@ -58,7 +58,7 @@ roundtrip/reset and scheduling tests, audio-clock
 wrap/quantum regression, two-publisher QUIC demultiplexing and subscription
 cleanup, native aspect-fit tests. The macOS native smoke example rendered 296
 frames through VideoToolbox and wgpu without a webview:
-`cargo run -p socialspeak-desktop --example viewer_smoke`.
+`cargo run -p sideband-desktop --example viewer_smoke`.
 
 Remaining acceptance: installed Windows/Linux backend and window-control
 checks, two simultaneous native windows, real decoder/network interruption

@@ -193,7 +193,7 @@ fn eligible(pid: i32, bundle: &str, own: Option<&str>) -> bool {
     pid > 0
         && pid != std::process::id()
         && !bundle.is_empty()
-        && !belongs_to("com.socialspeak.desktop")
+        && !belongs_to("com.sideband.desktop")
         && !own.is_some_and(belongs_to)
 }
 
@@ -269,8 +269,8 @@ mod tests {
         assert!(!eligible(0, "com.example.Game", None));
         assert!(!eligible(-1, "com.example.Game", None));
         assert!(!eligible(other, "", None));
-        assert!(!eligible(other, "com.socialspeak.desktop", None));
-        assert!(!eligible(other, "com.socialspeak.desktop.helper", None));
+        assert!(!eligible(other, "com.sideband.desktop", None));
+        assert!(!eligible(other, "com.sideband.desktop.helper", None));
         assert!(!eligible(
             other,
             "com.test.build.helper",

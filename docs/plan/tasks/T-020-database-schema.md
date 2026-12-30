@@ -34,7 +34,7 @@ Business rules, HTTP, protocol.
 
 ## Notes from implementation
 
-- The database file is `data-dir/socialspeak.db`. `ss-server` applies migrations
+- The database file is `data-dir/sideband.db`. `ss-server` applies migrations
   before it listens. `--check-migrations` only compares the file with the
   embedded SQL: a missing file or a pending migration exits with an error, and
   a checksum mismatch does too. It does not apply SQL.
@@ -49,7 +49,7 @@ Business rules, HTTP, protocol.
 - Seeded roles use fixed ids: `@everyone` is 16 zero bytes ending in `01`
   (`EVERYONE_ROLE_ID`, `Permissions::EVERYONE`, position 0, `is_default`) and
   `Admin` ends in `02` (`ADMIN_ROLE_ID`, `Permissions::ADMINISTRATOR`,
-  position 1). `server_settings` starts as name `SocialSpeak`, empty
+  position 1). `server_settings` starts as name `Sideband`, empty
   description and icon, and `registration_mode=invite`.
 - Message and channel removal sets `deleted_at`. Pages skip deleted messages.
   `page_before` returns the newest `limit` visible rows older than the cursor,

@@ -1,6 +1,6 @@
 # Wire protocol v2
 
-Everything on one QUIC connection per client. ALPN `socialspeak/1`. Default
+Everything on one QUIC connection per client. ALPN `sideband/1`. Default
 port 443 (`ss_net::DEFAULT_PORT`): QUIC on UDP and REST over HTTPS on TCP.
 Both are configurable. A client uses one port number for both: 443 when the
 address has none, otherwise the port given, unless it is told a separate
@@ -173,7 +173,7 @@ behind the events in front of it, so the application keeps reading events
 while it awaits one; a client that stops reading is closed by the server as a
 slow consumer (code 2).
 
-## 3. Message schema (protobuf, `crates/ss-proto/proto/socialspeak/v1/*.proto`)
+## 3. Message schema (protobuf, `crates/ss-proto/proto/sideband/v1/*.proto`)
 
 Conventions: ids are `bytes` ULIDs (16 bytes); timestamps are `int64` Unix
 milliseconds; every request carries `request_id` (u32, client-chosen,

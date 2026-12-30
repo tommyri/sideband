@@ -15,7 +15,7 @@ use super::{Behavior, LoadOptions, Target, run};
 async fn bots_talk_post_churn_and_survive_a_reconnect_storm() {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
-        ss_server::db::Pool::open(dir.path().join("socialspeak.db"))
+        ss_server::db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

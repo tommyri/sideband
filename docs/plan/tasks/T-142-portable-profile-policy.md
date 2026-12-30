@@ -60,7 +60,7 @@ existing top-level JSON keys. No data migration or new UI is required.
 ## Verification
 
 On 14 December 2026, before extraction at `6665622`,
-`cargo test -p socialspeak-desktop --lib profile::` passed 50 tests.
+`cargo test -p sideband-desktop --lib profile::` passed 50 tests.
 The two opt-in tests using the operating system's credential store were
 ignored. Three roster cases moved to client core with their original names.
 

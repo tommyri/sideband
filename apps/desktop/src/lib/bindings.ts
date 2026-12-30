@@ -1,4 +1,4 @@
-// Rust owns these shapes. `cargo test -p socialspeak-desktop` regenerates and
+// Rust owns these shapes. `cargo test -p sideband-desktop` regenerates and
 // verifies the files in ./generated through ts-rs export tests.
 
 export type { ApiError } from './generated/ApiError'

@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
-import "socialspeak/v1/common.proto";
+import "sideband/v1/common.proto";
 
 // Reactions: members react to a message with an emoji.
 // Spec: docs/plan/02-protocol.md sections 3, 6 and 7.

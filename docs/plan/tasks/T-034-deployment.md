@@ -17,7 +17,7 @@ Installing on the VPS is one of: download a binary + systemd unit, or
 - `deploy/Dockerfile` (distroless/static, non-root, `/data` volume),
   `deploy/docker-compose.yml` with UDP+TCP 443 and the internal port bound to
   localhost.
-- `deploy/socialspeak.service` systemd unit (DynamicUser, StateDirectory,
+- `deploy/sideband.service` systemd unit (DynamicUser, StateDirectory,
   `AmbientCapabilities=CAP_NET_BIND_SERVICE`, hardening flags).
 - `deploy/README.md`: VPS quick start, firewall (UDP 443!), UDP buffer
   sysctls (`net.core.rmem_max`), TLS mode choice, backup/restore using
@@ -38,7 +38,7 @@ Kubernetes, multi-node.
 
 - Release workflow is `.github/workflows/release-server.yml`. Tags
   `server-v*` publish stripped `ss-server-<target>` binaries plus
-  `socialspeak.service`. `workflow_dispatch` builds the artifacts and
+  `sideband.service`. `workflow_dispatch` builds the artifacts and
   does not publish. `x86_64` uses `musl-gcc`. `aarch64` uses the musl.cc
   cross compiler because the bundled SQLite is C.
 - The image is `gcr.io/distroless/static-debian12:nonroot` (uid 65532)

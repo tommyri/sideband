@@ -40,7 +40,7 @@ impl Accounts {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -350,7 +350,7 @@ async fn authenticated_hello_answers_ping_and_requires_voice_for_video() {
     assert_eq!(welcome.resume_token.len(), 43);
     let snapshot = welcome.snapshot.expect("snapshot");
     assert_eq!(snapshot.channels.len(), 3);
-    assert_eq!(welcome.server_info.unwrap().name, "SocialSpeak");
+    assert_eq!(welcome.server_info.unwrap().name, "Sideband");
 
     let pong = command(&mut stream, 2, Msg::Ping(v1::Ping { sent_at: 42 })).await;
     let Event::Pong(pong) = pong.msg.unwrap() else {
@@ -429,7 +429,7 @@ async fn cli_prints_an_owner_invite_and_deletes_accounts() {
     };
     let code = owner_invite();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );
@@ -704,7 +704,7 @@ impl Quic {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );

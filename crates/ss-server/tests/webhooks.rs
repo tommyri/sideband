@@ -53,7 +53,7 @@ impl World {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -238,7 +238,7 @@ async fn expect_readable(world: &World, stream: &mut common::Stream, hook: &Hook
         hook,
         &json!({
             "ref": "refs/heads/main",
-            "repository": {"full_name": "acme/socialspeak"},
+            "repository": {"full_name": "acme/sideband"},
             "pusher": {"name": "ada"},
             "commits": [{"message": "fix the login form"}]
         }),
@@ -247,7 +247,7 @@ async fn expect_readable(world: &World, stream: &mut common::Stream, hook: &Hook
     assert_eq!(github.0, StatusCode::OK);
     let github_message = next_message(stream).await;
     assert!(
-        github_message.content.contains("acme/socialspeak"),
+        github_message.content.contains("acme/sideband"),
         "{}",
         github_message.content
     );

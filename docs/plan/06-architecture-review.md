@@ -176,7 +176,7 @@ Use these focused checks during implementation.
 | T-087, T-136 | Run `cargo test -p ss-input -p ss-client-core -p ss-audio --lib`. Test the native backends and remote listener separately. |
 | T-139 to T-141 | Run `cargo test -p ss-server --test welcome_bound -- --nocapture` and `cargo test -p ss-server --test client_core`. |
 | T-136, T-141 | Run `cargo test -p ss-server --test client_core two_minute_random_outages_leave_no_stuck_client_or_voice_tracks -- --ignored --exact` explicitly. The default suite skips it. |
-| T-142 | Run `cargo test -p ss-client-core --lib profile::` for the portable rules and `cargo test -p socialspeak-desktop --lib profile::` for persistence, backup, pairing and relay integration. |
+| T-142 | Run `cargo test -p ss-client-core --lib profile::` for the portable rules and `cargo test -p sideband-desktop --lib profile::` for persistence, backup, pairing and relay integration. |
 | T-143 | Run `pnpm run test:compact` in `apps/desktop` and repeat the join on installed builds with native credentials. |
 | T-145 | Run `cargo test -p ss-client-core --lib voice::` and `cargo test -p ss-server --test client_core --test revocation --test voice_session --test moderation`. |
 | T-146 | Run `cargo test -p ss-client-core --lib state::` and `cargo test -p ss-client-core --lib history` for overlapping pages, revocation and bounded retries. |

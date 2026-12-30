@@ -1,6 +1,6 @@
 {
   "productName": "Sideband Isolation Test",
-  "identifier": "com.socialspeak.isolationtest",
+  "identifier": "com.sideband.isolationtest",
   "app": {
     "windows": [
       {

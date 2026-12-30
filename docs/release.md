@@ -349,7 +349,7 @@ After alpha.10 is published, choose **Install and restart** on each machine.
 On the VPS, put the exact tag in the existing Compose environment, for example
 `SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.10`. Use your usual
 Compose files, service name and port overrides. The stock service uses
-`docker compose pull socialspeak` and `docker compose up -d socialspeak`.
+`docker compose pull sideband` and `docker compose up -d sideband`.
 If you pin by digest, replace the old digest with the verified alpha.10
 digest too. Reuse the existing data volume.
 
@@ -496,7 +496,7 @@ DMG. The app inside is notarized by the DMG submission, but the app ZIP and
 updater archive are not stapled, so their first launch needs Gatekeeper to reach
 Apple. This path has run here only with an ad-hoc identity, not with a real
 Developer ID or notarization.
-Keep the bundle identifier `com.socialspeak.desktop` and signing team stable to
+Keep the bundle identifier `com.sideband.desktop` (new after alpha.10) and signing team stable to
 preserve macOS permission identity. The existing hardened-runtime audio-input
 entitlement and microphone usage description are retained.
 
@@ -517,7 +517,7 @@ and the uninstaller inside them unsigned. So the build and the bundling are spli
 
 1. The Windows build job runs `tauri build --no-bundle` (through
    `build-test-desktop.mjs --no-bundle`) with no certificate and no environment.
-   It uploads `socialspeak-desktop.exe`, `build-info.json` and `SHA256SUMS` as
+   It uploads `sideband-desktop.exe`, `build-info.json` and `SHA256SUMS` as
    `sideband-unbundled-x86_64-pc-windows-msvc-<commit>`. That name is not a
    release asset: `publish` downloads only `sideband-test-*`.
 2. `windows-signing` runs on a fresh `windows-2025` runner in `desktop-signing`.
@@ -579,7 +579,7 @@ installer runs) and the executable inside the NSIS installer. Check those on a
 test machine after installing:
 
 ```powershell
-signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\socialspeak-desktop.exe"
+signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\sideband-desktop.exe"
 signtool verify /pa /v "$env:LOCALAPPDATA\Sideband\uninstall.exe"
 signtool verify /pa /v .\Sideband-X.Y.Z-windows-x64-setup.exe
 signtool verify /pa /v .\Sideband-X.Y.Z-windows-x64.msi

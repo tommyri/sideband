@@ -46,7 +46,7 @@ impl World {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
-            db::Pool::open(dir.path().join("socialspeak.db"))
+            db::Pool::open(dir.path().join("sideband.db"))
                 .await
                 .unwrap(),
         );
@@ -550,7 +550,7 @@ async fn cli_bans_unbans_and_grants_admin() {
         .strip_prefix("owner invite: ")
         .unwrap();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

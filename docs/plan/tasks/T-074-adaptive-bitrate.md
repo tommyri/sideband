@@ -4,7 +4,7 @@ Status: awaiting-acceptance
 Phase: 5
 Size: L
 Depends on: T-070, T-071, T-072, T-100
-Paths: `crates/ss-video/src/`, `crates/ss-server/src/media/streams.rs`, `crates/ss-proto/proto/socialspeak/v1/voice.proto`, `crates/ss-client-core/src/media/`, `apps/desktop/src-tauri/src/stream.rs`, `apps/desktop/src-tauri/src/viewer.rs`, `docs/protocol/`, `docs/self-hosting.md`
+Paths: `crates/ss-video/src/`, `crates/ss-server/src/media/streams.rs`, `crates/ss-proto/proto/sideband/v1/voice.proto`, `crates/ss-client-core/src/media/`, `apps/desktop/src-tauri/src/stream.rs`, `apps/desktop/src-tauri/src/viewer.rs`, `docs/protocol/`, `docs/self-hosting.md`
 
 ## Goal
 Streams stay smooth when someone's connection is weaker, without the

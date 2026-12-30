@@ -27,7 +27,7 @@ pub fn http_grant(quic: &quinn::Connection) -> Option<String> {
 }
 
 /// Negotiated application protocol, shared by every endpoint.
-pub const ALPN: &[u8] = b"socialspeak/1";
+pub const ALPN: &[u8] = b"sideband/1";
 /// Default server UDP port.
 pub const DEFAULT_PORT: u16 = 443;
 

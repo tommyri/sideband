@@ -86,7 +86,7 @@ fn choices(items: Vec<Source>, desktop: &Desktop) -> Choices {
             SourceKind::Window => {
                 let app = item.app.as_deref().unwrap_or("Window");
                 if desktop.own.contains(&item.id)
-                    || ["sideband", "socialspeak-desktop", "socialspeak"]
+                    || ["sideband", "sideband-desktop"]
                         .iter()
                         .any(|name| app.eq_ignore_ascii_case(name))
                 {

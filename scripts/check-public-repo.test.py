@@ -21,9 +21,9 @@ class Violation(unittest.TestCase):
 
     def test_pin_files_by_any_prefix_and_directory(self) -> None:
         self.assertFlagged("pins.json")
-        self.assertFlagged("socialspeak-pins.json")
         self.assertFlagged("sideband-pins.json")
-        self.assertFlagged("apps/cli/data/socialspeak-pins.json")
+        self.assertFlagged("sideband-pins.json")
+        self.assertFlagged("apps/cli/data/sideband-pins.json")
 
     def test_identity_and_session_files_anywhere(self) -> None:
         self.assertFlagged("data/sessions.json")

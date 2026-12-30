@@ -136,9 +136,9 @@ the app, naming the part that went back to the defaults.
 
 | System | Log folder |
 |---|---|
-| Windows | `%LOCALAPPDATA%\com.socialspeak.desktop\logs` |
-| macOS | `~/Library/Logs/com.socialspeak.desktop` |
-| Linux | `~/.local/share/com.socialspeak.desktop/logs` |
+| Windows | `%LOCALAPPDATA%\com.sideband.desktop\logs` |
+| macOS | `~/Library/Logs/com.sideband.desktop` |
+| Linux | `~/.local/share/com.sideband.desktop/logs` |
 
 You can also open it from **Diagnostics → Storage → Logs → Open folder**.
 
@@ -233,8 +233,8 @@ platform. To exercise the OS credential store as well, run this from a local
 checkout in a signed-in desktop session:
 
 ```sh
-cargo test -p socialspeak-desktop --lib restore_and_export_the_interoperability_fixture_with_system_credentials -- --ignored
-cargo test -p socialspeak-desktop --lib two_desktop_installations_pair_and_enroll_as_the_same_server_member -- --ignored
+cargo test -p sideband-desktop --lib restore_and_export_the_interoperability_fixture_with_system_credentials -- --ignored
+cargo test -p sideband-desktop --lib two_desktop_installations_pair_and_enroll_as_the_same_server_member -- --ignored
 ```
 
 The pairing check starts two isolated installations and a local HTTPS/QUIC relay. It verifies rejection, replacement, matching phrases and separate sessions with the same membership. The Mac and Windows CI jobs run it with their native credential stores.
@@ -313,7 +313,11 @@ Only install artifacts from a build/source you trust.
 | macOS 15+, Apple Silicon | Open the DMG and copy Sideband to Applications, or expand the app ZIP and move the app there. Quit an older copy first. | Test builds are ad-hoc signed, not notarized. Gatekeeper may require an explicit approval through System Settings → Privacy & Security. Do not disable Gatekeeper or reset TCC. |
 | Linux x64, Ubuntu 24.04 or compatible (experimental) | For packaging tests, use `sudo apt install ./<package>.deb` or mark the AppImage executable and run it. | [Secret Service](#test-linux-profiles), PipeWire, ALSA, WebKitGTK 4.1 and tray libraries must be available. Backup file restore and both package formats still need qualification. |
 
-The application identifier remains com.socialspeak.desktop across builds.
+The application identifier remains com.sideband.desktop across builds. Up to
+alpha.10 it was com.socialspeak.desktop: the first start of a newer version
+moves that data to the new folders, and macOS asks for the microphone, Input
+Monitoring and screen recording permissions again. An older version doesn't
+find the moved data, so don't go back to one.
 Install only one version at a time. Test and future production builds share
 application data; uninstalling the binary does not erase saved server/session
 data. The window close button can hide to tray; choose Quit to stop the app.

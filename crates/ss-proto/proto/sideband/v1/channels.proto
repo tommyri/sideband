@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package socialspeak.v1;
+package sideband.v1;
 
-import "socialspeak/v1/common.proto";
+import "sideband/v1/common.proto";
 
 // Channel tree and direct messages.
 // Spec: docs/plan/02-protocol.md section 3.

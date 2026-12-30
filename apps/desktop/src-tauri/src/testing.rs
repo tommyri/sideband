@@ -201,7 +201,7 @@ pub async fn export_test_report(
             .duration_since(UNIX_EPOCH)
             .map_err(error)?
             .as_nanos();
-        let path = folder.join(format!("socialspeak-report-{stamp}.zip"));
+        let path = folder.join(format!("sideband-report-{stamp}.zip"));
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)

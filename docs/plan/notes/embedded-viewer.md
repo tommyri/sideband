@@ -123,7 +123,7 @@ On an M4 Pro running macOS 27.0.1, build the debug example once, then run
 these four trials in the foreground on the same display.
 
 ```sh
-cargo build -p socialspeak-desktop --example viewer_smoke
+cargo build -p sideband-desktop --example viewer_smoke
 for mode in window child child window
 do
   target/debug/examples/viewer_smoke "$mode"

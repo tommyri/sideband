@@ -33,7 +33,7 @@ const BOUND_KIB: u64 = 64 * 1024;
 async fn stalled_downloads_keep_resident_memory_bounded() {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

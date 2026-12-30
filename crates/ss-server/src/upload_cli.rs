@@ -21,7 +21,7 @@ use std::{
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Directory containing the server's socialspeak.db.
+    /// Directory containing the server's sideband.db.
     #[arg(long, global = true, default_value_os_t = super::default_data_dir())]
     data_dir: PathBuf,
     #[command(subcommand)]
@@ -128,7 +128,7 @@ async fn channels(conn: &mut SqliteConnection) -> Result<Vec<Id>, db::Error> {
 }
 
 pub async fn run(args: Args) -> anyhow::Result<()> {
-    let path = args.data_dir.join("socialspeak.db");
+    let path = db::find(&args.data_dir)?;
     db::check(&path).await?;
     let action = match args.action {
         Action::Cleanup {
@@ -186,7 +186,7 @@ async fn commit(data_dir: &Path, change: &Change, token: &str) -> anyhow::Result
     lock.try_lock().context(
         "Stop the server and wait for backups or other cleanups to finish before confirming.",
     )?;
-    let pool = db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = db::Pool::open_in(data_dir).await?;
     let mut writer = pool.write().await;
     let mut tx = writer.begin_with("BEGIN IMMEDIATE").await?;
     let visible = channels(&mut tx).await?;

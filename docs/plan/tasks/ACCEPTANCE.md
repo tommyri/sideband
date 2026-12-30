@@ -142,7 +142,7 @@ with the server on the VPS.
 
 | Check | Task | macOS | Windows | Linux | Server / other |
 |---|---|---|---|---|---|
-| 200 sessions: DM rename, then 50 role moves (read-pool wait, CPU); 4,000 group DMs Hello time; slow write plus chat burst, `socialspeak_slow_disconnects` 0 | [T-091](T-091-dm-welcome-fanout-limits.md) | – | – | – | VPS open |
+| 200 sessions: DM rename, then 50 role moves (read-pool wait, CPU); 4,000 group DMs Hello time; slow write plus chat burst, `sideband_slow_disconnects` 0 | [T-091](T-091-dm-welcome-fanout-limits.md) | – | – | – | VPS open |
 | Load validation (2 h soak, 100 users with `perf`, worker threads, storms, UDP buffer errors, RSS); includes T-094's datagram latency rerun | [T-069](T-069-vps-load-validation.md) | – | – | – | VPS open |
 | Backup and restore with ownership recorded; renewal hook with a real certificate; `nginx -t` with `limit_req_zone` and `upstream` | [T-098](T-098-deploy-ci-hygiene.md) | – | – | – | VPS open |
 | Grafana/Prometheus dashboard imported into a running deployment | [T-063](T-063-diagnostics.md) | – | – | – | VPS open |
@@ -166,7 +166,7 @@ with the server on the VPS.
 | Signing credentials provisioned; fresh install and N→N+1 updater upgrade of every package | [T-057](T-057-packaging-updater.md) | open | open | open | GitHub |
 | Developer ID notarization `Accepted`; `spctl` and `stapler validate` pass on the DMG; Input Monitoring survives an update | [T-057](T-057-packaging-updater.md), [T-097](T-097-release-pipeline-gating.md) | open | – | – | – |
 | Update-enabled release dispatch with `WINDOWS_CERTIFICATE`: `windows-signing` passes, its in-job `signtool verify /pa` passes on both installers and the MSI's executable, and its log shows no `pnpm`, `cargo build` or `tauri build` | [T-111](T-111-windows-signing-job.md) | – | – | – | GitHub open |
-| `signtool verify /pa` on the installed `socialspeak-desktop.exe` and `uninstall.exe` (NSIS) and on both downloaded installers | [T-111](T-111-windows-signing-job.md) | – | open | – | – |
+| `signtool verify /pa` on the installed `sideband-desktop.exe` and `uninstall.exe` (NSIS) and on both downloaded installers | [T-111](T-111-windows-signing-job.md) | – | open | – | – |
 
 ## Custom emoji, emoji picker and reactions
 

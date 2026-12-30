@@ -113,7 +113,7 @@ async fn seed(guild: Guild) -> Seeded {
 async fn seed_rooms(guild: Guild, voices: usize) -> Seeded {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

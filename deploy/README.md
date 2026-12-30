@@ -12,14 +12,14 @@ Tags named `server-v*` carry `ss-server-x86_64-unknown-linux-musl` and
 
 ```sh
 sudo install -m 0755 ss-server-x86_64-unknown-linux-musl /usr/local/bin/ss-server
-sudo cp deploy/socialspeak.service /etc/systemd/system/socialspeak.service
+sudo cp deploy/sideband.service /etc/systemd/system/sideband.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now socialspeak
-sudo journalctl -u socialspeak -n 40
+sudo systemctl enable --now sideband
+sudo journalctl -u sideband -n 40
 ```
 
 The unit uses `DynamicUser` and stores the database under
-`/var/lib/socialspeak`. Optional overrides go in `/etc/socialspeak.env`
+`/var/lib/sideband`. Optional overrides go in `/etc/sideband.env`
 (`SS_SERVER_NAME`, `SS_PUBLIC_HOST`, `SS_TLS_MODE`, and the other `SS_*`
 keys from `config.toml`). The first start writes that config
 (`bind_quic` and `bind_http` both on port 443) and prints the owner invite
@@ -75,8 +75,8 @@ container on its own.
 For an optional local source build:
 
 ```sh
-docker build -f deploy/Dockerfile -t socialspeak:local .
-SIDEBAND_IMAGE=socialspeak:local docker compose -f deploy/docker-compose.yml up -d
+docker build -f deploy/Dockerfile -t sideband:local .
+SIDEBAND_IMAGE=sideband:local docker compose -f deploy/docker-compose.yml up -d
 ```
 
 To publish a new image, tag a commit on `main` as `server-vX.Y.Z` (matching the
@@ -100,7 +100,8 @@ For NGINX installed on Ubuntu, use `docker-compose.nginx.yml` **instead of**
 The NGINX variant keeps the same Compose service/data volume, publishes only UDP
 443 publicly, and exposes HTTPS on `127.0.0.1:8443` and metrics on localhost.
 Run it from the same checkout/project name as the original deployment to preserve
-the existing `deploy_socialspeak` volume. Do not use `down -v` during migration.
+the existing `deploy_sideband` volume. A server from alpha.10 or older has
+[another volume name](#from-alpha10-or-older). Do not use `down -v` during migration.
 
 1. Point `sideband.example.com` directly at the VPS. Ordinary HTTP-only CDN proxies
    cannot carry Sideband's QUIC traffic. Check that NGINX HTTP/3 or another service
@@ -202,7 +203,7 @@ QUIC drops bursts when the socket buffers stay at the kernel default.
 Set both directions and keep the setting across reboot:
 
 ```sh
-sudo tee /etc/sysctl.d/80-socialspeak.conf >/dev/null <<'EOF'
+sudo tee /etc/sysctl.d/80-sideband.conf >/dev/null <<'EOF'
 net.core.rmem_max = 2500000
 net.core.wmem_max = 2500000
 EOF
@@ -242,7 +243,7 @@ The issued leaf is used by both QUIC and HTTPS.
 ## Backup and restore
 
 `ss-server backup` is consistent while the server is running. The tar
-contains `socialspeak.db` and `attachments/`. It does not contain
+contains `sideband.db` and `attachments/`. It does not contain
 `config.toml` or `tls/` (the identity pinned clients trust); keep copies of
 those with the tar. It leaves out `thumbnails/`, a cache of preview images that
 the server fills again by itself.
@@ -290,59 +291,60 @@ can stay behind. The next backup into the same folder removes it.
 
 ### systemd
 
-The unit's dynamic user is named after the unit, `socialspeak`, and owns
-`/var/lib/socialspeak` (really `/var/lib/private/socialspeak`). Run backup
+The unit's dynamic user is named after the unit, `sideband`, and owns
+`/var/lib/sideband` (really `/var/lib/private/sideband`). Run backup
 and restore as that same user with `systemd-run`, so they share the running
 server's UID:
 
 ```sh
 sudo systemd-run --wait --pipe --collect \
-  --property=User=socialspeak \
+  --property=User=sideband \
   --property=DynamicUser=yes \
-  --property=StateDirectory=socialspeak \
+  --property=StateDirectory=sideband \
   --property=UMask=0077 \
-  /usr/local/bin/ss-server backup /var/lib/socialspeak/socialspeak.tar \
-  --data-dir /var/lib/socialspeak
+  /usr/local/bin/ss-server backup /var/lib/sideband/sideband.tar \
+  --data-dir /var/lib/sideband
 ```
 
 `systemd-run` returns the backup's own exit status. After 0 or 3, copy the file
-out. The copy is private, and an existing `socialspeak.tar` is replaced only
+out. The copy is private, and an existing `sideband.tar` is replaced only
 when it is complete:
 
 ```sh
-rm -f socialspeak.tar.new
-(umask 077 && sudo cat /var/lib/socialspeak/socialspeak.tar > socialspeak.tar.new) &&
-  mv socialspeak.tar.new socialspeak.tar &&
-  sudo rm /var/lib/socialspeak/socialspeak.tar
+rm -f sideband.tar.new
+(umask 077 && sudo cat /var/lib/sideband/sideband.tar > sideband.tar.new) &&
+  mv sideband.tar.new sideband.tar &&
+  sudo rm /var/lib/sideband/sideband.tar
 ```
 
-`User=socialspeak` matters. Without it the transient unit gets its own
+`User=sideband` matters. Without it the transient unit gets its own
 dynamic user, named after `run-u….service`, and systemd changes the owner of
 a `StateDirectory=` to the unit's user when the unit starts: the whole state
 directory would be chowned to that transient UID under the running server.
-If you renamed the unit file, use its name instead of `socialspeak`.
+If you renamed the unit file, use its name instead of `sideband`.
 
 Restore only while the server is stopped. The tar is streamed on standard
 input, and `tar` runs as the service user, so every restored file belongs to
-it (a root `tar` would leave `socialspeak.db` owned by root, and the server
-could not write it). The WAL files are removed first so SQLite does not
-replay them over the snapshot:
+it (a root `tar` would leave `sideband.db` owned by root, and the server
+could not write it). The current database is removed first, with its WAL files,
+so SQLite does not replay them over the snapshot. Backups made by alpha.10 and
+older name the database `socialspeak.db`; the server renames it when it starts:
 
 ```sh
-sudo systemctl stop socialspeak
+sudo systemctl stop sideband
 sudo systemd-run --wait --pipe --collect \
-  --property=User=socialspeak \
+  --property=User=sideband \
   --property=DynamicUser=yes \
-  --property=StateDirectory=socialspeak \
+  --property=StateDirectory=sideband \
   --property=UMask=0077 \
-  /bin/sh -c 'cd /var/lib/socialspeak && rm -f socialspeak.db-wal socialspeak.db-shm && exec tar -xf -' \
-  < socialspeak.tar
-sudo systemctl start socialspeak
+  /bin/sh -c 'cd /var/lib/sideband && rm -f sideband.db* socialspeak.db* && exec tar -xf -' \
+  < sideband.tar
+sudo systemctl start sideband
 ```
 
 If a restore was already extracted as root, give the files back to the
 directory's owner while the server is stopped:
-`sudo chown -R --reference=/var/lib/private/socialspeak /var/lib/private/socialspeak`.
+`sudo chown -R --reference=/var/lib/private/sideband /var/lib/private/sideband`.
 
 A backup made with status 3 restores the same way. The server starts, and
 messages keep their text and file names. Downloading a missing file answers
@@ -353,18 +355,18 @@ messages keep their text and file names. Downloading a missing file answers
 While the container is up:
 
 ```sh
-docker compose -f deploy/docker-compose.yml exec socialspeak \
-  /ss-server backup /data/socialspeak.tar --data-dir /data
+docker compose -f deploy/docker-compose.yml exec sideband \
+  /ss-server backup /data/sideband.tar --data-dir /data
 ```
 
 `docker compose exec` returns the backup's own exit status. In a scheduled job
 without a terminal, use `exec -T`. After 0 or 3, copy the file out:
 
 ```sh
-rm -f socialspeak.tar.new
-docker compose -f deploy/docker-compose.yml cp socialspeak:/data/socialspeak.tar ./socialspeak.tar.new &&
-  chmod 600 socialspeak.tar.new &&
-  mv socialspeak.tar.new socialspeak.tar
+rm -f sideband.tar.new
+docker compose -f deploy/docker-compose.yml cp sideband:/data/sideband.tar ./sideband.tar.new &&
+  chmod 600 sideband.tar.new &&
+  mv sideband.tar.new sideband.tar
 ```
 
 The copy in the volume stays until the next backup replaces it. The image
@@ -372,13 +374,13 @@ has no shell or `tar`, so restore through a throwaway container that mounts
 the same volume and runs as the server's uid 65532:
 
 ```sh
-docker compose -f deploy/docker-compose.yml stop socialspeak
+docker compose -f deploy/docker-compose.yml stop sideband
 docker run --rm -i --network none --user 65532:65532 \
-  --volumes-from "$(docker compose -f deploy/docker-compose.yml ps -aq socialspeak)" \
+  --volumes-from "$(docker compose -f deploy/docker-compose.yml ps -aq sideband)" \
   alpine:3.22 \
-  sh -c 'cd /data && rm -f socialspeak.db-wal socialspeak.db-shm && exec tar -xf -' \
-  < socialspeak.tar
-docker compose -f deploy/docker-compose.yml start socialspeak
+  sh -c 'cd /data && rm -f sideband.db* socialspeak.db* && exec tar -xf -' \
+  < sideband.tar
+docker compose -f deploy/docker-compose.yml start sideband
 ```
 
 Use `-f deploy/docker-compose.nginx.yml` throughout for the NGINX variant.
@@ -390,7 +392,7 @@ Migrations run on the next start.
 ### Binary
 
 Replace `/usr/local/bin/ss-server`, then
-`sudo systemctl restart socialspeak`. An existing `config.toml` is never
+`sudo systemctl restart sideband`. An existing `config.toml` is never
 rewritten: one written by an older `init` keeps `bind_http = "0.0.0.0:4430"`.
 Move it to 443 or keep telling clients that HTTPS port; see
 [upgrading from an older release](../docs/self-hosting.md#3-ports).
@@ -442,6 +444,45 @@ By hand: take a [backup](#backup-and-restore), set `SIDEBAND_IMAGE` in `.env`,
 then run `docker compose -f deploy/docker-compose.yml pull` and
 `docker compose -f deploy/docker-compose.yml up -d`. The volume keeps the
 database.
+
+### From alpha.10 or older
+
+These files used the product's old name, `socialspeak`, for the service and
+its data. The server renames its database by itself on the first start, but the
+service and the folder or volume have to be moved once. If you use your own unit
+or Compose file, you can keep its names and skip this section. Take a
+[backup](#backup-and-restore) first. An older server can't use the database
+afterwards; to go back, restore the backup.
+
+For systemd, with the new `ss-server` in `/usr/local/bin`:
+
+```sh
+sudo systemctl disable --now socialspeak
+sudo mv /var/lib/private/socialspeak /var/lib/private/sideband
+sudo rm /var/lib/socialspeak /etc/systemd/system/socialspeak.service
+[ ! -e /etc/socialspeak.env ] || sudo mv /etc/socialspeak.env /etc/sideband.env
+sudo cp deploy/sideband.service /etc/systemd/system/sideband.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now sideband
+```
+
+If `config.toml` or `sideband.env` names files under `/var/lib/socialspeak`,
+change those paths before the last command.
+
+For Docker Compose, in the updated checkout and with the new version set in
+`SIDEBAND_IMAGE`. This copies the data and leaves the old volume as it was:
+
+```sh
+docker compose -f deploy/docker-compose.yml down --remove-orphans
+docker compose -f deploy/docker-compose.yml create
+docker run --rm --network none -v deploy_socialspeak:/from:ro -v deploy_sideband:/to \
+  alpine:3.22 cp -a /from/. /to/
+docker compose -f deploy/docker-compose.yml up -d
+```
+
+Without the copy the server starts empty. The volume names begin with the
+Compose project, `deploy` unless you chose another. Once the server works,
+remove the old volume with `docker volume rm deploy_socialspeak`.
 
 ## Next to TeamSpeak
 

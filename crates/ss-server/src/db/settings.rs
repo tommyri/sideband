@@ -302,7 +302,7 @@ mod tests {
         let mut conn = db.write().await;
         assert_eq!(
             get(&mut conn, NAME).await.unwrap().unwrap().value,
-            "SocialSpeak"
+            "Sideband"
         );
         assert_eq!(
             get(&mut conn, DESCRIPTION).await.unwrap().unwrap().value,

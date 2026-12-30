@@ -1,7 +1,7 @@
 # Standalone alternative to docker-compose.yml, for host-installed NGINX.
 # Use this file alone so Docker does not also publish public TCP 443.
 services:
-  socialspeak:
+  sideband:
     image: ${SIDEBAND_IMAGE:-ghcr.io/tommyri/sideband-server:0.1.3}
     restart: unless-stopped
     command: ["run", "--data-dir", "/data"]
@@ -35,11 +35,11 @@ services:
       - "127.0.0.1:8443:443/tcp"
       - "127.0.0.1:9101:9101/tcp"
     volumes:
-      - socialspeak:/data
+      - sideband:/data
       - /etc/sideband/tls:/certificates:ro
     ulimits:
       nofile:
         soft: 65536
         hard: 65536
 volumes:
-  socialspeak:
+  sideband:

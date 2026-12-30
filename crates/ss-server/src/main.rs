@@ -75,7 +75,7 @@ enum Command {
     Backup {
         /// Destination tar path. A complete new file replaces an existing one.
         path: PathBuf,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -111,7 +111,7 @@ enum Command {
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
-    /// Exit non-zero unless `data-dir/socialspeak.db` already has every
+    /// Exit non-zero unless `data-dir/sideband.db` already has every
     /// embedded migration. Does not apply SQL and does not listen.
     CheckMigrations {
         #[arg(long, default_value_os_t = default_data_dir())]
@@ -145,7 +145,7 @@ enum InviteAction {
         /// Rotate the owner bootstrap code.
         #[arg(long)]
         owner: bool,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -155,7 +155,7 @@ enum InviteAction {
 enum UserAction {
     /// Print every username.
     List {
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -168,7 +168,7 @@ enum UserAction {
         /// Name on this server. Matching is case-insensitive.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -180,7 +180,7 @@ enum UserAction {
         /// Reason stored on the ban and the audit row.
         #[arg(long)]
         reason: Option<String>,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -189,7 +189,7 @@ enum UserAction {
         /// Login name. Matching is case-insensitive.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -198,7 +198,7 @@ enum UserAction {
         /// Local account username.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
         #[command(subcommand)]
@@ -230,7 +230,7 @@ enum SessionsAction {
         /// Login name. Matching is case-insensitive.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -246,7 +246,7 @@ enum SessionsAction {
         /// End every session of the account.
         #[arg(long)]
         all: bool,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -267,13 +267,13 @@ enum BotAction {
         /// only those its roles also grant.
         #[arg(long, default_value = "VIEW_CHANNEL,SEND_MESSAGES")]
         scopes: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
     /// Print every bot, its scopes and whether it has a live token.
     List {
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -286,7 +286,7 @@ enum BotAction {
         /// Permission names for the new token, comma-separated.
         #[arg(long, default_value = "VIEW_CHANNEL,SEND_MESSAGES")]
         scopes: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -295,7 +295,7 @@ enum BotAction {
         /// The bot's username.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -308,7 +308,7 @@ enum RoleAction {
         /// Login name. Matching is case-insensitive.
         #[arg(long)]
         username: String,
-        /// Directory containing `socialspeak.db`.
+        /// Directory containing `sideband.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
@@ -386,7 +386,7 @@ fn run() -> anyhow::Result<u8> {
 async fn start() -> anyhow::Result<u8> {
     match Args::parse().command {
         Command::ReindexSearch { data_dir } => {
-            let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+            let pool = ss_server::db::Pool::open_in(&data_dir).await?;
             let mut writer = pool.write().await;
             ss_server::db::search::reindex(&mut writer).await?;
             println!("message search index rebuilt");
@@ -437,12 +437,12 @@ async fn start() -> anyhow::Result<u8> {
         }
         Command::PreviewEmojiMigration { data_dir } => {
             let report =
-                ss_server::db::emoji_upgrade::preview(&data_dir.join("socialspeak.db")).await?;
+                ss_server::db::emoji_upgrade::preview(&ss_server::db::find(&data_dir)?).await?;
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::CheckMigrations { data_dir } => {
             stderr_logs();
-            let database_path = data_dir.join("socialspeak.db");
+            let database_path = ss_server::db::find(&data_dir)?;
             ss_server::db::check(&database_path).await?;
             tracing::info!(path = %database_path.display(), "migrations are current");
         }
@@ -514,7 +514,7 @@ async fn user(action: UserAction) -> anyhow::Result<()> {
             data_dir,
             action,
         } => {
-            let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+            let pool = ss_server::db::Pool::open_in(&data_dir).await?;
             match action {
                 DeviceAction::List => {
                     for device in ss_server::auth::list_profile_devices(&pool, &username).await? {
@@ -533,7 +533,7 @@ async fn user(action: UserAction) -> anyhow::Result<()> {
 }
 
 async fn list_users(data_dir: PathBuf) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     let mut conn = pool.write().await;
     for user in ss_server::db::users::list(&mut conn).await? {
         println!("{}", user.username);
@@ -545,7 +545,7 @@ async fn create_owner_invite(owner: bool, data_dir: PathBuf) -> anyhow::Result<(
     if !owner {
         anyhow::bail!("pass --owner to create the bootstrap invite");
     }
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     match ss_server::auth::create_owner_invite(&pool).await {
         Ok(code) => {
             // stdout only: the code grants Admin and must not reach log files.
@@ -560,21 +560,21 @@ async fn create_owner_invite(owner: bool, data_dir: PathBuf) -> anyhow::Result<(
 }
 
 async fn ban_user(data_dir: PathBuf, username: &str, reason: Option<String>) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     ss_server::handlers::ban_account(&pool, username, reason.as_deref()).await?;
     println!("banned {username}");
     Ok(())
 }
 
 async fn unban_user(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     ss_server::handlers::unban_account(&pool, username).await?;
     println!("unbanned {username}");
     Ok(())
 }
 
 async fn grant_admin(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     if ss_server::handlers::grant_admin(&pool, username).await? {
         println!("admin granted");
     } else {
@@ -584,7 +584,7 @@ async fn grant_admin(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
 }
 
 async fn delete_user(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     let deleted = ss_server::handlers::delete_account(&pool, username).await?;
     println!("deleted {username} ({})", deleted.id);
     println!(
@@ -617,7 +617,7 @@ async fn user_sessions(action: SessionsAction) -> anyhow::Result<()> {
 }
 
 async fn list_sessions(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     let sessions = match ss_server::auth::list_sessions(&pool, username).await {
         Err(ss_server::auth::Error::NotFound) => anyhow::bail!("no account named {username}"),
         other => other?,
@@ -647,7 +647,7 @@ async fn revoke_sessions(
                 .map_err(|_| anyhow::anyhow!("--id must be a session id from `user sessions list`"))
         })
         .transpose()?;
-    let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
+    let pool = ss_server::db::Pool::open_in(&data_dir).await?;
     match ss_server::auth::revoke_sessions(&pool, username, session).await {
         Ok(ended) => {
             println!("{ended} session(s) ended");
@@ -662,9 +662,7 @@ async fn revoke_sessions(
 
 async fn bot(action: BotAction) -> anyhow::Result<()> {
     use ss_server::handlers::bots;
-    let open = |data_dir: PathBuf| async move {
-        ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await
-    };
+    let open = |data_dir: PathBuf| async move { ss_server::db::Pool::open_in(&data_dir).await };
     match action {
         BotAction::Create {
             username,
@@ -758,8 +756,7 @@ fn utc(at: ss_core::Timestamp) -> String {
 
 /// The unauthenticated T-016 voice spike, until Ctrl-C.
 async fn spike(data_dir: PathBuf, bind: SocketAddr) -> anyhow::Result<()> {
-    let database_path = data_dir.join("socialspeak.db");
-    let database = ss_server::db::Pool::open(&database_path).await?;
+    let database = ss_server::db::Pool::open_in(&data_dir).await?;
     tracing::info!(path = %database.path().display(), "database ready");
     if let Some(code) = ss_server::auth::ensure_owner_invite(&database).await? {
         // stdout only: the code grants Admin and must not reach log files.

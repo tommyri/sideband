@@ -8,7 +8,7 @@ srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),H); threading.Thread(target=
 if os.path.exists(out): os.remove(out)
 mac=sys.platform=='darwin'
 app=os.path.abspath('target/release/bundle/macos/Sideband Isolation Test.app')
-exe=app+'/Contents/MacOS/socialspeak-desktop' if mac else os.path.abspath('target/release/socialspeak-desktop'+('.exe' if os.name=='nt' else ''))
+exe=app+'/Contents/MacOS/sideband-desktop' if mac else os.path.abspath('target/release/sideband-desktop'+('.exe' if os.name=='nt' else ''))
 if not os.path.exists(exe): sys.exit('missing '+exe)
 own={k:v for k,v in os.environ.items() if k.startswith('SPIKE_')}
 own.update(SPIKE_OUT=os.path.abspath(out),SPIKE_PORT=str(srv.server_port),SPIKE_PHASES=phases)

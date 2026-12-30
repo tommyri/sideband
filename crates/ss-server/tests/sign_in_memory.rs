@@ -30,7 +30,7 @@ const BOUND_KIB: u64 = 10 * 1024;
 async fn peers_that_do_not_sign_in_hold_little_memory() {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
-        db::Pool::open(dir.path().join("socialspeak.db"))
+        db::Pool::open(dir.path().join("sideband.db"))
             .await
             .unwrap(),
     );

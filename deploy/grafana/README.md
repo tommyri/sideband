@@ -1,16 +1,20 @@
 # Server diagnostics
 
-Import `socialspeak.json` in Grafana and choose your Prometheus datasource.
+Import `sideband.json` in Grafana and choose your Prometheus datasource.
 The dashboard uses the server's existing T-032 metrics; no client telemetry or
 per-user labels are added. Each time series preserves the `instance` label.
 Rates use a five-minute window. DB latency is writer-lock time, not end-to-end
 request latency; low traffic may yield no percentile rather than a zero.
 
+Every metric name starts with `sideband_`. Servers up to alpha.10 used another
+prefix, so import this dashboard again after upgrading and update any alerts
+or queries of your own. Earlier samples keep their old names.
+
 Scrape the internal listener from a Prometheus agent on the server host:
 
 ```yaml
 scrape_configs:
-  - job_name: socialspeak
+  - job_name: sideband
     scrape_interval: 10s
     static_configs:
       - targets: ['127.0.0.1:9101']
@@ -25,7 +29,7 @@ Inspect individual live QUIC paths on the server host:
 ```sh
 ss-server conn list --data-dir ./data
 # Docker Compose deployment:
-docker compose -f deploy/docker-compose.yml exec socialspeak /ss-server conn list --data-dir /data
+docker compose -f deploy/docker-compose.yml exec sideband /ss-server conn list --data-dir /data
 ```
 
 The command loads the same config/env overrides as `run` and reads only

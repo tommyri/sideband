@@ -3,11 +3,11 @@
 # to one built from this checkout, and through the ways an upgrade can fail.
 #
 # UPGRADE_TEST_NEW is the image built from this checkout (deploy/smoke.sh
-# leaves socialspeak:smoke). UPGRADE_TEST_OLD must be an older version.
+# leaves sideband:smoke). UPGRADE_TEST_OLD must be an older version.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-new_image="${UPGRADE_TEST_NEW:-socialspeak:smoke}"
+new_image="${UPGRADE_TEST_NEW:-sideband:smoke}"
 old_image="${UPGRADE_TEST_OLD:-ghcr.io/tommyri/sideband-server:0.1.4-alpha.9}"
 port="${UPGRADE_TEST_PORT:-4455}"
 # Nothing listens there, so pulls fail at once and the local images are used.

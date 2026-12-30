@@ -161,7 +161,7 @@ No files in `voice/` or the desktop frontend changed.
 
 `just check` passes; the known flaky
 `webhook_management_lists_metadata_and_revokes_the_created_url` failed in
-one run and passed in the rerun. `cargo clippy -p socialspeak-desktop
+one run and passed in the rerun. `cargo clippy -p sideband-desktop
 --all-targets -- -D warnings` passes. The ignored two-minute chaos test
 passes. An earlier draft failed it with 6–7 cycles: the close code was read
 after the client's own `close`, which replaces the peer's reason, so the
