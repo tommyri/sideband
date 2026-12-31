@@ -128,7 +128,7 @@
   gap: 8px;
 }
 .sound-packs > .button {
-  margin: 12px 0 6px;
+  margin: 12px 8px 6px 0;
 }
 .sound-row:has(small) {
   padding-block: 4px;
