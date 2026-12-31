@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 // Dependencies and build settings can affect every check, wherever they are.
 const everything = /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?)$|(^|\/)\.cargo\//
 
-const unrelated = ['docs/', 'apps/desktop/', 'examples/', 'experiments/', 'fuzz/']
+const unrelated = ['docs/', 'apps/desktop/', 'examples/', 'experiments/', 'fuzz/', 'website/']
 
 // `unaffectedBy` lists folders outside the check's own code and dependencies.
 // scripts/ci-scope.test.mjs compares it with the crates' manifests.

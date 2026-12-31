@@ -1,0 +1,128 @@
+---
+title: Install with Docker Compose
+description: Start a Sideband server with Docker Compose, from an empty Linux machine.
+sidebar:
+  label: Docker Compose
+---
+
+You need Docker Engine with Docker Compose 2.24 or later. Check with `docker compose version`. These steps put everything in `/opt/sideband`.
+
+:::note[Is port 443 free?]
+Run `sudo ss -lntup 'sport = :443'`. If it lists a web server, follow [Behind NGINX](/docs/server/nginx/) or [use another port](/docs/server/network/#use-another-port).
+:::
+
+## 1. Get the files
+
+```sh
+sudo mkdir -p /opt/sideband
+cd /opt/sideband
+base=https://raw.githubusercontent.com/tommyri/sideband/v@VERSION@/deploy
+sudo curl -fsSLO $base/docker-compose.yml
+sudo curl -fsSL --output-dir /usr/local/bin -O $base/sideband-admin -O $base/sideband-backup
+sudo chmod 755 /usr/local/bin/sideband-admin /usr/local/bin/sideband-backup
+```
+
+You now have three files. All of them are short, so read them first if you like:
+
+- `docker-compose.yml` runs the server.
+- `sideband-admin` runs [server commands](/docs/server/commands/) for you, so you don't type long `docker compose exec` lines.
+- `sideband-backup` makes and restores [backups](/docs/server/backups/).
+
+<details>
+<summary>docker-compose.yml</summary>
+
+```yaml title="/opt/sideband/docker-compose.yml"
+@FILE deploy/docker-compose.yml@
+```
+
+</details>
+
+## 2. Allow large UDP buffers
+
+Linux gives UDP sockets small buffers, and QUIC then loses packets in bursts. Raise the limit on the host:
+
+```sh
+sudo tee /etc/sysctl.d/80-sideband.conf >/dev/null <<'EOF'
+net.core.rmem_max = 2500000
+net.core.wmem_max = 2500000
+EOF
+sudo sysctl --system
+```
+
+## 3. Choose a certificate
+
+Without any settings the server makes its own certificate, and that works well for a group of friends: an invitation carries the server's identity, so the app knows it reached the right one.
+
+If you have a domain name that points at this machine, use a public certificate instead. Then invitations also open in a browser. Create the settings file before the first start:
+
+```sh
+sudo tee /opt/sideband/sideband.env >/dev/null <<'EOF'
+SS_SERVER_NAME=The Cabin
+SS_PUBLIC_HOST=voice.example.com
+SS_TLS_MODE=acme
+SS_ACME_EMAIL=you@example.com
+SS_TLS_CHALLENGE=tls-alpn-01
+EOF
+```
+
+This gets a certificate from Let's Encrypt over TCP 443 and renews it by itself. [Certificates](/docs/server/certificates/) explains the choice. **Decide before you invite people.** The app refuses a server whose self-made certificate changes, so switching later means a new address, and with it [new accounts](/docs/server/#pick-an-address-you-can-keep) for everyone.
+
+## 4. Open the firewall
+
+Open **UDP 443** and **TCP 443** in your hosting provider's firewall.
+
+Docker's published ports go around `ufw` and similar host firewalls, so a `ufw` rule neither opens nor closes them. More in [Network and ports](/docs/server/network/).
+
+## 5. Start it
+
+```sh
+sudo docker compose up -d --wait
+sudo docker compose logs
+```
+
+`--wait` returns when the server answers. The log has the two lines that you need next:
+
+```text
+owner invite: BxlkrMSCu-WzVBW_3OlHrA
+fingerprint: 85183d57fc13e87ffe605ada3b89b24a777995a5c553060c6c127e92b1db540b
+```
+
+Whoever uses the owner invite becomes the administrator, so keep it to yourself. With Let's Encrypt the fingerprint is empty on the first start, until the certificate arrives a few seconds later.
+
+Check it from another machine:
+
+```sh
+curl -k https://voice.example.com/api/v1/server
+```
+
+It answers with the server's name and fingerprint. That proves TCP works. UDP is proved when the app connects.
+
+**Next: [claim the server and invite people](/docs/server/first-steps/).**
+
+## Everyday Compose commands
+
+Run these in `/opt/sideband`:
+
+| To | Run |
+|---|---|
+| Follow the log | `sudo docker compose logs -f` |
+| See if it's healthy | `sudo docker compose ps` |
+| Apply a changed `sideband.env` | `sudo docker compose up -d --wait` |
+| Restart it, for example after editing `config.toml` | `sudo docker compose restart` |
+| Stop it | `sudo docker compose stop` |
+
+:::danger
+`docker compose down -v` deletes the volume with every message and upload. Plain `down` keeps it.
+:::
+
+## What the container may do
+
+The server runs as user 65532 without any Linux capabilities, can't gain new privileges and has a read-only file system. It can only write to its volume and to `/tmp`. The image has no shell.
+
+To pin the exact image instead of a version, put its digest in `/opt/sideband/.env`:
+
+```sh
+SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:@VERSION@@sha256:…
+```
+
+To check where an image was built, see [Verify a download](/docs/server/upgrades/#verify-a-download).

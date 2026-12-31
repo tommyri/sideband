@@ -1,0 +1,96 @@
+---
+title: Run your own server
+description: What a Sideband server is made of, what it needs, and which guide to follow.
+sidebar:
+  label: Overview
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+A Sideband server is one program with one data folder. There's no separate database, media server or message queue to run. You start it, send your friends an invitation, and keep a backup.
+
+These guides assume that you're comfortable with a Linux terminal, DNS and a firewall.
+
+## Choose how to install it
+
+<CardGrid>
+  <LinkCard title="Docker Compose" href="/docs/server/docker/" description="One container and one volume. A script handles upgrades and rolls back if one fails." />
+  <LinkCard title="Binary and systemd" href="/docs/server/systemd/" description="One static file and a locked-down service. No Docker, no dependencies." />
+</CardGrid>
+
+Both run the same server and use the same settings, commands and backups, so you can [switch later](/docs/server/moving/). If NGINX already uses TCP 443 on the machine, do one of these with the changes in [Behind NGINX](/docs/server/nginx/).
+
+## What you need
+
+| | |
+|---|---|
+| **System** | Linux on x86_64 or arm64. The distribution doesn't matter. |
+| **Network** | **UDP 443** and **TCP 443** open to everyone who should connect. Another port works too. |
+| **Memory** | Little. In our load tests the server used about 27 MiB with 25 people connected and 37 MiB with 100. |
+| **CPU** | One small core. The server passes sound and video on without decoding it. |
+| **Disk** | Whatever people upload. Files are kept for 7 days unless you [change that](/docs/server/storage/). |
+| **Domain name** | Optional, but worth it. It lets you move the server later, use a public certificate and send invitation links that open in a browser. |
+
+:::caution[UDP is required]
+Everything live goes over QUIC, which is UDP. There's no TCP fallback. HTTP proxies and tunnels, such as Cloudflare's normal proxy, can't carry it. The server needs an address that people reach directly.
+:::
+
+### Bandwidth for screen sharing
+
+Voice needs little. Screen sharing is what fills a connection, because the server sends a separate copy to each viewer. Plan upload for the busiest moment:
+
+| Quality | Upload for each viewer, at most |
+|---|---|
+| 720p, 30 fps | 2 Mb/s |
+| 1080p, 30 fps | 4 Mb/s |
+| 1080p, 60 fps | 8 Mb/s |
+
+Ten people watching one 1080p30 game need up to 40 Mb/s of upload from the server. A mostly still desktop uses about a quarter of that. The number of viewers isn't limited. When a viewer's connection can't keep up, they get a smaller picture instead.
+
+### How many people
+
+One server accepts up to 256 connections at a time, and up to 32 from one IP address. The load tests above went up to 100 people, on one machine. Sideband is made for groups of friends, not for thousands.
+
+## Pick an address you can keep
+
+:::danger[The address is part of every account]
+The app makes each member's key for one exact address and port. If people later connect to **another name, IP address or port**, they come as new members, without their roles, direct messages or old name. That's true even if it's the same server with the same data.
+:::
+
+So decide this before you invite anyone:
+
+- **Use a domain name, not an IP address.** You can point a name at a new machine. A free dynamic DNS name works too.
+- **Use port 443 if it's free,** and don't change the port later.
+- **Give everyone the same address,** also people on the same network as the server.
+
+## How it fits together
+
+| Part | Where | Public |
+|---|---|---|
+| Voice, video, chat and sign-in | QUIC on UDP 443 | Yes |
+| History, uploads and invitation pages | HTTPS on TCP 443 | Yes |
+| Health, metrics and connection list | Plain HTTP on `127.0.0.1:9101` | **Never** |
+| Everything it stores | One data folder | |
+
+The data folder is `/data` in the container and `/var/lib/sideband` with systemd:
+
+| Path | What it is | In a backup |
+|---|---|---|
+| `sideband.db` | Accounts, channels, roles, messages and settings (SQLite) | Yes |
+| `attachments/` | Uploaded files, custom emoji and pictures | Yes |
+| `config.toml` | [Settings](/docs/server/configuration/) read when the server starts | Yes |
+| `tls/` | The certificate and its private key | Yes |
+| `attachment.key` | Signs download links, which last 10 minutes. Created again if it's missing. | Not needed |
+| `thumbnails/` | Cached preview images | Not needed |
+| `logs/` | One log file a day | No |
+
+## Versions
+
+Sideband is an early alpha. **The app and the server must run the same version** until the first stable release, so tell people when you upgrade. These guides describe the newest version.
+
+## The order that works
+
+1. Install with [Docker Compose](/docs/server/docker/) or [systemd](/docs/server/systemd/).
+2. [Claim the server and invite people](/docs/server/first-steps/).
+3. Turn on [daily backups](/docs/server/backups/). Do this before people move in.
+4. Go through the [security checklist](/docs/server/security/).

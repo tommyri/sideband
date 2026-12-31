@@ -180,10 +180,6 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
         run: node scripts/release-desktop.mjs stage release-input "$RUNNER_TEMP/release"
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/release/assets/*
       - name: Download smoke-tested server binaries
         if: inputs.alpha
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -191,6 +187,20 @@ jobs:
           pattern: ss-server-*
           path: dist
           merge-multiple: true
+      # Servers without Docker install these. Attested with the installers below.
+      - name: Add server downloads
+        if: inputs.alpha
+        run: |
+          assets="$RUNNER_TEMP/release/assets"
+          cp dist/ss-server-x86_64-unknown-linux-musl dist/ss-server-aarch64-unknown-linux-musl \
+            deploy/sideband.service deploy/sideband-admin deploy/sideband-backup "$assets/"
+          cd "$assets"
+          sha256sum ss-server-*-linux-musl sideband.service sideband-admin sideband-backup > ss-server-SHA256SUMS
+          cat ss-server-SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/assets/*
       - name: Publish versioned alpha image
         if: inputs.alpha
         id: image
