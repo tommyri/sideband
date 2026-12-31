@@ -7,7 +7,7 @@ The server is running and the log shows an owner invite. Now claim it.
 
 ## Claim the server
 
-1. Install the [Sideband app](/#download), in the same version as the server.
+1. Install the [Sideband app](/download/), in the same version as the server.
 2. Add a server and enter **the address that everyone will use**, such as `voice.example.com`. Your account belongs to [that exact address](/docs/server/#pick-an-address-you-can-keep), so don't use `localhost` or a local IP address. Add the port only if it isn't 443.
 3. With a self-signed certificate the app asks if you trust the server. Open **Security details** and compare the fingerprint with the one in the server's log. If they match, choose **Trust and continue**.
 4. Enter the owner invite and choose **Join with profile**.

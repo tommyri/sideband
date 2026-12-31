@@ -1,0 +1,28 @@
+{
+  "version": "0.1.4-alpha.10",
+  "files": [
+    {
+      "name": "Sideband-0.1.4-alpha.10-windows-x64-setup.exe",
+      "size": 27938035,
+      "sha256": "0824f3e0c78234b87dffb00a530f6efe41990bde340d7b01ff821e37b92021ba",
+      "signature": "untrusted comment: signature from tauri secret key\nRURLXovbNmG12T8c3pBB7mSbRQtfSi/ns1y+OkelCPyQDAr6hU8hC9h5tHUkGJg9PI1xN8q7f3eKfT92h50YcG6X3AVwe0fk4Qo=\ntrusted comment: timestamp:1798643071\tfile:Sideband_0.1.4-alpha.10_x64-setup.exe\tversion:0.1.4-alpha.10\nK+iBcffImAbF9Zr5ElJsfdk8DXtiQcB5Ggw+zXHgAPiESzQ0BhS1BJQ5W9slQsjJd/eTM3bNjWVRpWAjE1oIDQ==\n"
+    },
+    {
+      "name": "Sideband-0.1.4-alpha.10-windows-x64.msi",
+      "size": 33767424,
+      "sha256": "5cf8aab5ff9d15f29f3959b51141a72fbb74b6c882b0eb61e3a1ddc5f268a474",
+      "signature": "untrusted comment: signature from tauri secret key\nRURLXovbNmG12f2B2Yo5zhD1+Gw1InDq9vFS35K6yaEaqk02yWN6PawVbY2AuC8RYAVUs0bU4ipzh87BVunyITYM9fGrR/6QbgI=\ntrusted comment: timestamp:1798643072\tfile:Sideband_0.1.4-alpha.10_x64_en-US.msi\tversion:0.1.4-alpha.10\n58mQKc6ZPEmuNM5s+Ujiih0NZ6oir5NZit0UpeJMPYwe3QZ+LnK6VXHkCUNAoNuYy2j2R3rfrR0rWe7jkAd8AA==\n"
+    },
+    {
+      "name": "Sideband-0.1.4-alpha.10-macos-arm64.dmg",
+      "size": 30371541,
+      "sha256": "6163326fa0468186315c298cf0de11bfd346e6d00cb2d3f3be8da8620e862810"
+    },
+    {
+      "name": "Sideband-0.1.4-alpha.10-macos-arm64.app.tar.gz",
+      "size": 30362608,
+      "sha256": "f52523d9928615655efc6bde1c8f3115ff42ff66c16554aedca3cd22b3220fba",
+      "signature": "untrusted comment: signature from tauri secret key\nRURLXovbNmG12QUqkpHYN+/3VcI2MJ4ce6W2kxtCR95Pm2CnbgnaSttJ/rAExmz8e5/2VJQytvfl60mEBl1kor43yLGOEeGOmwg=\ntrusted comment: timestamp:1798643071\tfile:Sideband-test-0.1.4-alpha.10.app.tar.gz\tversion:0.1.4-alpha.10\nYr0XAx6lc/VVbY/h3NtMcoG5GihSbpIvxhoUzS+4HkTFRGc/0pmj0VNF2xXDJz2QTp/gW3AP2orVRnm0F8EBAQ==\n"
+    }
+  ]
+}

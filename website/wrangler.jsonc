@@ -1,0 +1,12 @@
+{
+  // Hosting for sideband.social: static files only, no code.
+  "name": "sideband-website",
+  "compatibility_date": "2026-12-31",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "sideband.social", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

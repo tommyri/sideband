@@ -20,3 +20,19 @@ pnpm check    # build, then check every internal link
 - In a code block, `@VERSION@` becomes the version in `crates/ss-server/Cargo.toml`,
   and `@FILE deploy/docker-compose.yml@` becomes that file. Don't copy either by hand.
 - Run every command you add on a real server first.
+
+## Hosting
+
+The site is static files on Cloudflare Workers, set up in `wrangler.jsonc`. Merging
+doesn't put it online. To do that, run `pnpm check`, then `npx wrangler deploy` with
+access to the account that has the domain.
+
+- `Banner.astro` says that the guides are for alpha.11. It goes away by itself when the
+  version in `crates/ss-server/Cargo.toml` changes. Deploy again after every release,
+  because commands and the download page have the version in them.
+- `public/voice.webp` and `public/preview.jpg` (shown when someone shares a link) are
+  pictures. Retake them when the app or the front page changes.
+- `src/release.json` has the version, checksums and signatures on the download page.
+  When a release is out, run `node release.mjs VERSION` before you deploy. It downloads
+  the installers and checks them against `public/sideband.pub`, the public half of the
+  key that signs the app's updates.
