@@ -64,7 +64,7 @@ Section names keep the issue number of the work that drew them. All screens use 
 | Profiles, sync and recovery · Recovery | **When a sync server is offline**, **Backup transfer · #47** |
 | Device pairing · Pairing | **Add a computer · #47, #52**, **Phone pairing concept** |
 
-The approved **Idle sharing** flow on **Chat and voice → Share details · #197, #198** shows the change from Idle to Measuring… to live metrics. See **Interaction plan → Idle sharing · #197, #198 → When nobody is watching**.
+See **Chat and voice → Share details · #197, #198 → Share details · Idle · desktop** for a live share with no viewers. **Interaction plan → Idle sharing · #197, #198 → When nobody is watching** covers the transitions to Measuring… and live metrics. [The approved walkthrough](https://github.com/tommyri/sideband/blob/1149bdd50ccabf557663119444965bf7fe11d603/docs/design/Sideband%20workspace.figcraft) has all three states.
 
 These designs are approved or explored but not built, so every scenario is there:
 
