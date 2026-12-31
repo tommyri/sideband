@@ -640,13 +640,14 @@ impl State {
         }
         let followed = self.follows(channel, key);
         let cache = self.messages.entry(channel).or_default();
-        // Message events carry no reactions (`Message.reactions`): an edit, a
-        // late link preview, or a creation a resync page overtook keeps the
-        // ones already held.
-        if message.reactions.is_empty()
-            && let Some(held) = cache.get(key)
-        {
-            message.reactions.clone_from(&held.reactions);
+        // Message events carry no reactions or pin (`Message.reactions`): an
+        // edit, a late link preview, or a creation a resync page overtook
+        // keeps the ones already held.
+        if let Some(held) = cache.get(key) {
+            if message.reactions.is_empty() {
+                message.reactions.clone_from(&held.reactions);
+            }
+            message.pinned = held.pinned;
         }
         // Message events do not carry a refreshed read state. Maintain the live
         // delta over the server's snapshot count, deduplicating cached echoes.
@@ -759,6 +760,16 @@ impl State {
             .then_some(added);
         if let Some(cache) = self.messages.get_mut(&channel) {
             cache.react(key, emoji, count, mine);
+        }
+        Ok(ClientEvent::MessagesChanged { channel })
+    }
+
+    /// A `MessagePinned` or `MessageUnpinned`.
+    fn pin(&mut self, message: &[u8], channel: &[u8], pinned: bool) -> Result<ClientEvent, Error> {
+        let channel = id(channel)?;
+        let key = id(message)?;
+        if let Some(cache) = self.messages.get_mut(&channel) {
+            cache.pin(key, pinned);
         }
         Ok(ClientEvent::MessagesChanged { channel })
     }
@@ -1031,6 +1042,12 @@ impl State {
             }
             Msg::AppsUpdated(event) => E::AppsUpdated(event.apps),
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
+            Msg::MessagePinned(event) => {
+                return self.pin(&event.message_id, &event.channel_id, true);
+            }
+            Msg::MessageUnpinned(event) => {
+                return self.pin(&event.message_id, &event.channel_id, false);
+            }
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;
                 return self.reaction(
@@ -1957,6 +1974,36 @@ mod tests {
             .apply(reacted(bob, elsewhere, channel, "👍", 1, true))
             .unwrap();
         assert_eq!(revision(elsewhere), 0);
+    }
+    /// A page read before a pin, and an edit during it, arrive after both.
+    #[test]
+    fn a_page_overtaken_by_a_pin_and_an_edit_shows_both() {
+        let (store, channel, _) = store();
+        let key = Id::generate();
+        let ticket = store.ticket(channel).unwrap();
+        let pinned = Msg::MessagePinned(v1::MessagePinned {
+            message_id: wire(key),
+            channel_id: wire(channel),
+        });
+        store.apply(pinned).unwrap();
+        store
+            .apply(Msg::MessageUpdated(v1::MessageUpdated {
+                message: Some(message(key, channel, "edited")),
+                nonce: None,
+            }))
+            .unwrap();
+        let page = vec![message(key, channel, "before")];
+        let rows = store
+            .history(channel, ticket, Fetch::Before(None), page, false)
+            .unwrap();
+        assert_eq!((&*rows[0].content, rows[0].pinned), ("edited", true));
+        store
+            .apply(Msg::MessageUnpinned(v1::MessageUnpinned {
+                message_id: wire(key),
+                channel_id: wire(channel),
+            }))
+            .unwrap();
+        assert!(!store.read().messages[&channel].get(key).unwrap().pinned);
     }
     #[test]
     fn reaction_events_set_counts_own_flags_and_order() {

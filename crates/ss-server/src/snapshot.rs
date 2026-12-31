@@ -578,6 +578,8 @@ pub(crate) fn event_channel(event: &server_envelope::Msg) -> Option<Id> {
         // Reactions reach only sessions that can see the message.
         server_envelope::Msg::ReactionAdded(message) => Some(&message.channel_id),
         server_envelope::Msg::ReactionRemoved(message) => Some(&message.channel_id),
+        server_envelope::Msg::MessagePinned(message) => Some(&message.channel_id),
+        server_envelope::Msg::MessageUnpinned(message) => Some(&message.channel_id),
         // Track and voice-state announcements name their channel too, so a
         // member who cannot view a voice channel never learns who is in it or
         // what they publish. `TrackRemoved` carries only an opaque track id and

@@ -19,6 +19,7 @@ pub mod invites;
 pub mod link_previews;
 pub mod messages;
 pub mod model;
+pub mod pins;
 pub(crate) mod posting;
 pub mod reactions;
 pub mod read_states;

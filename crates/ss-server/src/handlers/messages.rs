@@ -622,6 +622,7 @@ pub(crate) async fn to_proto_with_refs(
         webhook_id: message.webhook_id.map(id_to_bytes),
         webhook_name: message.webhook_name.clone(),
         test: message.test,
+        pinned: false,
         topic,
         group: message.group.clone(),
         about: message.about.as_ref().and_then(|about| {

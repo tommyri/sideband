@@ -254,6 +254,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `AddReaction` | `message_id`, `emoji: ReactionEmoji{oneof kind {unicode, custom_id}}` | React to a message the caller can see; `ADD_REACTIONS`. A repeat is a no-op. Empty `Ack` (tag 56; section 7, Reactions) |
 | `RemoveReaction` | `message_id`, `emoji` | Take back the caller's own reaction; needs no `ADD_REACTIONS`. Removing one the caller does not have is a no-op. Empty `Ack` (tag 57) |
 | `ListReactions` | `message_id`, `emoji`, `cursor?`, `limit` | Who reacted with one emoji, oldest first, at most 100 a page. `Ack.reaction_page` (tag 58) |
+| `PinMessage` / `UnpinMessage` | `message_id` | Pin or unpin a message in a text channel or voice room; `MANAGE_MESSAGES` there. A repeat is a no-op. Empty `Ack` (tags 76 and 77; section 7, [Pinned messages](#pinned-messages)) |
 | `GetConnectionStats` | — | Read the authenticated connection’s current server-to-client QUIC path counters (tag 62). The client cannot select another session. The desktop requests at most once per second while diagnostics is open. |
 | `GetReactionLimits` | — | The limits in force and the operator's ceilings; any signed-in member or bot. `Ack.reaction_limits` (tag 59) |
 | `SetReactionLimits` | `emoji_per_message?`, `per_member?`, `expected_revision` | `MANAGE_SERVER`. Each present limit from 1 to the operator's ceiling. Missing or stale revision returns `CONFLICT`. `Ack.reaction_limits` (tag 60) |
@@ -268,7 +269,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 |---|---|---|
 | `Welcome` | `user`, `server_info{name, version, features[], has_public_icon, profile_sync}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?`, `paging?` | `Snapshot` = visible channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)). `paging` (tag 7) selects [paged sign-in](#paged-sign-in) and defers other members and video tracks. |
 | `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage, ConnectionStats, PostingStatus, FollowedTopics }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?, older_dm_unread}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings, revision, change?, field_changes[]}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). `ConnectionStats{sent_packets, lost_packets}` answers `GetConnectionStats` (tag 21). Both counters are cumulative for the current sending path. `PostingStatus{timeout_until?, reason, slow_mode_until?, server_time}` answers `GetPostingStatus` (tag 22). Times are Unix milliseconds. |
-| `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`, `MESSAGE_REACTION_LIMIT` (10) and `MEMBER_REACTION_LIMIT` (11) (section 7, Reactions). `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
+| `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`, `MESSAGE_REACTION_LIMIT` (10) and `MEMBER_REACTION_LIMIT` (11) (section 7, Reactions), and `PIN_LIMIT` (14) (section 7, Pinned messages). `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
 | `MemberJoined` / `MemberLeft` / `MemberUpdated` | `Member{user, roles, presence}` | `MemberJoined` when an account registers, before its `PresenceUpdated`; not sent to the new member. Also for a bot: on `CreateBot`, and on the first sign-in (HTTPS or QUIC) of a bot the operator CLI created while the server ran, as the CLI writes from another process. `MemberLeft` is reserved: no server path disables or removes an account, and a banned account stays in the member list |
@@ -296,6 +297,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision`, `previous_revision` | A custom emoji was added or removed, with the set's new marker and the one before it. To every connection and bot event stream (tags 34 and 35) |
 | `EmojiLimitsChanged` | `limits`, `ceilings` (`EmojiLimits{image_bytes, frames, emoji, adds_per_10_minutes}`), `revision`, `previous_revision` | A `SetEmojiLimits` changed the limits in force, with the set's new marker and the one before it. To every connection and bot event stream (tag 36) |
 | `ReactionAdded` / `ReactionRemoved` | `message_id`, `channel_id`, `user_id`, `emoji`, `count` | A member added or took back a reaction; `count` is that emoji's count on the message after the change. Only to sessions and bot streams that can see the channel, the actor's own included (tags 37 and 38) |
+| `MessagePinned` / `MessageUnpinned` | `message_id`, `channel_id` | A message was pinned or unpinned. Only to sessions that can see the channel, the actor's own included (tags 48 and 49) |
 | `ServerSettingsChanged` | `name`, `has_public_icon`, `profile_sync`, `change?` | Current public identity and sync availability after a profile save (tag 39). See [Live settings](#live-settings) |
 | `ReactionLimitsChanged` | `settings: ReactionSettings` | Current limits, ceilings and revision after a limits save (tag 40). See [Live settings](#live-settings) |
 | `Empty` | No fields | On `welcome_page_changed`, refetch the member’s [Welcome page](#welcome-page) after publish or reset (tag 41) |
@@ -695,6 +697,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
 | GET | `/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries?cursor=` | Continue a history or search result with more than 100 reaction groups |
+| GET | `/api/v1/channels/{channel_id}/pins` | Every pinned message in the channel, newest pin first ([Pinned messages](#pinned-messages)) |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | GET | `/api/v1/recent-channels` | [Recent chat on Welcome](../message-search.md#recent-chat-on-welcome) for up to two visible text channels |
 | GET | `/api/v1/me/text-stats?from=&to=` | Session bearer. [Counts](notes/usage-stats.md#from-each-server) of the caller’s own messages, replies and reactions between two times in Unix milliseconds, at most 32 days apart, otherwise `400`. Never message text. `Cache-Control: no-store`. |
@@ -1365,6 +1368,35 @@ streams that can see the message's channel, the actor's own included; the
 command's own reply is only the ack. A repeat or a removal of a missing
 reaction sends no event. `MessageUpdated` and `MessageDeleted` carry no
 reactions; a client keeps the ones it holds on an edit.
+
+### Pinned messages
+
+Servers advertise `pins` in Welcome server features (#191). A text channel
+or voice room holds at most 50 pinned messages. A direct message or category
+has none: `PinMessage` there is `INVALID`.
+
+`PinMessage` and `UnpinMessage` need `VIEW_CHANNEL` and `MANAGE_MESSAGES`,
+both checked in the write that stores the change. A voice room does not
+have to be joined. A message the caller cannot see, and a deleted one, are
+`NOT_FOUND`. Pinning a pinned message, or unpinning one that is not pinned,
+changes nothing and sends no event. A pin past the limit is `PIN_LIMIT`.
+
+A pin points at the message and holds no copy. An edit shows in the list at
+once, and deleting the message removes its pin. A client drops the pin on
+`MessageDeleted`; no `MessageUnpinned` is sent for it. The deleted message
+frees its place.
+
+`GET /channels/{channel_id}/pins` returns
+`[{message, pinnedBy?, pinnedAt}]`, newest pin first and never paged.
+`message` has the history form without `reactions`, and `pinnedBy` is a
+display name. Any member who can see the channel may read it; it is `404`
+for everyone else, and for a direct message or category. The attachment
+route decides about files as it does for the same message in history.
+
+History sets `pinned` on each pinned message. `MessageCreated` and
+`MessageUpdated` do not: a client keeps the value it holds and changes it on
+`MessagePinned` and `MessageUnpinned`. These are published before the next
+pin can be stored, so every session gets them in the order they were made.
 
 ### Server invitation links
 

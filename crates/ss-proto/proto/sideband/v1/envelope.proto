@@ -104,6 +104,8 @@ message ClientEnvelope {
     RemoveApp remove_app = 73;
     RestoreApp restore_app = 74;
     DeleteApp delete_app = 75;
+    PinMessage pin_message = 76;
+    UnpinMessage unpin_message = 77;
   }
 }
 
@@ -163,6 +165,8 @@ message ServerEnvelope {
     AppWatchEnded app_watch_ended = 46;
     // To one connection only, after its own `WatchApps`.
     AppsUpdated apps_updated = 47;
+    MessagePinned message_pinned = 48;
+    MessageUnpinned message_unpinned = 49;
   }
 }
 

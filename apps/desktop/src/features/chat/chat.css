@@ -126,6 +126,11 @@
   color: var(--muted);
   font-size: 12px;
 }
+.chat-message header .pinned-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .chat-body {
   /* Keep paragraph margins inside the body when reactions follow it directly. */
   display: flow-root;

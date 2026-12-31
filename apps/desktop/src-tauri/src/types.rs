@@ -342,6 +342,9 @@ pub enum ClientEventPayload {
     MessageRevised {
         message: String,
     },
+    PinsChanged {
+        channel: String,
+    },
     VoiceChanged,
     VoiceStats {
         stats: VoiceStatsPayload,
@@ -457,6 +460,7 @@ pub struct HistoryRequest {
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
+#[allow(clippy::struct_excessive_bools)] // Independent facts about one message.
 pub struct BridgeMessage {
     pub deleted: bool,
     pub id: String,
@@ -502,6 +506,10 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub test: bool,
+    /// It is pinned in its channel.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub pinned: bool,
     /// What members can follow to hear about more posts like this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

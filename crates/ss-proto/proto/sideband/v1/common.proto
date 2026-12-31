@@ -81,6 +81,8 @@ enum ErrorCode {
   ERROR_CODE_SERVER_PASSWORD_REQUIRED = 12;
   // Stop automatic retries until the member supplies a new server password.
   ERROR_CODE_SERVER_PASSWORD_INVALID = 13;
+  // `PinMessage`: the channel already has the most pinned messages.
+  ERROR_CODE_PIN_LIMIT = 14;
 }
 
 // Account kind.

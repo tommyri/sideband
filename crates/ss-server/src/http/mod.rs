@@ -21,6 +21,7 @@ pub(crate) mod member;
 pub mod messages;
 pub mod moderation_admin;
 mod pairing;
+pub mod pins;
 pub mod profile_devices;
 pub mod profile_sync;
 pub mod role_admin;
