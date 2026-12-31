@@ -1195,8 +1195,13 @@ textarea:focus-visible {
   background: var(--coral);
   color: var(--on-coral);
   font-size: 10px;
-  padding: 2px 5px;
-  border-radius: 8px;
+  /* A circle for one or two digits; it only widens from three. */
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 2px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 9px;
 }
 .status-dot.disconnected,
 .status-dot.failed {
