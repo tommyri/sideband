@@ -71,6 +71,9 @@ pub enum Problem {
     /// Neither kind of pack.
     #[error("It isn’t a Sideband or TeamSpeak 3 sound pack.")]
     NotAPack,
+    /// `pack.json` isn't valid, or names no pack.
+    #[error("Its pack.json has a mistake. It needs at least a name.")]
+    BadAbout,
     /// A pack, but no sound fits an event here and can be read.
     #[error("It has no sounds that Sideband can play.")]
     NoSounds,
@@ -92,7 +95,9 @@ pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
     let mut files = Files::open(file)?;
     let (folder, about, sources) = if let Some(path) = files.find("pack.json") {
         let text = files.read(&path, MAX_TEXT).ok_or(Problem::NotAPack)?;
-        let about = serde_json::from_slice(&text).map_err(|_| Problem::NotAPack)?;
+        // Some Windows editors put this mark first.
+        let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text);
+        let about = serde_json::from_slice(text).map_err(|_| Problem::BadAbout)?;
         let sources = Cue::ALL.map(|cue| (cue, vec![format!("{}.wav", file_name(cue))]));
         (parent(&path), about, sources.to_vec())
     } else {
@@ -104,7 +109,7 @@ pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
     };
     let name = label(&about.name);
     if name.is_empty() {
-        return Err(Problem::NotAPack);
+        return Err(Problem::BadAbout);
     }
     let sounds = sources
         .into_iter()

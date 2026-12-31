@@ -72,6 +72,23 @@ fn a_sideband_pack_replaces_only_its_own_sounds() {
 }
 
 #[test]
+fn the_example_pack_has_every_sound() {
+    let file = include_bytes!("../../../../examples/sound-packs/radio-operator.sideband-sounds");
+    let pack = read(file).unwrap();
+    assert_eq!(pack.name, "Radio Operator");
+    assert_eq!(cues(&pack).len(), Cue::ALL.len());
+}
+
+#[test]
+fn a_mark_from_a_windows_editor_is_fine() {
+    let file = zip(&[
+        ("pack.json", b"\xef\xbb\xbf{\"name\":\"Radio\"}"),
+        ("join.wav", &wav(48_000, 20, 0.5)),
+    ]);
+    assert_eq!(read(&file).unwrap().name, "Radio");
+}
+
+#[test]
 fn sounds_are_as_loud_as_wood_whatever_the_file_says() {
     for (rate, volume) in [(8_000, 1.0), (22_050, 0.02), (48_000, 1.0), (96_000, 0.3)] {
         let clip = wav::read(&wav(rate, 400, volume)).unwrap();
@@ -168,7 +185,9 @@ fn other_files_are_refused() {
     let other = zip(&[("settings.ini", b"[info]\nname=Skin")]);
     assert_eq!(problem(&other), Problem::NotAPack);
     let unnamed = zip(&[("pack.json", br#"{"name":"  "}"#)]);
-    assert_eq!(problem(&unnamed), Problem::NotAPack);
+    assert_eq!(problem(&unnamed), Problem::BadAbout);
+    let broken = zip(&[("pack.json", b"{name: Radio}")]);
+    assert_eq!(problem(&broken), Problem::BadAbout);
     let empty = zip(&[("pack.json", br#"{"name":"Empty"}"#)]);
     assert_eq!(problem(&empty), Problem::NoSounds);
 }

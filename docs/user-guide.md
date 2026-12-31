@@ -1161,7 +1161,10 @@ pack:
 
 Only you hear your pack, and only on this computer. Where a pack has no sound,
 you hear the Wood one. To go back, choose **Wood** and save. The bin beside a
-pack removes it. [Make a sound pack](sound-packs.md)
+pack removes it.
+
+No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds),
+or [make your own](sound-packs.md).
 
 Below Sounds, use **Mute this server** or choose **All messages**,
 **Mentions only** or **None** for a conversation. Channels default to
