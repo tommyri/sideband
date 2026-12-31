@@ -366,6 +366,43 @@ your choices.
 Emoji motion follows your computer’s reduced motion setting. Choose a
 skin tone for each server in the emoji picker.
 
+## Show what you’re doing
+
+Select your name at the bottom of Channels and type under **What are you
+doing?**. Choose when it clears: **30 minutes**, **1 hour**, **4 hours**,
+**Today** or **Until I clear it**. **Today** ends at 04:00, so an evening that
+runs past midnight keeps it. Your last three activities appear below the box to
+use again.
+
+Members see it under your name in the member list and on your card. It doesn’t
+change whether you show as online, idle or Do not disturb, or your voice
+connection. To end it early, open the same menu and choose **Clear**.
+
+Your activity goes only to servers you turn on. Choose them the first time you
+set one, or in **Settings → Activity**. Everyone on such a server can see it.
+Turn a server off and its members stop seeing it at once.
+
+### Share the game you’re playing **(unverified)**
+
+On Windows, Sideband can show the game you’re playing from Steam or Epic Games,
+and Minecraft: Java Edition.
+This is off until you turn on **Share the game I’m playing** in
+**Settings → Activity**. Sideband looks for the game on your computer and sends
+only its name, exactly as the settings page shows it. Members also see how long
+you’ve been playing. Other programs, folders and window titles never leave your
+computer, and a program Sideband doesn’t recognise shows nothing.
+
+An activity you typed is shown instead of the game. **Hide this game**
+hides one title, and **Hidden games** brings it back. The game disappears for
+others within about ten seconds after you close it.
+
+These choices stay on this computer, separately for each server and profile.
+If two of your computers are connected, what you typed goes before a game.
+Members stop seeing an activity when the computer that set it disconnects.
+
+To play along, open a member’s menu and choose **Join** with the name of the
+voice room they’re in.
+
 ## Your stats
 
 Sideband counts your time in voice rooms, who you spent it with, how much you

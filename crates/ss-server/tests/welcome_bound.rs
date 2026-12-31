@@ -216,6 +216,7 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
     let mut snapshot = snapshot::build_with(&seeded.perms, seeded.viewer, |_| v1::Presence {
         status: i32::from(v1::PresenceStatus::Online),
         activity: activity.clone(),
+        game_since_ms: (!activity.is_empty()).then_some(1_800_000_000_000),
     })
     .await
     .unwrap();
@@ -228,6 +229,7 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
         {
             presence.status = i32::from(v1::PresenceStatus::Offline);
             presence.activity.clear();
+            presence.game_since_ms = None;
         }
     }
     let mut user = users::get(&mut seeded.pool.read().await.unwrap(), seeded.viewer)
@@ -337,13 +339,13 @@ async fn welcome_costs_per_member_role_and_channel() {
          read state {read_state} B; voice seat {seat} B"
     );
     // Guard the individual costs in `docs/security.md` against growth.
-    for (cost, stated) in longest.into_iter().zip([360, 440, 18, 4_450, 345]) {
+    for (cost, stated) in longest.into_iter().zip([362, 440, 18, 4_450, 345]) {
         assert!(cost <= stated, "longest {longest:?}");
     }
     for (cost, stated) in typical.into_iter().zip([70, 45, 18, 90, 90]) {
         assert!(cost <= stated, "typical {typical:?}");
     }
-    assert!(online <= 226_000, "{online}");
+    assert!(online <= 227_300, "{online}");
     assert!(read_state <= 45, "{read_state}");
     assert!(seat <= 140, "{seat}");
 }

@@ -45,6 +45,8 @@ struct Data {
     #[serde(default)]
     notifications: ss_client_core::notifications::Preferences,
     #[serde(default)]
+    activity: ss_client_core::activity::Preferences,
+    #[serde(default)]
     muted: BTreeMap<String, bool>,
 }
 
@@ -156,6 +158,16 @@ impl DesktopStorage {
         preferences: ss_client_core::notifications::Preferences,
     ) -> Result<(), Error> {
         self.update(|data| data.notifications = preferences)
+    }
+
+    pub fn activity(&self) -> ss_client_core::activity::Preferences {
+        self.data().activity.clone()
+    }
+    pub fn change_activity(
+        &self,
+        change: impl FnOnce(&mut ss_client_core::activity::Preferences),
+    ) -> Result<(), Error> {
+        self.update(|data| change(&mut data.activity))
     }
 
     pub(crate) fn password_item(&self, server: &ServerId, slot: &str) -> Option<String> {
@@ -291,6 +303,7 @@ impl DesktopStorage {
                 data.hidden_servers.insert(id.to_owned());
             }
             data.device_names.remove(id);
+            data.activity.forget(id);
             data.servers.retain(|s| s.id != id);
             data.sessions.remove(id);
             data.sessions

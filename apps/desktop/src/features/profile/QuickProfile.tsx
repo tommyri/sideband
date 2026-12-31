@@ -11,6 +11,9 @@ import {
   type ProfileDetails,
 } from './details'
 import { ProfileImage } from './ProfileImage'
+import { activityText } from '../activity/text'
+import { ActivityLine } from '../activity/ActivityLine'
+import { OwnActivity } from '../activity/OwnActivity'
 import { serverName } from '../../lib/serverName'
 
 export function QuickProfile() {
@@ -107,7 +110,7 @@ export function QuickProfile() {
         aria-expanded={open}
         data-secondary-profile={secondary || undefined}
         aria-label={account || device ? `Open profile for ${name}` : 'Open profile'}
-        aria-description={presenceText}
+        aria-description={own?.activity ? `${presenceText}, ${activityText(own)}` : presenceText}
         title={name}
         onClick={() => {
           if (isTauri()) void refreshProfileDetails().catch(() => {})
@@ -120,7 +123,7 @@ export function QuickProfile() {
         </span>
         <span className="account-label">
           <strong>{name}</strong>
-          <small>{presenceText}</small>
+          <small>{own?.activity ? <ActivityLine member={own} /> : presenceText}</small>
         </span>
       </button>
       {open && (
@@ -152,6 +155,7 @@ export function QuickProfile() {
               )}
             </div>
           </div>
+          {account && server && <OwnActivity server={server.id} />}
           {account && device && (
             <div className="quick-device">
               <span>Device profile</span>
