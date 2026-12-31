@@ -33,6 +33,30 @@ impl Target for tauri::Window {
     }
 }
 
+/// Only successful presentations commit a revision. Back off when the
+/// surface cannot be acquired, even if new pictures continue to arrive.
+#[derive(Default)]
+struct Redraw {
+    revision: Option<u64>,
+    size: (u32, u32),
+    overlay: Option<String>,
+    retry: Option<std::time::Instant>,
+}
+impl Redraw {
+    fn due(
+        &self,
+        revision: u64,
+        size: (u32, u32),
+        text: Option<&str>,
+        now: std::time::Instant,
+    ) -> bool {
+        if let Some(retry) = self.retry {
+            return now >= retry || self.size != size;
+        }
+        self.revision != Some(revision) || self.size != size || self.overlay.as_deref() != text
+    }
+}
+
 pub struct Gpu {
     // Drop the surface before releasing the native target.
     surface: wgpu::Surface<'static>,
@@ -45,6 +69,9 @@ pub struct Gpu {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    redraw: Redraw,
+    video: Option<wgpu::BindGroup>,
+    text_cache: Option<(wgpu::Texture, wgpu::BindGroup)>,
 }
 const SHADER: &str = "
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -182,6 +209,9 @@ impl Gpu {
             pipeline,
             layout,
             sampler,
+            redraw: Redraw::default(),
+            video: None,
+            text_cache: None,
         })
     }
     fn bind(&self, texture: &wgpu::Texture) -> wgpu::BindGroup {
@@ -286,9 +316,52 @@ impl Gpu {
         self.draw_timed(frame, text, None).map(drop)
     }
 
+    /// None for an unchanged surface or a deferred retry.
+    pub fn draw_changed(
+        &mut self,
+        revision: u64,
+        frame: Option<&Frame>,
+        text: Option<&str>,
+    ) -> Result<Option<bool>, String> {
+        let now = std::time::Instant::now();
+        let size = self.target.size()?;
+        let size = (size.width, size.height);
+        if !self.redraw.due(revision, size, text, now) {
+            return Ok(None);
+        }
+        if self.redraw.revision != Some(revision) {
+            self.video = None;
+        }
+        if self.redraw.overlay.as_deref() != text {
+            self.text_cache = None;
+        }
+        self.redraw.size = size;
+        let drawn = self.present(frame, text, None)?;
+        if drawn {
+            self.redraw.revision = Some(revision);
+            self.redraw.overlay = text.map(str::to_owned);
+            self.redraw.retry = None;
+        } else {
+            self.redraw.retry = Some(now + std::time::Duration::from_millis(80));
+        }
+        Ok(Some(drawn))
+    }
+
     /// Record optional GPU timestamps for the final pass. False indicates
     /// that the surface could not present this frame.
     pub fn draw_timed(
+        &mut self,
+        frame: Option<&Frame>,
+        text: Option<&str>,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) -> Result<bool, String> {
+        self.redraw = Redraw::default();
+        self.video = None;
+        self.text_cache = None;
+        self.present(frame, text, timestamp_writes)
+    }
+
+    fn present(
         &mut self,
         frame: Option<&Frame>,
         text: Option<&str>,
@@ -321,10 +394,19 @@ impl Gpu {
                 return Err("GPU surface validation failed".into());
             }
         };
-        let video = frame.map(|f| self.picture(f)).transpose()?;
-        let video_bind = video.as_ref().map(|t| self.bind(t));
-        let overlay = text.map(|t| self.text(t));
-        let text_bind = overlay.as_ref().map(|t| self.bind(t));
+        if let Some(f) = frame
+            && self.video.is_none()
+        {
+            let texture = self.picture(f)?;
+            self.video = Some(self.bind(&texture));
+        }
+        if let Some(t) = text
+            && self.text_cache.is_none()
+        {
+            let texture = self.text(t);
+            let bind = self.bind(&texture);
+            self.text_cache = Some((texture, bind));
+        }
         let view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -349,14 +431,14 @@ impl Gpu {
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.pipeline);
-            if let (Some(f), Some(bind)) = (frame, video_bind.as_ref()) {
+            if let (Some(f), Some(bind)) = (frame, self.video.as_ref()) {
                 let (x, y, w, h) =
                     aspect_fit(f.size().width, f.size().height, size.width, size.height);
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 pass.set_bind_group(0, bind, &[]);
                 pass.draw(0..3, 0..1);
             }
-            if let (Some(texture), Some(bind)) = (overlay.as_ref(), text_bind.as_ref()) {
+            if let Some((texture, bind)) = &self.text_cache {
                 let w = (px(texture.width()) * 1.5).min(px(size.width));
                 pass.set_viewport(0.0, 0.0, w, 18.0_f32.min(px(size.height)), 0.0, 1.0);
                 pass.set_bind_group(0, bind, &[]);
@@ -394,5 +476,30 @@ mod tests {
             super::aspect_fit(100, 200, 800, 600),
             (250.0, 0.0, 300.0, 600.0)
         );
+    }
+}
+
+#[cfg(test)]
+mod redraw_tests {
+    use super::Redraw;
+    use std::time::{Duration, Instant};
+    #[test]
+    fn redraws_only_on_changes_and_backs_off_even_with_fresh_frames() {
+        let now = Instant::now();
+        let size = (640, 360);
+        let mut redraw = Redraw {
+            revision: Some(1),
+            size,
+            ..Redraw::default()
+        };
+        for _ in 0..125 {
+            assert!(!redraw.due(1, size, None, now));
+        }
+        assert!(redraw.due(1, (1280, 720), None, now));
+        assert!(redraw.due(1, size, Some("stats"), now));
+        assert!(redraw.due(2, size, None, now));
+        redraw.retry = Some(now + Duration::from_millis(80));
+        assert!(!redraw.due(3, size, None, now));
+        assert!(redraw.due(1, size, None, now + Duration::from_millis(80)));
     }
 }

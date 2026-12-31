@@ -150,6 +150,12 @@ pub enum ClientEvent {
     SubscriberStats {
         /// Published track id.
         track: u32,
+        /// Active packet route.
+        media_id: u32,
+        /// Monotone within one publication.
+        revision: u64,
+        /// Full lane probes, including ones waiting for a keyframe.
+        full_probes: u32,
         /// One entry per announced rendition.
         renditions: Vec<ss_proto::v1::RenditionStats>,
     },

@@ -194,15 +194,31 @@ pub async fn change_share_quality(
 /// Keep encoder observations only for this process. A static picture or
 /// slow capture alone is never evidence that an encoder can't keep up.
 #[derive(Default)]
-pub(super) struct Performance(std::sync::Mutex<std::collections::BTreeMap<&'static str, u32>>);
+pub(super) struct Performance(std::sync::Mutex<History>);
+type History = std::collections::BTreeMap<(&'static str, bool), u32>;
 
 impl Performance {
-    pub fn apply(&self, probes: &mut [PresetSupport]) {
+    pub fn apply(&self, probes: &mut [PresetSupport], attempts: &[Attempt]) {
         let values = lock(&self.0);
         for support in probes {
-            support.sustained_fps = values.get(name(support.preset)).copied();
+            let preset = name(support.preset);
+            let hardware = attempts
+                .iter()
+                .any(|a| a.preset == preset && a.result == "supported" && a.backend == "hardware");
+            support.sustained_fps = values.get(&(preset, hardware)).copied();
         }
     }
+}
+
+/// Require at least 95% of a busy window to fit the exact frame budget.
+fn meets_deadline(samples: &std::collections::VecDeque<Duration>, fps: u32) -> bool {
+    samples.len() < 60
+        || samples
+            .iter()
+            .filter(|t| t.as_nanos() * u128::from(fps) > 1_000_000_000)
+            .count()
+            * 20
+            <= samples.len()
 }
 
 /// Use recent full-lane output. Lifetime averages hide a sudden reduction.
@@ -210,6 +226,9 @@ pub(super) struct Meter {
     at: Instant,
     since: Instant,
     work: Duration,
+    samples: std::collections::VecDeque<Duration>,
+    measured: u64,
+    base: u64,
     frames: u64,
     bytes: u64,
 }
@@ -219,6 +238,9 @@ impl Meter {
             at: Instant::now(),
             since: Instant::now(),
             work: Duration::ZERO,
+            samples: std::collections::VecDeque::new(),
+            measured: 0,
+            base: 0,
             frames: 0,
             bytes: 0,
         }
@@ -229,7 +251,14 @@ impl Meter {
         reason: RateReason,
         performance: &Performance,
     ) {
-        self.work += status.encoder.encode_time;
+        if status.encoder.frames > self.measured {
+            self.measured = status.encoder.frames;
+            self.work += status.encoder.encode_time;
+            if self.samples.len() == 600 {
+                self.samples.pop_front();
+            }
+            self.samples.push_back(status.encoder.encode_time);
+        }
         let elapsed = self.at.elapsed().as_secs_f64();
         if elapsed < 1.0 {
             return;
@@ -247,16 +276,26 @@ impl Meter {
             // encoder. Avoid promoting an idle or network-limited result.
             if let Ok(preset) = parse(status.preset) {
                 let fps = u32::try_from(
-                    (u128::from(encoder.frames) * 1_000_000 + duration.as_micros() / 2)
+                    (u128::from(encoder.frames.saturating_sub(self.base)) * 1_000_000
+                        + duration.as_micros() / 2)
                         / duration.as_micros(),
                 )
                 .unwrap_or_default();
-                if fps >= preset.fps()
-                    || (self.work >= duration.mul_f64(0.95) && reason == RateReason::Preset)
+                if reason == RateReason::Preset
+                    && (fps >= preset.fps() || self.work >= duration.mul_f64(0.95))
                 {
-                    lock(&performance.0).insert(status.preset, fps);
+                    let qualified = if meets_deadline(&self.samples, preset.fps()) {
+                        fps
+                    } else {
+                        fps.min(preset.fps().saturating_sub(1))
+                    };
+                    lock(&performance.0).insert((status.preset, encoder.hardware), qualified);
                 }
             }
+            self.base = encoder.frames;
+            self.since = Instant::now();
+            self.samples.clear();
+            self.work = Duration::ZERO;
         }
         status.limit = match reason {
             RateReason::Preset => None,
@@ -419,6 +458,16 @@ mod tests {
     }
 
     #[test]
+    fn expensive_tail_disqualifies_only_the_saturated_profile() {
+        let mut samples = std::collections::VecDeque::from(vec![Duration::from_millis(10); 100]);
+        samples.make_contiguous()[..5].fill(Duration::from_millis(17));
+        assert!(meets_deadline(&samples, 60));
+        samples[5] = Duration::from_millis(17);
+        assert!(!meets_deadline(&samples, 60));
+        assert!(meets_deadline(&samples, 30));
+    }
+
+    #[test]
     fn in_process_measurements_inform_future_picks_and_ignore_idle_content() {
         let history = Performance::default();
         let mut status = ShareView {
@@ -435,12 +484,12 @@ mod tests {
             preset: Preset::QuadHd60,
             sustained_fps: None,
         }];
-        history.apply(&mut probes);
+        history.apply(&mut probes, &[]);
         assert_eq!(probes[0].sustained_fps, Some(60));
         meter.at -= Duration::from_secs(1);
         meter.since -= Duration::from_secs(10);
         meter.sample(&mut status, RateReason::Uplink, &history);
-        history.apply(&mut probes);
+        history.apply(&mut probes, &[]);
         assert_eq!(probes[0].sustained_fps, Some(60));
         assert_eq!(status.limit, Some("upload"));
         assert_eq!(status.fps.to_bits(), 0_f64.to_bits());

@@ -31,6 +31,9 @@ struct Pending {
     media_id: u32,
     app_audio: bool,
     paused: bool,
+    // Reject slow header completions from a previous watch of the same route.
+    watching_since: Option<Instant>,
+    first_header: Option<Instant>,
     audio: app_audio::Inbox,
     /// Pending group per rendition (full, low).
     group: [Option<GroupReader>; 2],
@@ -38,21 +41,24 @@ struct Pending {
     newest: [Option<u32>; 2],
 }
 
+impl Pending {
+    fn accepts(&self, accepted: Instant, route: u32, lane: usize, group: u32) -> bool {
+        route != 0
+            && route == self.media_id
+            && !self.paused
+            && self.watching_since.is_some_and(|since| accepted >= since)
+            && self.newest[lane].is_none_or(|old| group.wrapping_sub(old).cast_signed() > 0)
+    }
+}
+
 impl Slot {
-    fn offer(&self, group: GroupReader) {
+    fn offer(&self, accepted: Instant, group: GroupReader) {
         let lane = usize::from(group.header.rendition());
         let id = group.header.group_id;
         let mut pending = self.pending.lock();
-        if pending.media_id == 0 || pending.media_id != group.header.media.track_id {
-            return;
-        }
-        if pending.newest[lane].is_some_and(|old| id.wrapping_sub(old).cast_signed() <= 0) {
-            return;
-        }
-        // Media and control travel on different streams. Ignore groups still
-        // in flight after the server acknowledged a pause.
-        pending.newest[lane] = Some(id);
-        if !pending.paused {
+        if pending.accepts(accepted, group.header.media.track_id, lane, id) {
+            pending.first_header.get_or_insert_with(Instant::now);
+            pending.newest[lane] = Some(id);
             pending.group[lane] = Some(group);
             self.notify.notify_one();
         }
@@ -63,6 +69,7 @@ impl Slot {
 pub(crate) struct Hub {
     generation: u64,
     link: usize,
+    header_stats: Arc<Mutex<(usize, u64)>>,
     // A new voice worker replaces this reference. Retaining a viewer never
     // keeps the previous worker's gate alive.
     local_deaf: Weak<AtomicBool>,
@@ -80,6 +87,7 @@ impl Hub {
                     media_id,
                     app_audio,
                     paused: pending.paused,
+                    watching_since: pending.watching_since,
                     ..Pending::default()
                 };
                 slot.notify.notify_one();
@@ -216,6 +224,17 @@ pub struct VideoSubscription {
     quality: tokio::sync::Mutex<Preference>,
 }
 impl VideoSubscription {
+    /// Connection-wide peak pending header reads and cumulative timeouts.
+    pub fn header_stats(&self) -> (usize, u64) {
+        *self.media.video.lock().header_stats.lock()
+    }
+
+    /// First header routed to this watch, including one received before
+    /// its control acknowledgement.
+    pub fn first_header(&self) -> Option<Instant> {
+        self.slot.pending.lock().first_header
+    }
+
     /// Current video packet route. A zero route means the publisher paused.
     pub fn media_id(&self) -> u32 {
         self.slot.pending.lock().media_id
@@ -275,9 +294,13 @@ impl VideoSubscription {
             Change::Tile(tile) => next.tile = tile,
         }
         let limits = next.limits(low.as_ref());
-        if current.sent != limits && !self.slot.pending.lock().paused {
+        if (current.sent != limits || next.tile.is_some() != current.tile.is_some())
+            && !self.slot.pending.lock().paused
+        {
             let (max_height, max_fps, prefer_full) = limits;
             self.command(Msg::SetPreferredQuality(v1::SetPreferredQuality {
+                tile: next.tile.is_some(),
+                sample: None,
                 track_id: self.track.track_id,
                 max_height,
                 max_fps,
@@ -288,6 +311,23 @@ impl VideoSubscription {
         }
         *current = next;
         Ok(())
+    }
+
+    /// Best-effort feedback. Dropping a sample must never delay pause,
+    /// placement or recovery controls.
+    pub async fn report_playback(&self, sample: v1::PlaybackSample) {
+        {
+            let pending = self.slot.pending.lock();
+            if pending.paused || pending.media_id != sample.media_id {
+                return;
+            }
+        }
+        let msg = Msg::SetPreferredQuality(v1::SetPreferredQuality {
+            track_id: self.track.track_id,
+            sample: Some(sample),
+            ..Default::default()
+        });
+        let _ = tokio::time::timeout(Duration::from_millis(500), self.command(msg)).await;
     }
 
     /// Attach to the voice session's output once per watched publication.
@@ -519,9 +559,17 @@ impl VideoSubscription {
         let (max_height, max_fps, prefer_full) =
             quality.limits(self.data_saver_rendition().as_ref());
         // The first keyframe may arrive before the control reply.
-        self.slot.pending.lock().paused = false;
+        {
+            let mut pending = self.slot.pending.lock();
+            if pending.paused {
+                pending.watching_since = Some(Instant::now());
+                pending.first_header = None;
+                pending.paused = false;
+            }
+        }
         let result = self
             .command(Msg::SubscribeTrack(v1::SubscribeTrack {
+                tile: quality.tile.is_some(),
                 track_id: self.track.track_id,
                 renditions: true,
                 max_height,
@@ -608,8 +656,11 @@ impl Client {
             hub.link = connection.stable_id();
             hub.slots = Arc::default();
             let slots = hub.slots.clone();
+            hub.header_stats = Arc::default();
+            let metrics = hub.header_stats.clone();
             let store = self.store.clone();
             tokio::spawn(async move {
+                let mut groups = ss_net::media::stream::IncomingGroups::default();
                 loop {
                     if store.read().generation != generation
                         || store.read().connection != ConnectionState::Connected
@@ -617,15 +668,20 @@ impl Client {
                         break;
                     }
                     tokio::select! {
-                        incoming=connection.accept_uni()=>{
-                            let Ok(incoming)=incoming else {break;};
-                            if let Ok(Ok(group))=tokio::time::timeout(Duration::from_secs(1),GroupReader::from_stream(incoming)).await
-                                && let Some(slot)=slots.lock().values().find(|s| s.pending.lock().media_id == group.header.media.track_id) {
-                                    slot.offer(group);
+                        result = groups.next(&connection) => {
+                            let Ok((at, group)) = result else { break };
+                            if store.read().generation != generation {
+                                break;
                             }
-                        },
-                        ()=tokio::time::sleep(Duration::from_millis(100))=>{}
+                            if let Some(slot) = slots.lock().values()
+                                .find(|s| s.pending.lock().media_id == group.header.media.track_id)
+                            {
+                                slot.offer(at, group);
+                            }
+                        }
+                        () = tokio::time::sleep(Duration::from_millis(100)) => {}
                     }
+                    *metrics.lock() = groups.stats();
                 }
                 slots.lock().clear();
             });
@@ -666,5 +722,29 @@ impl Client {
             quality: tokio::sync::Mutex::default(),
         };
         Ok(subscription)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_completion_cannot_cross_pause_rewatch_route_or_wrapping_group_order() {
+        let old = Instant::now();
+        let now = old + Duration::from_millis(1);
+        let mut p = Pending {
+            media_id: 7,
+            watching_since: Some(now),
+            newest: [Some(u32::MAX), Some(10)],
+            ..Pending::default()
+        };
+        assert!(!p.accepts(old, 7, 0, 0));
+        assert!(!p.accepts(now, 6, 0, 0));
+        assert!(p.accepts(now, 7, 0, 0));
+        assert!(!p.accepts(now, 7, 1, 10));
+        assert!(!p.accepts(now, 7, 1, 9));
+        assert!(p.accepts(now, 7, 1, 11));
+        p.paused = true;
+        assert!(!p.accepts(now, 7, 1, 11));
     }
 }

@@ -238,6 +238,8 @@ pub async fn view(run_dir: &Path, name: &str, options: ViewOptions) -> Result<()
     let mut peer = Peer::login(run_dir, name, options.via).await?;
     peer.join().await?;
     peer.call(Cmd::SubscribeTrack(v1::SubscribeTrack {
+        tile: false,
+        prefer_full: false,
         track_id: info.track,
         renditions: true,
         max_height: if options.prefer_low { 360 } else { 0 },

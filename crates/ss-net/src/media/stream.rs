@@ -1,6 +1,8 @@
 //! Bounded byte-level video groups. No codec, permission, or subscription policy.
 use super::{MediaError, StreamHeader};
 use bytes::{Bytes, BytesMut};
+use std::time::{Duration, Instant};
+use tokio::task::JoinSet;
 
 /// Maximum encoded frame payload (4 MiB).
 pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
@@ -85,6 +87,8 @@ impl GroupWriter {
             writing: true,
             finished: false,
         };
+        // Leave the default stream priority for reliable controls.
+        let _ = writer.send.set_priority(-1);
         writer.send.write_all(&prefix).await?;
         writer.writing = false;
         Ok(writer)
@@ -297,6 +301,58 @@ impl GroupParser {
             return Err(Error::Frame);
         }
         Ok(())
+    }
+}
+
+type HeaderRead = (
+    Instant,
+    Result<Result<GroupReader, Error>, tokio::time::error::Elapsed>,
+);
+
+/// One reader per QUIC connection. Later streams can be ready before the
+/// first byte of an earlier stream arrives. Never serialize their headers.
+#[derive(Default)]
+pub struct IncomingGroups {
+    headers: JoinSet<HeaderRead>,
+    peak: usize,
+    timeouts: u64,
+}
+
+impl IncomingGroups {
+    /// Two outstanding headers per supported desktop subscription, shared
+    /// across tracks. Backpressure remains in QUIC when the pool fills.
+    pub const LIMIT: usize = 16;
+
+    /// High water mark of concurrent prefix reads and total timed out reads.
+    #[must_use]
+    pub fn stats(&self) -> (usize, u64) {
+        (self.peak, self.timeouts)
+    }
+
+    /// Wait for any valid header. Individual failed groups are skipped.
+    /// Cancel-safe. Dropping the owner cancels all unfinished reads.
+    pub async fn next(
+        &mut self,
+        connection: &quinn::Connection,
+    ) -> Result<(Instant, GroupReader), quinn::ConnectionError> {
+        loop {
+            tokio::select! {
+                ready = self.headers.join_next(), if !self.headers.is_empty() => {
+                    match ready {
+                        Some(Ok((at, Ok(Ok(group))))) => return Ok((at, group)),
+                        Some(Ok((_, Err(_)))) => self.timeouts += 1,
+                        _ => {}
+                    }
+                }
+                incoming = connection.accept_uni(), if self.headers.len() < Self::LIMIT => {
+                    let incoming = incoming?;
+                    let at = Instant::now();
+                    let read = tokio::time::timeout(Duration::from_secs(1), GroupReader::from_stream(incoming));
+                    self.headers.spawn(async move { (at, read.await) });
+                    self.peak = self.peak.max(self.headers.len());
+                }
+            }
+        }
     }
 }
 

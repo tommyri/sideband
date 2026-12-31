@@ -293,7 +293,9 @@ pub async fn screen_sources(
         .state::<AppState>()
         .client(&server)
         .and_then(|client| client.screen_share_handle().uplink_bps());
-    state.performance.apply(&mut probes.available);
+    state
+        .performance
+        .apply(&mut probes.available, &probes.attempts);
     for view in &mut views {
         if let Some(choice) = prepared.get_mut(&view.id) {
             // A retry can restore the chosen source only by its native identity,

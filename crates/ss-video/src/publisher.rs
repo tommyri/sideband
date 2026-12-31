@@ -257,6 +257,41 @@ impl Publisher {
         }
     }
 
+    /// Drain an immediately available burst on the native owner thread.
+    /// Keep one replaceable raw picture and yield after four reads so control
+    /// changes cannot starve behind a busy capture.
+    pub async fn latest(&mut self) -> Result<Arc<crate::Frame>, Error> {
+        let mut frame = self.read().await?;
+        for _ in 0..3 {
+            let mut read = std::pin::pin!(self.read());
+            let Some(next) = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(match read.as_mut().poll(cx) {
+                    std::task::Poll::Ready(result) => Some(result),
+                    std::task::Poll::Pending => None,
+                })
+            })
+            .await
+            else {
+                break;
+            };
+            frame = next?;
+        }
+        Ok(frame)
+    }
+
+    /// Recheck the platform identity before waking idle lanes. A portal
+    /// capture without a reopen identity retains its original grant.
+    pub fn validate_source(&self) -> Result<(), Error> {
+        if self
+            .same_source
+            .as_ref()
+            .is_some_and(|source| !(source.0)())
+        {
+            return Err(Error::SourceEnded);
+        }
+        Ok(())
+    }
+
     /// What the capture does next. Safe to interrupt.
     async fn event(&mut self) -> Event {
         if let Some(opening) = &mut self.reopening {
@@ -628,6 +663,43 @@ mod tests {
             next_at: None,
             hardware_only: false,
         }
+    }
+
+    #[tokio::test]
+    async fn a_ready_burst_keeps_the_newest_picture_and_rechecks_wake_identity() {
+        struct Burst(u64);
+        impl Capture for Burst {
+            fn read(&mut self) -> Reading<'_> {
+                Box::pin(async {
+                    self.0 += 1;
+                    Ok(Some(picture(
+                        moq_video::Size::new(640, 360),
+                        self.0 * 40_000,
+                    )))
+                })
+            }
+        }
+        let valid = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let copy = valid.clone();
+        let same = SameSource::new(move || copy.load(std::sync::atomic::Ordering::Relaxed));
+        let mut source =
+            publisher(Box::new(Burst(0)), Box::new(|_| panic!("no reopen")), same).await;
+        source.validate_source().unwrap();
+        assert_eq!(
+            source
+                .latest()
+                .await
+                .unwrap()
+                .timestamp
+                .as_micros()
+                .unwrap(),
+            160_000
+        );
+        valid.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(matches!(
+            source.validate_source(),
+            Err(crate::Error::SourceEnded)
+        ));
     }
 
     #[tokio::test]

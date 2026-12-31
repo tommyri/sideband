@@ -105,16 +105,20 @@ impl AppAudioSender {
     /// position on the same 48 kHz clock as the first sample of each frame.
     /// Return the number submitted. Never retry stale or suppressed frames.
     pub fn send_pending(&mut self, now: u32) -> Result<usize, Error> {
-        Ok(self.drain(now)?.unwrap_or(0))
+        Ok(self
+            .drain(now, Some(now.wrapping_sub(48_000)))?
+            .unwrap_or(0))
     }
 
     // A native capture worker must also distinguish revoked authority
     // from an empty queue so it can immediately release the device.
-    pub(super) fn drain(&mut self, now: u32) -> Result<Option<usize>, Error> {
+    pub(super) fn drain(&mut self, now: u32, since: Option<u32>) -> Result<Option<usize>, Error> {
         let allowed = self.allowed();
         let mut sent = 0;
         for frame in self.frames.ready(now) {
-            if !allowed {
+            if !allowed
+                || since.is_none_or(|start| frame.timestamp.wrapping_sub(start).cast_signed() < 0)
+            {
                 continue;
             }
             let payload = self

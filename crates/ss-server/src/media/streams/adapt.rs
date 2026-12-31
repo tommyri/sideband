@@ -17,14 +17,17 @@
 //! while the low rendition keeps flowing, and the subscriber stays on the full
 //! rendition only if its link keeps up until the following full group.
 use super::{
-    Counters, MAX_RENDITIONS, Ordering, Streams, Subscriber, cancel_all, report_low_change,
+    Counters, MAX_RENDITIONS, Ordering, Streams, Subscriber, cancel_all, report_demand,
     request_keyframe, stats_envelope,
 };
 use ss_core::Id;
 use ss_proto::v1;
 use std::{
     collections::VecDeque,
-    sync::atomic::{AtomicBool, AtomicU32, AtomicU64},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, AtomicU64},
+    },
     time::{Duration, Instant},
 };
 
@@ -50,7 +53,7 @@ const PROBE_MIN: Duration = Duration::from_secs(1);
 /// A move down this soon after a move up doubles the quiet period.
 const FLAP: Duration = Duration::from_secs(10);
 /// Stream priority of a probe group, below every regular group.
-pub(super) const PROBE_PRIORITY: i32 = -1;
+pub(super) const PROBE_PRIORITY: i32 = -2;
 
 /// Video bytes written to one connection and what its link did with them.
 #[derive(Default)]
@@ -60,6 +63,8 @@ pub(super) struct Link {
     pub(super) resets: AtomicU32,
     congested: AtomicBool,
     backlog_ms: AtomicU32,
+    last_cut: parking_lot::Mutex<Option<Instant>>,
+    budget: parking_lot::Mutex<Option<Budget>>,
 }
 impl Link {
     pub(super) fn congested(&self) -> bool {
@@ -67,6 +72,29 @@ impl Link {
     }
     pub(super) fn backlog_ms(&self) -> u32 {
         self.backlog_ms.load(Ordering::Relaxed)
+    }
+}
+
+/// Only infer capacity under pressure. A healthy static picture cannot
+/// establish the ceiling. Let the estimate expire so a recovered connection
+/// can always try one fresh probe, even when every subscription is low.
+#[derive(Clone, Copy)]
+struct Budget {
+    at: Instant,
+    video_bps: u64,
+}
+impl Budget {
+    fn from_window(now: Instant, delivered: u64) -> Self {
+        // Half-second window of delivered UDP bytes. Leave 20% or at least
+        // 160 kb/s for speech, sound, control traffic and transport overhead.
+        let bps = delivered.saturating_mul(16);
+        Self {
+            at: now,
+            video_bps: bps.saturating_sub((bps / 5).max(160_000)),
+        }
+    }
+    fn permits(self, now: Instant, projected: u64) -> bool {
+        now.duration_since(self.at) >= QUIET_FIRST || projected <= self.video_bps
     }
 }
 
@@ -161,6 +189,62 @@ pub(super) enum Cap {
     ProbeEnded,
 }
 
+/// Bound all groups in the same upgrade attempt, including forced IDRs.
+pub(super) const PROBE_BYTES: u64 = 8 * 1024 * 1024;
+const PROBE_LIMIT: Duration = Duration::from_secs(4);
+
+#[derive(Default)]
+pub(super) struct Feedback {
+    sequence: u64,
+    at: Option<Instant>,
+    overloaded: u8,
+    hidden: bool,
+    received_bps: u64,
+}
+
+impl Feedback {
+    pub(super) fn record(&mut self, sample: v1::PlaybackSample, now: Instant) {
+        if sample.sequence <= self.sequence
+            || !(500..=2500).contains(&sample.interval_ms)
+            || sample.decoded > 720
+            || sample.submitted > 720
+            || sample.queued > 5
+            || sample.received_bytes > 64 * 1024 * 1024
+            || sample.groups > 128
+            || sample.late_drops > 720
+            || self
+                .at
+                .is_some_and(|t| now.duration_since(t) < Duration::from_millis(400))
+        {
+            return;
+        }
+        if !self.recent(now) {
+            self.overloaded = 0;
+        }
+        self.at = Some(now);
+        self.sequence = sample.sequence;
+        self.hidden = !sample.visible;
+        self.received_bps = u64::from(sample.received_bytes) * 8000 / u64::from(sample.interval_ms);
+        let behind = sample.decoded >= 8
+            && sample.submitted * 2 < sample.decoded
+            && (sample.queued >= 4 || sample.late_drops * 3 >= sample.decoded);
+        self.overloaded = if sample.visible && behind {
+            self.overloaded.saturating_add(1)
+        } else {
+            0
+        };
+    }
+
+    fn recent(&self, now: Instant) -> bool {
+        self.at
+            .is_some_and(|at| now.duration_since(at) < Duration::from_secs(3))
+    }
+
+    fn busy(&self, now: Instant) -> bool {
+        self.recent(now) && self.overloaded >= 2
+    }
+}
+
 /// One subscriber's rendition state.
 pub(super) struct Selection {
     switchable: bool,
@@ -168,6 +252,8 @@ pub(super) struct Selection {
     /// Lowest rendition index the viewer's preference allows (0 or 1).
     cap: u8,
     probe: Option<Instant>,
+    reserved: Option<Instant>,
+    pub(super) probe_bytes: Arc<AtomicU64>,
     quiet_since: Instant,
     quiet: Duration,
     last_up: Option<Instant>,
@@ -189,12 +275,23 @@ impl Selection {
             rendition: 0,
             cap: 0,
             probe: None,
+            reserved: None,
+            probe_bytes: Arc::default(),
             quiet_since: now,
             quiet: QUIET_FIRST,
             last_up: None,
             prefer_full: false,
             last_stall: None,
         }
+    }
+    pub(super) const fn probing(&self) -> bool {
+        self.reserved.is_some() || self.probe.is_some()
+    }
+    fn eligible(&self, now: Instant) -> bool {
+        self.rendition == 1
+            && self.cap == 0
+            && !self.probing()
+            && now.duration_since(self.quiet_since) >= self.quiet
     }
     pub(super) const fn rendition(&self) -> u8 {
         self.rendition
@@ -216,15 +313,18 @@ impl Selection {
         if !self.switchable {
             return Cap::Unchanged;
         }
+        let lifted = self.cap == 1 && cap == 0;
         self.cap = cap;
-        if cap == 1 && self.probe.take().is_some() {
+        if cap == 1 && self.probing() {
+            self.reserved = None;
+            self.probe = None;
             return Cap::ProbeEnded;
         }
         if cap == 1 && self.rendition == 0 {
             self.rendition = 1;
             return Cap::Down;
         }
-        if cap == 0 && self.rendition == 1 && self.probe.is_none() {
+        if lifted && self.rendition == 1 && self.probe.is_none() {
             // A lifted cap is not a congestion signal: probe at the next group.
             self.quiet_since = now.checked_sub(self.quiet).unwrap_or(now);
         }
@@ -252,7 +352,10 @@ impl Selection {
             return Forward::Skip;
         }
         match self.probe {
-            Some(started) if self.cap == 0 && now.duration_since(started) >= PROBE_MIN => {
+            Some(started)
+                if self.cap == 0 && !congested && now.duration_since(started) >= PROBE_MIN =>
+            {
+                self.reserved = None;
                 self.rendition = 0;
                 self.probe = None;
                 self.quiet = QUIET_FIRST.max(self.quiet / 2);
@@ -276,7 +379,9 @@ impl Selection {
             return Congestion::None;
         }
         self.quiet_since = now;
-        if self.probe.take().is_some() {
+        if self.probing() {
+            self.probe = None;
+            self.reserved = None;
             self.quiet = (self.quiet * 2).min(QUIET_MAX);
             return Congestion::ProbeFailed;
         }
@@ -313,6 +418,68 @@ pub(super) fn cap(renditions: &[v1::Rendition], max_height: u32, max_fps: u32) -
     u8::from(renditions.len() >= MAX_RENDITIONS && !fits)
 }
 
+// Reserve before asking for an IDR. Otherwise an idle full encoder and the
+// relay would each wait for the other to start the upgrade.
+pub(super) fn schedule_probe(state: &mut super::State, conn: Id, now: Instant) {
+    let mut candidate = None;
+    let mut committed = 0_u64;
+    for (&id, track) in &state.tracks {
+        if track.wire.media_id == 0 {
+            continue;
+        }
+        let Some(sub) = track.viewers.get(&conn) else {
+            continue;
+        };
+        if sub.select.probing() || sub.link.congested() {
+            return;
+        }
+        let allocated = if sub.feedback.recent(now) {
+            sub.feedback.received_bps
+        } else {
+            track
+                .wire
+                .renditions
+                .get(usize::from(sub.select.rendition()))
+                .map_or(0, |r| r.bitrate)
+        };
+        committed = committed.saturating_add(allocated);
+        if !sub.select.eligible(now)
+            || sub.feedback.busy(now)
+            || (sub.feedback.recent(now) && sub.feedback.hidden)
+        {
+            continue;
+        }
+        let rank = (
+            sub.tile,
+            !sub.select.prefer_full,
+            sub.select.quiet_since,
+            id,
+        );
+        if candidate.is_none_or(|other| rank < other) {
+            candidate = Some(rank);
+        }
+    }
+    if let Some((_, _, _, id)) = candidate
+        && let Some(track) = state.tracks.get_mut(&id)
+        && let Some(sub) = track.viewers.get_mut(&conn)
+    {
+        let projected = committed.saturating_add(track.wire.renditions[0].bitrate);
+        if sub
+            .link
+            .budget
+            .lock()
+            .is_some_and(|budget| !budget.permits(now, projected))
+        {
+            return;
+        }
+        sub.failed.store(false, Ordering::Relaxed);
+        sub.select.reserved = Some(now);
+        sub.select.probe_bytes = Arc::default();
+        report_demand(&state.registry, track);
+        request_keyframe(&state.registry, track, 0);
+    }
+}
+
 impl Streams {
     /// One link sample for `conn`: congestion moves its subscriptions down,
     /// and every [`REPORT_TICKS`] its own publications report to it.
@@ -331,11 +498,52 @@ impl Streams {
             let sent = stats.udp_tx.bytes.saturating_sub(stats.path.lost_bytes);
             let (congested, backlog) =
                 estimator.sample(link.written.load(Ordering::Relaxed), sent, connection.rtt());
+            if congested {
+                *link.budget.lock() = Some(Budget::from_window(Instant::now(), estimator.totals.1));
+            }
             link.congested.store(congested, Ordering::Relaxed);
             link.backlog_ms.store(backlog, Ordering::Relaxed);
             let resets = estimator.new_resets(link.resets.load(Ordering::Relaxed));
-            if congested || resets {
-                self.congestion(conn, estimator.totals, resets);
+            // Skip exclusive room locking on healthy links without a pending
+            // upgrade or a fresh receiver pressure signal.
+            let needs_work = tick.is_multiple_of(2)
+                && self.rooms.read().video.tracks.values().any(|track| {
+                    track.wire.media_id != 0
+                        && track.viewers.get(&conn).is_some_and(|sub| {
+                            sub.select.probing()
+                                || sub.select.eligible(Instant::now())
+                                || sub.feedback.busy(Instant::now())
+                                || sub.failed.load(Ordering::Relaxed)
+                        })
+                });
+            if congested || resets || needs_work {
+                self.allocate(conn, estimator.totals, resets, congested);
+            }
+        }
+        // A join can race a preceding IDR. Coalesce all such requests until
+        // the next group arrives or the per-rendition cooldown expires.
+        if self
+            .rooms
+            .read()
+            .video
+            .tracks
+            .values()
+            .any(|t| t.owner == conn && t.pending_keyframes.contains(&true))
+        {
+            let mut rooms = self.rooms.write();
+            let state = &mut rooms.video;
+            for t in state.tracks.values_mut().filter(|t| t.owner == conn) {
+                for lane in [0u8, 1] {
+                    let i = usize::from(lane);
+                    if t.pending_keyframes[i] {
+                        t.pending_keyframes[i] = false;
+                        if t.viewers.values().any(|s| {
+                            s.select.rendition() == lane || (lane == 0 && s.select.probing())
+                        }) {
+                            request_keyframe(&state.registry, t, lane);
+                        }
+                    }
+                }
             }
         }
         if tick.is_multiple_of(REPORT_TICKS) {
@@ -343,15 +551,62 @@ impl Streams {
         }
     }
 
-    fn congestion(&self, conn: Id, (offered, delivered): (u64, u64), reset: bool) {
+    fn allocate(&self, conn: Id, (offered, delivered): (u64, u64), reset: bool, congested: bool) {
         let mut rooms = self.rooms.write();
         let state = &mut rooms.video;
         let now = Instant::now();
-        for track in state.tracks.values_mut() {
+        // Shed one allocation, then let the half-second estimator observe
+        // the result. A local overflow must not punish another subscription.
+        let victim = state
+            .tracks
+            .iter()
+            .filter_map(|(&id, track)| {
+                let sub = track.viewers.get(&conn)?;
+                let sel = &sub.select;
+                if track.wire.media_id == 0
+                    || !sel.switchable
+                    || track.renditions() < 2
+                    || (sel.receives_low() && !sel.probing())
+                {
+                    return None;
+                }
+                let local = sub.failed.load(Ordering::Relaxed)
+                    || sub.feedback.busy(now)
+                    || sel
+                        .reserved
+                        .is_some_and(|t| now.duration_since(t) >= PROBE_LIMIT);
+                let cooled = sub
+                    .link
+                    .last_cut
+                    .lock()
+                    .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(500));
+                if !(local || congested && cooled) {
+                    return None;
+                }
+                let cost = if sub.feedback.recent(now) {
+                    sub.feedback.received_bps
+                } else {
+                    0
+                };
+                Some((
+                    !local,
+                    !sel.probing(),
+                    !sub.tile,
+                    sel.prefer_full,
+                    std::cmp::Reverse(cost),
+                    sel.last_up,
+                    id,
+                ))
+            })
+            .min();
+        if let Some((_, _, _, _, _, _, id)) = victim
+            && let Some(track) = state.tracks.get_mut(&id)
+        {
             let renditions = track.renditions();
             let Some(sub) = track.viewers.get_mut(&conn) else {
-                continue;
+                return;
             };
+            sub.failed.store(false, Ordering::Relaxed);
             match sub.select.congested(renditions, now) {
                 Congestion::None => {}
                 Congestion::Down => {
@@ -359,9 +614,10 @@ impl Streams {
                         %conn, track = track.wire.track_id, offered, delivered, reset,
                         "video viewer moved to the low rendition"
                     );
+                    *sub.link.last_cut.lock() = Some(now);
                     down(sub, &state.counters);
-                    let starts_low = track.reported_low == 0;
-                    report_low_change(&state.registry, track);
+                    let starts_low = track.reported[1] == 0;
+                    report_demand(&state.registry, track);
                     if !starts_low {
                         request_keyframe(&state.registry, track, 1);
                     }
@@ -373,9 +629,16 @@ impl Streams {
                     );
                     // The low rendition kept flowing under the probe; a viewer
                     // that already moved to the probe falls back to it.
+                    *sub.link.last_cut.lock() = Some(now);
                     cancel_all(std::mem::take(&mut sub.groups[0]));
+                    report_demand(&state.registry, track);
+                    // The viewer may have discarded the buffered low GOP
+                    // while presenting the failed full probe.
+                    request_keyframe(&state.registry, track, 1);
                 }
             }
+        } else if !congested {
+            schedule_probe(state, conn, now);
         }
     }
 
@@ -423,6 +686,48 @@ mod tests {
         );
         selection.prefer_full(false);
         assert_eq!(selection.congested(2, stable + PROBE_MIN), Congestion::Down);
+    }
+
+    #[test]
+    fn a_recent_capacity_sample_reserves_voice_but_cannot_lock_out_upgrades() {
+        let now = Instant::now();
+        let budget = Budget::from_window(now, 37_500);
+        assert!(budget.permits(now, 440_000));
+        assert!(!budget.permits(now, 440_001));
+        assert!(budget.permits(now + QUIET_FIRST, 8_300_000));
+        assert_eq!(Budget::from_window(now, 625_000).video_bps, 8_000_000);
+    }
+
+    #[test]
+    fn receiver_pressure_requires_consistent_visible_recent_samples() {
+        let mut feedback = Feedback::default();
+        let now = Instant::now();
+        let mut sample = v1::PlaybackSample {
+            sequence: 1,
+            decoded: 60,
+            submitted: 10,
+            queued: 5,
+            interval_ms: 1000,
+            received_bytes: 1_000_000,
+            visible: true,
+            ..Default::default()
+        };
+        feedback.record(sample, now);
+        assert_eq!(feedback.received_bps, 8_000_000);
+        feedback.record(sample, now + Duration::from_secs(1));
+        assert!(!feedback.busy(now + Duration::from_secs(1)));
+        sample.sequence += 1;
+        feedback.record(sample, now + Duration::from_secs(2));
+        assert!(feedback.busy(now + Duration::from_secs(2)));
+        assert!(!feedback.busy(now + Duration::from_secs(6)));
+        sample.sequence += 1;
+        sample.visible = false;
+        feedback.record(sample, now + Duration::from_secs(7));
+        assert!(!feedback.busy(now + Duration::from_secs(7)));
+        sample.sequence += 1;
+        sample.received_bytes = u32::MAX;
+        feedback.record(sample, now + Duration::from_secs(8));
+        assert_eq!(feedback.received_bps, 8_000_000);
     }
 
     #[test]

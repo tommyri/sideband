@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 /// Frames kept for a lane that is not on screen, about five seconds at 30 fps.
 const MAX_BUFFER: usize = 150;
+const MAX_BYTES: usize = 2 * ss_net::media::stream::MAX_FRAME_BYTES;
+const MAX_AGE: Duration = Duration::from_millis(750);
 /// How far behind the lane on screen a better lane may be and still count
 /// as caught up: one low-rendition frame and a little more (48 kHz ticks).
 const CAUGHT_UP: i32 = 4800;
@@ -46,12 +48,20 @@ struct Lane {
     /// holds the references, so its buffered frames continue without a reset.
     continues: bool,
     buffered: Vec<Frame>,
+    bytes: usize,
+    since: Option<Instant>,
     latest: Option<u32>,
     last_at: Option<Instant>,
 }
 
 impl Lane {
+    fn expired(&self, now: Instant) -> bool {
+        self.since
+            .is_some_and(|start| now.duration_since(start) >= MAX_AGE)
+    }
     fn clear(&mut self) {
+        self.since = None;
+        self.bytes = 0;
         self.group = None;
         self.continues = false;
         self.buffered.clear();
@@ -63,13 +73,22 @@ impl Lane {
 pub struct Switcher {
     lanes: [Lane; 2],
     active: Option<usize>,
+    received: u64,
+    discarded: u64,
 }
 
 impl Switcher {
+    /// Total encoded bytes read on both lanes and abandoned candidates.
+    #[must_use]
+    pub const fn counters(&self) -> (u64, u64) {
+        (self.received, self.discarded)
+    }
+
     /// Take a newly accepted group. It replaces its rendition's older group,
     /// which is reset on drop.
     pub fn offer(&mut self, group: GroupReader) {
         let lane = &mut self.lanes[usize::from(group.header.rendition())];
+        lane.clear();
         lane.group = Some(group);
         lane.fresh = true;
         lane.continues = false;
@@ -110,6 +129,7 @@ impl Switcher {
     ) -> Option<Vec<Step>> {
         match result {
             Ok(Some(frame)) => {
+                self.received += frame.payload.len() as u64;
                 let lane = &mut self.lanes[index];
                 lane.latest = Some(frame.timestamp);
                 lane.last_at = Some(now);
@@ -118,7 +138,11 @@ impl Switcher {
                     return Some(vec![step(index, frame, restart)]);
                 }
                 lane.fresh = false;
-                if lane.buffered.len() >= MAX_BUFFER {
+                lane.since.get_or_insert(now);
+                lane.bytes += frame.payload.len();
+                if lane.buffered.len() >= MAX_BUFFER || lane.bytes > MAX_BYTES || lane.expired(now)
+                {
+                    self.discarded += 1;
                     lane.clear();
                     return None;
                 }
@@ -135,7 +159,11 @@ impl Switcher {
                     return None;
                 }
                 // A failed probe falls back to the lane it left, which kept flowing.
-                let other = &self.lanes[1 - index];
+                let other = &mut self.lanes[1 - index];
+                if other.expired(now) {
+                    self.discarded += 1;
+                    other.clear();
+                }
                 if other.buffered.is_empty() && !(other.continues && other.group.is_some()) {
                     Some(vec![Step::Lost])
                 } else {
@@ -164,11 +192,15 @@ impl Switcher {
         if let Some(left) = self.active.filter(|&left| left != index) {
             let left = &mut self.lanes[left];
             left.buffered.clear();
+            left.since = None;
+            left.bytes = 0;
             left.continues = left.group.is_some() && !left.fresh;
         }
         self.active = Some(index);
         let lane = &mut self.lanes[index];
         lane.fresh = false;
+        lane.since = None;
+        lane.bytes = 0;
         let reset = !std::mem::take(&mut lane.continues);
         lane.buffered
             .drain(..)
@@ -329,6 +361,26 @@ mod tests {
         ));
         // A failed full group: move down at once.
         assert!(rule(false, false, full_at, Some(start), low_newer, start));
+    }
+
+    #[test]
+    fn a_stale_or_oversize_candidate_never_replaces_live_video() {
+        let now = Instant::now();
+        let mut s = Switcher {
+            active: Some(0),
+            ..Switcher::default()
+        };
+        s.lanes[1].bytes = MAX_BYTES;
+        assert!(s.handle(1, Ok(Some(frame(0, true))), now).is_none());
+        assert_eq!(s.counters(), (1, 1));
+        s.lanes[1].since = Some(now);
+        s.lanes[1].buffered.push(frame(1, true));
+        assert_eq!(
+            s.handle(0, Err(Error::Frame), now + MAX_AGE),
+            Some(vec![Step::Lost])
+        );
+        assert_eq!(s.counters(), (1, 2));
+        assert_eq!(s.lanes[1].buffered.len(), 0);
     }
 
     #[test]

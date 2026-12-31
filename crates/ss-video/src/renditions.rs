@@ -293,6 +293,8 @@ impl RenditionCounters {
 pub struct EncoderStats {
     /// Native backend selected by `moq-video` for the full rendition.
     pub backend: String,
+    /// Tier used by this encoder, for device-local performance measurements.
+    pub hardware: bool,
     /// Full-rendition frames emitted since opening.
     pub frames: u64,
     /// Full-rendition bytes emitted since opening.
@@ -340,6 +342,9 @@ pub struct Encoders {
     /// The last captured picture's size.
     source: Option<moq_video::Size>,
     low: Option<Low>,
+    full_wanted: bool,
+    cadence: u8,
+    next_full: Option<u128>,
     force_keyframe: bool,
     waiting_for_first_keyframe: bool,
     started: Instant,
@@ -431,6 +436,7 @@ impl Encoders {
             frames,
         } = replacement;
         candidate.renditions = info;
+        candidate.full_wanted = self.full_wanted;
         candidate.low = self.low.take();
         candidate.stats.low = self.stats.low.clone();
         candidate.stats.renditions[1] = self.stats.renditions[1];
@@ -478,6 +484,7 @@ impl Encoders {
         Ok(Self {
             stats: EncoderStats {
                 backend: full.name().to_owned(),
+                hardware: settings.backend == Backend::Hardware,
                 target_bitrate: preset.bitrate(),
                 low: state,
                 ..EncoderStats::default()
@@ -487,6 +494,9 @@ impl Encoders {
             bounds: moq_video::Size::new(preset.width(), preset.height()),
             source: config.source,
             low,
+            full_wanted: true,
+            cadence: 1,
+            next_full: None,
             force_keyframe: false,
             waiting_for_first_keyframe: true,
             started: Instant::now(),
@@ -516,6 +526,26 @@ impl Encoders {
             (0, _) => self.force_keyframe = true,
             (_, Some(low)) => low.cut = true,
             (_, None) => {}
+        }
+    }
+
+    /// Park the full lane independently. Preserve its session, but require
+    /// a new independently decodable group before forwarding after idle.
+    pub fn set_full_wanted(&mut self, wanted: bool) {
+        if wanted && !self.full_wanted {
+            self.force_keyframe = true;
+            self.waiting_for_first_keyframe = true;
+            self.next_full = None;
+        }
+        self.full_wanted = wanted;
+    }
+
+    /// Reduce only the full cadence during sustained upstream pressure.
+    pub fn set_cadence_divisor(&mut self, divisor: u8) {
+        let divisor = divisor.clamp(1, 4);
+        if divisor != self.cadence {
+            self.cadence = divisor;
+            self.next_full = None;
         }
     }
 
@@ -562,37 +592,48 @@ impl Encoders {
         let began = Instant::now();
         let micros = crate::micros(frame.timestamp)?;
         self.source = Some(frame.size());
-        let full_frame = if frame.size() == shape::encoded(frame.size(), self.bounds) {
-            Arc::clone(&frame)
-        } else {
-            Arc::new(shape::scaled(&frame, self.bounds)?)
-        };
-        if refuses(&self.config, &full_frame) {
-            self.config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(
-                self.stats.target_bitrate,
-            ));
-            self.full = reopen(&mut self.config, &full_frame).await?;
-            self.waiting_for_first_keyframe = true;
-        }
-        if self.force_keyframe {
-            self.full.cut().await?;
-            self.force_keyframe = false;
-        }
-        self.full.encode(full_frame).await?;
-        let mut out = receive(&mut self.full, 0)?;
-        if staging {
-            let full = &mut self.full;
-            out = staged_keyframe(out, async {
-                full.flush().await?;
-                receive(full, 0)
-            })
-            .await?;
-        }
-        if self.waiting_for_first_keyframe && !out.is_empty() {
-            if !out.iter().any(|frame| frame.keyframe) {
-                return Err(Error::MissingKeyframe);
+        let mut out = Vec::new();
+        if staging
+            || (self.full_wanted
+                && (self.force_keyframe || self.next_full.is_none_or(|t| micros >= t)))
+        {
+            self.next_full = (self.cadence > 1).then(|| {
+                micros
+                    + (1_000_000 * u128::from(self.cadence) - 500_000)
+                        / u128::from(self.renditions[0].fps)
+            });
+            let full_frame = if frame.size() == shape::encoded(frame.size(), self.bounds) {
+                Arc::clone(&frame)
+            } else {
+                Arc::new(shape::scaled(&frame, self.bounds)?)
+            };
+            if refuses(&self.config, &full_frame) {
+                self.config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(
+                    self.stats.target_bitrate,
+                ));
+                self.full = reopen(&mut self.config, &full_frame).await?;
+                self.waiting_for_first_keyframe = true;
             }
-            self.waiting_for_first_keyframe = false;
+            if self.force_keyframe {
+                self.full.cut().await?;
+                self.force_keyframe = false;
+            }
+            self.full.encode(full_frame).await?;
+            out = receive(&mut self.full, 0)?;
+            if staging {
+                let full = &mut self.full;
+                out = staged_keyframe(out, async {
+                    full.flush().await?;
+                    receive(full, 0)
+                })
+                .await?;
+            }
+            if self.waiting_for_first_keyframe && !out.is_empty() {
+                if !out.iter().any(|frame| frame.keyframe) {
+                    return Err(Error::MissingKeyframe);
+                }
+                self.waiting_for_first_keyframe = false;
+            }
         }
         let full_keyframe = out.iter().any(|frame| frame.keyframe);
         if let Some(low) = self.low.as_mut().filter(|low| low.wanted) {
@@ -1133,6 +1174,32 @@ mod tests {
         out
     }
 
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn idle_is_silent_and_every_wake_starts_at_an_idr() {
+        let mut config = EncoderConfig::new(Preset::Hd30);
+        config.low = LowRendition::Off;
+        let mut encoders = Encoders::open(&config).await.unwrap();
+        encoders.set_full_wanted(false);
+        let idle = Arc::new(pattern(0, moq_video::Size::new(1280, 720)));
+        for _ in 0..1800 {
+            assert_eq!(encoders.encode(idle.clone()).await.unwrap().len(), 0);
+        }
+        assert_eq!(encoders.stats().bytes, 0);
+        encoders.set_full_wanted(true);
+        let first = run(&mut encoders, 1800..1810).await;
+        assert!(first[0].keyframe);
+        encoders.set_full_wanted(false);
+        let bytes = encoders.stats().bytes;
+        assert_eq!(run(&mut encoders, 1810..1830).await.len(), 0);
+        assert_eq!(encoders.stats().bytes, bytes);
+        encoders.set_cadence_divisor(2);
+        encoders.set_full_wanted(true);
+        let after = run(&mut encoders, 1830..1860).await;
+        assert!(after[0].keyframe);
+        assert!((14..=16).contains(&after.len()), "{}", after.len());
+    }
+
     // The software encoder stands in for the full rendition; the low one is
     // hardware-only, so this machine may or may not offer it.
     #[cfg(feature = "software")]
@@ -1180,5 +1247,14 @@ mod tests {
         encoders.set_low_wanted(false);
         let off = run(&mut encoders, 70..80).await;
         assert!(off.iter().all(|f| f.rendition == 0));
+        encoders.set_full_wanted(false);
+        encoders.set_low_wanted(true);
+        let only_low = run(&mut encoders, 80..110).await;
+        assert!(only_low[0].keyframe);
+        assert!(only_low.iter().all(|f| f.rendition == 1));
+        encoders.set_full_wanted(true);
+        let both = run(&mut encoders, 110..120).await;
+        assert!(both.iter().find(|f| f.rendition == 0).unwrap().keyframe);
+        assert!(both.iter().any(|f| f.rendition == 1));
     }
 }

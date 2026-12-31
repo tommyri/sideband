@@ -22,6 +22,24 @@ use tokio::sync::watch;
 
 pub mod presentation;
 
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Local milliseconds from Watch or the most recent resume. A group may
+/// reach the subscription during admission, before the player starts.
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Startup {
+    admitted: Option<u64>,
+    header: Option<u64>,
+    decoded: Option<u64>,
+    scheduled: Option<u64>,
+    submitted: Option<u64>,
+    motion: Option<u64>,
+    repair: Option<u64>,
+}
+
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewerStats {
@@ -45,6 +63,19 @@ pub struct ViewerStats {
     pub input_skew_ms: Option<i32>,
     /// From starting this playback route to the first scheduled picture.
     pub first_picture_ms: Option<u64>,
+    #[serde(rename = "startupMs")]
+    startup: Startup,
+    received_bytes: u64,
+    groups: u64,
+    queued: u32,
+    visible: bool,
+    discarded_candidates: u64,
+    repair_failures: u64,
+    header_peak: usize,
+    header_timeouts: u64,
+    draw_attempts: u64,
+    longest_gap_ms: u64,
+    stalled_ms: u64,
     /// Rendition on screen: 0 full, 1 low.
     pub rendition: u8,
     pub height: u32,
@@ -236,7 +267,11 @@ impl Viewers {
                         "decoded":s.decoded,"scheduled":s.scheduled,"submitted":s.submitted,"replaced":s.replaced,
                         "lateDrops":s.late_drops,"inputSkewMs":s.input_skew_ms,
                         "inputRendition":s.input_rendition,"quality":*lock(&view.quality),
-                        "firstPictureMs":s.first_picture_ms,
+                        "firstPictureMs":s.first_picture_ms,"startupMs":s.startup,
+                        "receivedBytes":s.received_bytes, "groups":s.groups,"discardedCandidates":s.discarded_candidates,
+                        "repairFailures":s.repair_failures,"headerPeak":s.header_peak,
+                        "headerTimeouts":s.header_timeouts,"drawAttempts":s.draw_attempts,
+                        "longestGapMs":s.longest_gap_ms,"stalledMs":s.stalled_ms,
                         "rendition":s.rendition,"skewMs":s.skew_ms,
                         "popped":view.popped.load(Ordering::Acquire)
                     })
@@ -330,15 +365,14 @@ pub async fn open_stream_viewer(
         }
         return Ok(view);
     }
+    let watch = Instant::now();
     let subscription = state
         .client(&server)
         .ok_or_else(|| error("Server disconnected"))?
         .prepare_video(track_id)
         .map_err(error)?;
-    subscription.subscribe().await.map_err(error)?;
     let label = format!("viewer-{}", ss_core::Id::generate());
     let subscription = Arc::new(subscription);
-    subscription.enable_share_sound();
     let viewer = Viewer::new(
         server_id.clone(),
         track_id,
@@ -354,7 +388,7 @@ pub async fn open_stream_viewer(
         .name("screen-viewer".into())
         .spawn(move || {
             let mut ready = Some(ready);
-            let result = play(&subscription, &worker, &mut ready);
+            let result = play(&subscription, &worker, &mut ready, watch);
             worker.close();
             if let Some(ready) = ready {
                 let _ = ready.send(result.clone());
@@ -390,6 +424,7 @@ fn play(
     subscription: &Arc<VideoSubscription>,
     viewer: &Viewer,
     ready: &mut Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+    watch: Instant,
 ) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -397,17 +432,79 @@ fn play(
         .map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let mut decoders = Decoders::default();
-        let backend = decoders.get(subscription, 0)?.backend().to_owned();
-        lock(&viewer.stats).backend = backend;
+        // Queue the authenticated command before opening a thread-affine
+        // decoder. Never enable playout until both operations succeed.
+        let (admission, backend) = tokio::join!(
+            biased;
+            subscription.subscribe(),
+            async { decoders.0[0].get(subscription, 0, true).map(|d| d.backend().to_owned()) },
+        );
+        admission.map_err(|e| e.to_string())?;
+        let backend = backend?;
+        subscription.enable_share_sound();
+        {
+            let mut stats = lock(&viewer.stats);
+            stats.startup.admitted = Some(millis(watch.elapsed()));
+            stats.backend = backend;
+        }
         if let Some(ready) = ready.take() {
             let _ = ready.send(Ok(()));
         }
         tokio::select! {
+            () = feedback(subscription, viewer) => Ok(()),
             result = adapt(subscription, viewer.tile.subscribe()) => result,
-            result = run(subscription.clone(), decoders, viewer) => result,
+            result = run(subscription.clone(), decoders, viewer, watch) => result,
         }
     })
 }
+async fn feedback(subscription: &VideoSubscription, viewer: &Viewer) {
+    let mut previous = [0u64; 5];
+    let mut at = Instant::now();
+    let mut sequence = 0;
+    let mut previous_route = subscription.media_id();
+    let mut interval = tokio::time::interval(Duration::from_secs(1));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    interval.tick().await;
+    loop {
+        interval.tick().await;
+        let media_id = subscription.media_id();
+        let interval_ms = u32::try_from(at.elapsed().as_millis()).unwrap_or(u32::MAX);
+        at = Instant::now();
+        sequence += 1;
+        let sample = {
+            let s = lock(&viewer.stats);
+            let totals = [
+                s.received_bytes,
+                s.decoded,
+                s.submitted,
+                s.late_drops,
+                s.groups,
+            ];
+            let [received_bytes, decoded, submitted, late_drops, groups] =
+                std::array::from_fn(|i| {
+                    u32::try_from(totals[i].saturating_sub(previous[i])).unwrap_or(u32::MAX)
+                });
+            previous = totals;
+            ss_client_core::v1::PlaybackSample {
+                media_id,
+                sequence,
+                received_bytes,
+                decoded,
+                submitted,
+                late_drops,
+                groups,
+                interval_ms,
+                queued: s.queued,
+                visible: s.visible,
+            }
+        };
+        if media_id != 0 && media_id == previous_route {
+            subscription.report_playback(sample).await;
+        }
+        previous_route = media_id;
+    }
+}
+
 // Coalesce bursts of tile resizes without stalling decode or presentation.
 // Removing the size limit (Focus, fullscreen, pop-out) takes priority.
 async fn adapt(
@@ -432,24 +529,42 @@ async fn adapt(
     Ok(())
 }
 
-/// One decoder per rendition, opened when that rendition first arrives.
+/// Keep reference state per rendition, including software recovery across
+/// routine IDRs. A new route drops both slots.
 #[derive(Default)]
-struct Decoders([Option<VideoDecoder>; 2]);
-impl Decoders {
+struct Decoders([DecoderSlot; 2]);
+
+#[derive(Default)]
+struct DecoderSlot {
+    decoder: Option<VideoDecoder>,
+    codec: Option<ss_client_core::v1::Codec>,
+    retry: Option<Instant>,
+    damaged: bool,
+}
+impl DecoderSlot {
     fn get(
         &mut self,
         subscription: &VideoSubscription,
         rendition: u8,
+        restart: bool,
     ) -> Result<&mut VideoDecoder, String> {
-        let slot = &mut self.0[usize::from(rendition.min(1))];
-        if slot.is_none() {
+        if self.decoder.is_none() || restart {
             let codec = subscription.codec(rendition).ok_or("Missing video codec")?;
-            *slot = Some(
-                VideoDecoder::open(&codec.name, codec.description, false)
-                    .map_err(|e| e.to_string())?,
-            );
+            let retry = self.retry.is_some_and(|at| Instant::now() >= at);
+            if self.codec.as_ref() != Some(&codec) || retry || self.decoder.is_none() {
+                let software = self.retry.is_some() && !retry;
+                self.decoder = Some(
+                    VideoDecoder::open(&codec.name, codec.description.clone(), software)
+                        .map_err(|e| e.to_string())?,
+                );
+                self.codec = Some(codec);
+                if retry {
+                    self.retry = None;
+                }
+            }
         }
-        slot.as_mut()
+        self.decoder
+            .as_mut()
             .ok_or_else(|| "decoder unavailable".to_owned())
     }
 }
@@ -469,7 +584,11 @@ struct Playback {
     switcher: Switcher,
     picture: Option<ss_video::Frame>,
     awaiting_draw: bool,
+    revision: u64,
     queued: VecDeque<Pending>,
+    watch: Instant,
+    last_submit: Option<Instant>,
+    streak: u8,
     started: Instant,
     timing: Playout,
     last_frame: Instant,
@@ -492,7 +611,11 @@ impl Playback {
             switcher: Switcher::default(),
             picture: None,
             awaiting_draw: false,
+            revision: 0,
             queued: VecDeque::with_capacity(MAX_PENDING),
+            watch: Instant::now(),
+            last_submit: None,
+            streak: 0,
             started: Instant::now(),
             timing: Playout::default(),
             last_frame: Instant::now(),
@@ -505,9 +628,7 @@ impl Playback {
         }
     }
 
-    /// Decode what the switcher hands over. A new group or a rendition switch
-    /// resets that rendition's decoder; the last picture stays on screen until
-    /// the next one decodes, so a switch shows no gap.
+    /// Continue a clean decoder across compatible keyframes.
     fn receive(
         &mut self,
         steps: Vec<Step>,
@@ -527,16 +648,19 @@ impl Playback {
                 self.lost = true;
                 continue;
             };
-            if restart {
-                decoders.0[usize::from(rendition)] = None;
+            let slot = &mut decoders.0[usize::from(rendition)];
+            if slot.damaged && !frame.keyframe {
+                continue;
             }
-            // A routine keyframe resets the decoder, but the same live
-            // timeline continues. Rebuffering every GOP would cause a hitch.
+            slot.damaged = false;
             if self.lost || self.rendition != rendition {
                 self.rendition = rendition;
                 self.reset_queue();
             }
-            let decoder = decoders.get(subscription, rendition)?;
+            let decoder = slot.get(subscription, rendition, restart)?;
+            if restart {
+                lock(stats).backend = decoder.backend().into();
+            }
             let size = u32::try_from(frame.payload.len()).unwrap_or(u32::MAX);
             self.bytes = self.bytes.saturating_add(size);
             if let Ok(decoded) = decoder.decode(&frame.payload, frame.timestamp, frame.keyframe) {
@@ -549,6 +673,8 @@ impl Playback {
                 self.lost = true;
                 decoder.recover().map_err(|e| e.to_string())?;
                 lock(stats).backend = decoder.backend().into();
+                slot.damaged = true;
+                slot.retry = Some(Instant::now() + Duration::from_secs(30));
             }
         }
         Ok(())
@@ -568,6 +694,10 @@ impl Playback {
     ) {
         let mut stats = lock(stats);
         stats.decoded += 1;
+        stats
+            .startup
+            .decoded
+            .get_or_insert_with(|| millis(now.duration_since(self.watch)));
         stats.input_rendition = Some(self.rendition);
         if burst {
             // During a lane switch only the last catch-up picture is for display.
@@ -592,6 +722,7 @@ impl Playback {
         if now.duration_since(self.last_frame) > Duration::from_secs(1) {
             if self.picture.is_some() {
                 let mut s = lock(stats);
+                self.revision += 1;
                 s.height = 0;
                 if s.state == "playing" {
                     s.state = "reconnecting".into();
@@ -640,10 +771,15 @@ impl Playback {
             stats.height = level(next.picture.size());
             stats.skew_ms = audio.map(|a| delta(next.timestamp, a) / 48);
             stats.scheduled += 1;
+            stats
+                .startup
+                .scheduled
+                .get_or_insert_with(|| millis(now.duration_since(self.watch)));
             stats.first_picture_ms.get_or_insert_with(|| {
                 u64::try_from(now.duration_since(self.started).as_millis()).unwrap_or(u64::MAX)
             });
             self.picture = Some(next.picture);
+            self.revision += 1;
             self.awaiting_draw = true;
             self.frames = self.frames.saturating_add(1);
         }
@@ -655,6 +791,21 @@ impl Playback {
         if self.awaiting_draw {
             let mut s = lock(stats);
             s.submitted += 1;
+            let now = Instant::now();
+            let elapsed = millis(now.duration_since(self.watch));
+            s.startup.submitted.get_or_insert(elapsed);
+            if let Some(last) = self.last_submit.replace(now) {
+                let gap = millis(now.duration_since(last));
+                s.longest_gap_ms = s.longest_gap_ms.max(gap);
+                s.stalled_ms += gap.saturating_sub(250);
+                if gap > 250 {
+                    self.streak = 0;
+                }
+            }
+            self.streak = self.streak.saturating_add(1);
+            if self.streak >= 3 {
+                s.startup.motion.get_or_insert(elapsed);
+            }
             if s.state != "playing" {
                 s.state = "playing".into();
             }
@@ -718,14 +869,105 @@ pub(crate) async fn renderer(child: Arc<Child>) -> Result<Gpu, String> {
     Gpu::new(child, instance, surface).await
 }
 
+fn begin_route(
+    current: u32,
+    viewer: &Viewer,
+    subscription: &Arc<VideoSubscription>,
+    gpu: &mut Option<Gpu>,
+) -> Result<(), String> {
+    if let Some(surface) = gpu {
+        surface.draw(None, None)?;
+    }
+    if current != 0 {
+        // A replacement source can offer different lower resolutions.
+        viewer.tile.send_modify(|_| {});
+        subscription.enable_share_sound();
+    }
+    let mut s = lock(&viewer.stats);
+    s.clear_picture(if current == 0 {
+        "private"
+    } else {
+        "connecting"
+    });
+    s.first_picture_ms = None;
+    s.received_bytes = 0;
+    s.discarded_candidates = 0;
+    Ok(())
+}
+
+fn render_tick(
+    viewer: &Viewer,
+    subscription: &VideoSubscription,
+    playback: &mut Playback,
+    gpu: &mut Option<Gpu>,
+) -> Result<(), String> {
+    let stats = &viewer.stats;
+    let audio = subscription
+        .audio_clock()
+        .and_then(ss_client_core::media::AudioClock::now);
+    playback.schedule(Instant::now(), audio, stats);
+    {
+        let mut s = lock(stats);
+        s.visible = gpu.is_some();
+        s.queued = u32::try_from(playback.queued.len()).unwrap_or_default();
+    }
+    let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
+    if let Some(gpu) = gpu
+        && let Some(submitted) = gpu.draw_changed(
+            playback.revision,
+            playback.picture.as_ref(),
+            text.as_deref(),
+        )?
+    {
+        lock(stats).draw_attempts += 1;
+        if submitted {
+            playback.submitted(stats);
+        }
+    }
+    Ok(())
+}
+
+async fn resume(
+    viewer: &Viewer,
+    subscription: &VideoSubscription,
+    playback: &mut Playback,
+    current: u32,
+) -> Result<(), String> {
+    lock(&viewer.stats).clear_picture(if current == 0 {
+        "private"
+    } else {
+        "connecting"
+    });
+    playback.watch = Instant::now();
+    playback.started = playback.watch;
+    // The first group after a hidden interval must already have the new cap.
+    let tile = *viewer.tile.borrow();
+    subscription
+        .set_video_tile(tile)
+        .await
+        .map_err(|e| e.to_string())?;
+    subscription.subscribe().await.map_err(|e| e.to_string())?;
+    playback.last_request = Some(Instant::now());
+    let mut s = lock(&viewer.stats);
+    s.first_picture_ms = None;
+    s.startup = Startup {
+        admitted: Some(millis(playback.watch.elapsed())),
+        ..Startup::default()
+    };
+    Ok(())
+}
+
 async fn run(
     subscription: Arc<VideoSubscription>,
     mut decoders: Decoders,
     viewer: &Viewer,
+    watch: Instant,
 ) -> Result<(), String> {
     let mut output = viewer.output.subscribe();
     output.mark_changed();
     let mut playback = Playback::new();
+    playback.watch = watch;
+    let mut repair = None;
     let mut tick = tokio::time::interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut gpu: Option<Gpu> = None;
@@ -739,28 +981,33 @@ async fn run(
             if route.is_some() {
                 playback = Playback::new();
                 decoders = Decoders::default();
+                repair = None;
+                lock(stats).startup = Startup::default();
             }
+            // Admission and waking a dormant encoder trigger the first IDR.
+            playback.last_request = Some(Instant::now());
             route = Some(current);
-            if let Some(surface) = &mut gpu {
-                surface.draw(None, None)?;
-            }
-            if current != 0 {
-                // A replacement source can offer different lower resolutions.
-                viewer.tile.send_modify(|_| {});
-                subscription.enable_share_sound();
-            }
-            let mut s = lock(stats);
-            s.clear_picture(if current == 0 {
-                "private"
-            } else {
-                "connecting"
-            });
-            s.first_picture_ms = None;
+            begin_route(current, viewer, &subscription, &mut gpu)?;
         }
         if let Some(group) = first.take().filter(|g| g.header.media.track_id == current) {
+            let (peak, timeouts) = subscription.header_stats();
+            {
+                let mut s = lock(stats);
+                s.groups += 1;
+                s.header_peak = peak;
+                s.header_timeouts = timeouts;
+                s.startup.header.get_or_insert_with(|| {
+                    let at = subscription.first_header().unwrap_or_else(Instant::now);
+                    millis(at.saturating_duration_since(playback.watch))
+                });
+            }
             playback.switcher.offer(group);
         }
         tokio::select! {
+            result = async { repair.as_mut().expect("guarded repair").await }, if repair.is_some() => {
+                if !matches!(result, Ok(Ok(()))) { lock(stats).repair_failures += 1; }
+                repair = None;
+            }
             changed = output.changed() => {
                 let next = output.borrow_and_update().clone();
                 if changed.is_err() || next.closed { break; }
@@ -770,15 +1017,13 @@ async fn run(
                 if paused != next.paused {
                     paused = next.paused;
                     if paused {
+                        repair = None;
                         playback = Playback::new();
+                        decoders = Decoders::default();
                         subscription.pause().await.map_err(|e| e.to_string())?;
                         lock(stats).clear_picture("paused");
                     } else {
-                        lock(stats).clear_picture(if current == 0 { "private" } else { "connecting" });
-                        // The first group after a hidden interval must already have the new cap.
-                        let tile = *viewer.tile.borrow();
-                        subscription.set_video_tile(tile).await.map_err(|e| e.to_string())?;
-                        subscription.subscribe().await.map_err(|e| e.to_string())?;
+                        resume(viewer,&subscription,&mut playback,current).await?;
                     }
                 }
                 if let Some(target) = next.target {
@@ -791,19 +1036,12 @@ async fn run(
             _ = tick.tick(), if !paused && current != 0 => {
                 if subscription.media_id() != current { continue; }
                 if !subscription.valid() { break; }
-                let audio = subscription.audio_clock().and_then(ss_client_core::media::AudioClock::now);
-                playback.schedule(Instant::now(), audio, stats);
-                let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
-                if let Some(gpu) = &mut gpu {
-                    let submitted = gpu.draw_timed(playback.picture.as_ref(), text.as_deref(), None)?;
-                    if submitted {
-                        playback.submitted(stats);
-                    }
-                }
-                if playback.keyframe_due() {
-                    let _ = tokio::time::timeout(
+                render_tick(viewer,&subscription,&mut playback,&mut gpu)?;
+                if repair.is_none() && playback.keyframe_due() {
+                    lock(stats).startup.repair.get_or_insert_with(|| millis(playback.watch.elapsed()));
+                    repair = Some(Box::pin(tokio::time::timeout(
                         Duration::from_millis(500), subscription.request_keyframe(),
-                    ).await;
+                    )));
                 }
             }
             next = subscription.next_group(), if !paused => {
@@ -813,6 +1051,11 @@ async fn run(
             steps = playback.switcher.next(), if !paused && current != 0 => {
                 if subscription.media_id() != current {continue;}
                 playback.receive(steps, &subscription, &mut decoders, stats)?;
+                let (bytes,discarded) = playback.switcher.counters();
+                let mut s = lock(stats);
+                s.received_bytes = bytes;
+                if discarded > s.discarded_candidates { playback.last_request = None; }
+                s.discarded_candidates = discarded;
             }
         }
     }

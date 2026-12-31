@@ -229,8 +229,15 @@ async fn pipes_before_fin_relays_hints_and_keyframes_and_unsubscribes() {
     outsider.join().await;
     let track = sender.start().await;
     receiver.subscribe(track).await;
+    sender
+        .event(
+            |e| matches!(e, Event::RequestKeyframe(k) if k.track_id == track && k.rendition == 0),
+        )
+        .await;
     receiver
         .call(Cmd::SetPreferredQuality(v1::SetPreferredQuality {
+            tile: false,
+            sample: None,
             track_id: track,
             max_height: 720,
             max_fps: 30,
@@ -772,9 +779,29 @@ async fn three_shares_trade_focus_without_affecting_another_viewer() {
     last.set_quality(PlaybackQuality::DataSaver).await.unwrap();
     last.set_video_tile(None).await.unwrap();
     last.subscribe().await.unwrap();
+    // Only one upgrade per receiving connection. Even Prefer full waits
+    // for Owen's active probe to finish. Mina's low lane is still usable.
     publish_group(&mina, header(a, 2), 8).await;
+    assert!(
+        timeout(Duration::from_millis(100), main.next_group())
+            .await
+            .is_err()
+    );
+    publish_group(&mina, low_header(a, 2), 10).await;
+    expect_group(&main, low_header(a, 2)).await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    publish_group(&owen, header(b, 2), 11).await;
+    expect_group(&side, header(b, 2)).await;
+    let mut mina = mina;
+    mina.event(|e| {
+        matches!(e, Event::SubscriberStats(s)
+        if s.media_id == a && s.full_probes == 1 && s.renditions[0].subscribers == 0
+            && s.renditions[1].subscribers == 1)
+    })
+    .await;
+    publish_group(&mina, header(a, 3), 12).await;
     publish_group(&jules, low_header(c, 2), 9).await;
-    expect_group(&main, header(a, 2)).await;
+    expect_group(&main, header(a, 3)).await;
     expect_group(&last, low_header(c, 2)).await;
     drop((main, side, last));
     viewer.close().await;
@@ -800,6 +827,7 @@ async fn viewer_quality_cap_survives_pause_and_keeps_another_viewer_full() {
 
     let subscribe = |max_height, max_fps| {
         Cmd::SubscribeTrack(v1::SubscribeTrack {
+            tile: false,
             track_id: track,
             renditions: true,
             max_height,
@@ -1061,6 +1089,8 @@ async fn rendition_switches_happen_only_at_a_new_group() {
     // subscriber, but the groups in flight do not change mid-group.
     viewer
         .call(Cmd::SetPreferredQuality(v1::SetPreferredQuality {
+            tile: false,
+            sample: None,
             track_id: track,
             max_height: 360,
             max_fps: 0,
@@ -1124,6 +1154,8 @@ async fn rendition_switches_happen_only_at_a_new_group() {
     // and the low rendition's group for this viewer is reset.
     viewer
         .call(Cmd::SetPreferredQuality(v1::SetPreferredQuality {
+            tile: false,
+            sample: None,
             track_id: track,
             max_height: 0,
             max_fps: 0,
@@ -1456,4 +1488,62 @@ async fn privacy_pause_retires_picture_and_sound_routes_without_a_second_watch()
         .await
         .unwrap();
     assert!(matches!(late.msg, Some(Event::Error(_))));
+}
+
+#[tokio::test]
+async fn visible_receiver_pressure_is_scoped_and_demand_recovers_from_low_only() {
+    let world = World::new().await;
+    let mut a = world.peer("focused", None).await;
+    let mut b = world.peer("thumbnail", Some(a.user())).await;
+    a.join().await;
+    b.join().await;
+    let viewer = client_viewer(&world, &a).await;
+    let main = watch_levels(&viewer, &a).await;
+    let tile = watch_levels(&viewer, &b).await;
+    main.subscribe().await.unwrap();
+    tile.set_video_tile(Some((1280, 720))).await.unwrap();
+    tile.subscribe().await.unwrap();
+    let id = tile.media_id();
+    let first = b.event(|e|matches!(e,Event::SubscriberStats(s) if s.media_id == id && s.renditions[0].subscribers == 1)).await;
+    let Event::SubscriberStats(first) = first else {
+        unreachable!()
+    };
+    let mut sample = v1::PlaybackSample {
+        media_id: id,
+        sequence: 1,
+        interval_ms: 1000,
+        decoded: 60,
+        submitted: 5,
+        visible: true,
+        late_drops: 42,
+        ..Default::default()
+    };
+    tile.report_playback(sample).await;
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    sample.sequence += 1;
+    tile.report_playback(sample).await;
+    b.event(|e|matches!(e,Event::SubscriberStats(s) if s.media_id == id && s.revision > first.revision
+        && s.renditions[0].subscribers == 0 && s.renditions[1].subscribers == 1 && s.full_probes == 0)).await;
+    publish_group(&a, header(main.media_id(), 0), 1).await;
+    publish_group(&b, low_header(id, 0), 2).await;
+    let full = timeout(WAIT, main.next_group()).await.unwrap().unwrap();
+    let low = timeout(WAIT, tile.next_group()).await.unwrap().unwrap();
+    assert_eq!(full.header.rendition(), 0);
+    assert_eq!(low.header.rendition(), 1);
+    // No full groups arrive. The timer must wake the dormant lane itself.
+    b.event(|e| {
+        matches!(e,Event::SubscriberStats(s) if s.media_id == id && s.full_probes == 1
+        && s.renditions[0].subscribers == 0 && s.renditions[1].subscribers == 1)
+    })
+    .await;
+    tile.pause().await.unwrap();
+    b.event(|e| {
+        matches!(e,Event::SubscriberStats(s) if s.media_id == id && s.full_probes == 0
+        && s.renditions.iter().all(|r| r.subscribers == 0))
+    })
+    .await;
+    main.pause().await.unwrap();
+    a.event(|e|matches!(e,Event::SubscriberStats(s) if s.media_id == main.media_id() && s.renditions[0].subscribers == 0)).await;
+    drop((main, tile));
+    viewer.close().await;
 }

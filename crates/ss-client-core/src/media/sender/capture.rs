@@ -206,16 +206,43 @@ impl Prepared {
             crate::Error::Protocol(_) => Error::Restricted,
             _ => Error::Capture,
         })?;
+        let listeners = session.listeners.clone();
+        let mut gate = AudioGate::default();
         self.capture.start()?;
         Worker::start(self.clock, move || {
             self.capture.check()?;
             let now = self.clock.after(self.clock.at.elapsed());
+            // Keep capture validation live. Drop partial and queued samples
+            // predating the first worker tick with active listeners.
+            let epoch = listeners.load(std::sync::atomic::Ordering::Acquire);
+            let since = gate.since(epoch, now);
             sender
-                .drain(now)
+                .drain(now, since)
                 .map_err(|_| Error::Capture)?
                 .ok_or(Error::Restricted)?;
             Ok(())
         })
+    }
+}
+
+#[derive(Default)]
+struct AudioGate {
+    epoch: u64,
+    start: u32,
+}
+impl AudioGate {
+    fn since(&mut self, epoch: u64, now: u32) -> Option<u32> {
+        if epoch.is_multiple_of(2) {
+            return None;
+        }
+        if self.epoch != epoch {
+            self.epoch = epoch;
+            self.start = now;
+        }
+        if now.wrapping_sub(self.start) > 48_000 {
+            self.start = now.wrapping_sub(48_000);
+        }
+        Some(self.start)
     }
 }
 
@@ -384,6 +411,17 @@ mod tests {
             timestamp: u32::MAX - 479,
             at: Instant::now(),
         }
+    }
+
+    #[test]
+    fn audio_gate_drops_idle_and_partial_audio_across_wrap_and_rapid_rewatch() {
+        let mut gate = AudioGate::default();
+        assert_eq!(gate.since(0, 50), None);
+        assert_eq!(gate.since(1, u32::MAX), Some(u32::MAX));
+        assert_eq!(gate.since(1, 10), Some(u32::MAX));
+        assert_eq!(gate.since(3, 50), Some(50));
+        assert_eq!(gate.since(3, 100_000), Some(52_000));
+        assert_eq!(gate.since(4, 110_000), None);
     }
 
     #[test]
