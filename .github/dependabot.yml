@@ -14,6 +14,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Quinn 0.11 needs quinn-udp 0.5. A newer copy would take the macOS
+      # batching feature away from the one Quinn uses (#42). 0.5 patches still
+      # arrive. Remove this when Quinn itself moves to a newer quinn-udp.
+      - dependency-name: quinn-udp
+        versions: [">= 0.6.0"]
     groups:
       tauri-patches:
         patterns: ["tauri", "tauri-*"]
@@ -50,6 +56,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Same rule as the main workspace (#42).
+      - dependency-name: quinn-udp
+        versions: [">= 0.6.0"]
     groups:
       fuzz-patches:
         patterns: ["*"]

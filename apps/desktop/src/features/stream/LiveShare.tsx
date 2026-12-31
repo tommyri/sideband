@@ -229,7 +229,7 @@ export function LiveShare({
                       ? 'Restore the window, then select Resume.'
                       : unavailable
                         ? 'Choose another source or stop sharing.'
-                        : 'Your call is still connected.')}
+                        : 'You’re still connected to voice.')}
               </p>
               {canQueueQuality ? (
                 <div className="resume-quality">

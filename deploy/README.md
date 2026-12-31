@@ -121,7 +121,8 @@ the existing `deploy_sideband` volume. A server from alpha.10 or older has
    atomically installs a combined PEM file in `/etc/sideband/tls`. Only root and
    container group 65532 can read it. The directory is mounted read-only; do not
    mount the entire Let's Encrypt directory or make private keys world-readable.
-   Sideband's file watcher reloads new identities without dropping existing calls.
+   Sideband's file watcher reloads new identities without dropping existing
+   connections.
    The bundle is installed before `nginx -t` runs, so a broken unrelated NGINX
    site does not hold back the QUIC certificate; the hook then fails without
    reloading NGINX. The hostname check compares OpenSSL's verdict text, because
