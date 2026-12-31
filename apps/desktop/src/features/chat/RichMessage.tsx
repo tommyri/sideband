@@ -1,4 +1,4 @@
-import { Children, memo, useState, type ReactNode } from 'react'
+import { Children, memo, useState, type CSSProperties, type ReactNode } from 'react'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import { bindEmoji } from './emojiBindings'
 import { withoutCarded } from './cardedLinks'
@@ -220,6 +220,16 @@ export const RichMessage = memo(function RichMessage({
           em: ({ children }) => <em>{decorate(children)}</em>,
           del: ({ children }) => <del>{decorate(children)}</del>,
           li: ({ children }) => <li>{decorate(children)}</li>,
+          // Numbers hang to the left of the text, so long ones need more room.
+          ol: ({ node, children, start = 1 }) => {
+            const items = node?.children.filter((child) => child.type === 'element').length ?? 1
+            const digits = String(start + items - 1).length
+            return (
+              <ol start={start} style={{ '--digits': digits } as CSSProperties}>
+                {children}
+              </ol>
+            )
+          },
           a: ({ children, href }) =>
             href ? (
               <a

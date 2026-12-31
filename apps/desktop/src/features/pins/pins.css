@@ -80,12 +80,6 @@
   font-size: 14px;
   line-height: 21px;
 }
-.pin .chat-body ol {
-  list-style: decimal;
-}
-.pin .chat-body ul {
-  list-style: disc;
-}
 .pin footer {
   justify-content: space-between;
   margin-top: 10px;

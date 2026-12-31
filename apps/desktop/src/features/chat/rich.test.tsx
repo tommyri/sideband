@@ -60,6 +60,15 @@ it('renders formatting and highlighted code but never raw HTML, images or unsafe
   fireEvent.click(screen.getByRole('link', { name: 'safe' }))
   expect(invokeBridge).toHaveBeenCalledWith('open_chat_link', { url: 'https://example.com/' })
 })
+it('keeps the first number of a list and makes room for its longest number', () => {
+  const { container } = render(
+    <RichMessage content={'9. nine\n10. ten\n\ntext\n\n1. one'} members={members} own={id} />,
+  )
+  const [long, short] = container.querySelectorAll('ol')
+  expect(long).toHaveAttribute('start', '9')
+  expect(long?.style.getPropertyValue('--digits')).toBe('2')
+  expect(short?.style.getPropertyValue('--digits')).toBe('1')
+})
 it('resolves canonical mention aliases, keeps code literal, and reveals nested spoiler formatting on demand', () => {
   const alias = id.toLowerCase().replaceAll('0', 'o').replaceAll('1', 'l')
   const { container } = render(
