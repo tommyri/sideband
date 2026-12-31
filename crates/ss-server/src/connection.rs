@@ -118,6 +118,7 @@ pub struct Server {
     profiles: Profiles,
     emoji: EmojiCommands,
     reactions: crate::handlers::Reactions,
+    pins: crate::handlers::Pins,
     /// The per-member custom emoji add limit, for the HTTPS add route.
     emoji_adds: crate::emoji::AddWindow,
     presence: Presence,
@@ -228,6 +229,7 @@ impl Server {
                 bus.clone(),
                 files.clone(),
             ),
+            pins: crate::handlers::Pins::new(Arc::clone(&perms), bus.clone()),
             emoji_adds: crate::emoji::AddWindow::default(),
             presence: Presence::new(Arc::clone(&registry)),
             moderation: Moderation::new(
@@ -329,6 +331,10 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&self.pool),
                 Arc::clone(&self.sessions),
+            ))
+            .merge(crate::http::pins::router(
+                Arc::clone(&auth),
+                Arc::clone(&perms),
             ))
             .merge(crate::http::search::router(
                 Arc::clone(&auth),
@@ -998,6 +1004,7 @@ pub fn welcome_envelope(
                     "custom-emoji".into(),
                     "emoji-ids-v2".into(),
                     "reactions".into(),
+                    "pins".into(),
                     "topics".into(),
                     "apps".into(),
                 ],
@@ -2160,7 +2167,10 @@ async fn handle(
     if let Some(result) = server.emoji.dispatch(user, msg).await {
         return Some(result);
     }
-    server.reactions.dispatch(user, msg).await
+    if let Some(result) = server.reactions.dispatch(user, msg).await {
+        return Some(result);
+    }
+    server.pins.dispatch(user, msg).await
 }
 
 /// Bots also spend their own budget, on every transport (T-080).

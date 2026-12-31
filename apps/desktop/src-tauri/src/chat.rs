@@ -149,6 +149,7 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
             |author| author.kind == i32::from(v1::UserKind::Bot),
         ),
         test: message.test,
+        pinned: message.pinned,
         topic: message
             .topic
             .as_ref()
@@ -404,6 +405,12 @@ pub enum ChatAction {
         channel: String,
         message: String,
     },
+    Pin {
+        message: String,
+    },
+    Unpin {
+        message: String,
+    },
 }
 #[tauri::command]
 pub async fn chat_action(
@@ -448,6 +455,20 @@ async fn action_for(state: &AppState, server_id: &str, action: ChatAction) -> Re
                 })
                 .await
         }
+        ChatAction::Pin { message } => {
+            client
+                .pin_message(v1::PinMessage {
+                    message_id: id(&message)?.as_bytes().to_vec().into(),
+                })
+                .await
+        }
+        ChatAction::Unpin { message } => {
+            client
+                .unpin_message(v1::UnpinMessage {
+                    message_id: id(&message)?.as_bytes().to_vec().into(),
+                })
+                .await
+        }
         ChatAction::Read { channel, message } => {
             client
                 .mark_read(v1::MarkRead {
@@ -458,6 +479,59 @@ async fn action_for(state: &AppState, server_id: &str, action: ChatAction) -> Re
         }
     }
     .map_err(api_error)
+}
+
+/// A pinned message, as it is now.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct PinnedMessage {
+    message: BridgeMessage,
+    /// Name of who pinned it.
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pinned_by: Option<String>,
+}
+
+/// What is pinned in a channel, the newest pin first.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct PinnedMessages {
+    pins: Vec<PinnedMessage>,
+    /// `MANAGE_MESSAGES` here, which unpins.
+    can_manage: bool,
+}
+
+#[tauri::command]
+pub async fn pinned_messages(
+    state: State<'_, AppState>,
+    server_id: String,
+    channel_id: String,
+) -> Result<PinnedMessages, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let channel = id(&channel_id)?;
+    let client = state
+        .client(&server)
+        .ok_or_else(|| ApiError::new("disconnected", "That server is not connected."))?;
+    let pins = client
+        .pinned_messages(channel)
+        .await
+        .map_err(history_error)?
+        .into_iter()
+        .map(|pin| {
+            Ok(PinnedMessage {
+                message: message_view(&pin.message)?,
+                pinned_by: pin.pinned_by,
+            })
+        })
+        .collect::<Result<_, ApiError>>()?;
+    let rights = ChatRights::of(&client.state().read(), channel)
+        .ok_or_else(|| ApiError::new("forbidden", "This channel is no longer visible."))?;
+    Ok(PinnedMessages {
+        pins,
+        can_manage: rights.manage,
+    })
 }
 
 #[tauri::command]

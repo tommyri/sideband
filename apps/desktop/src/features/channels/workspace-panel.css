@@ -437,7 +437,8 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
     grid-column: auto / -1;
     width: min(360px, 48vw);
   }
-  .live-workspace:not([data-watching]) > .workspace-panel[data-panel='search'] {
+  .live-workspace:not([data-watching])
+    > .workspace-panel:is([data-panel='search'], [data-panel='pins']) {
     width: min(380px, 100% - var(--channels-beside, 64px));
   }
   /* An app stays, so it stands beside the chat and never on top of it. */
@@ -449,7 +450,7 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   }
   .live-workspace:has(> .workspace-panel[data-panel='app'])
     .conversation-toolbar
-    .workspace-panel-toggle:is([data-kind='search'], [data-kind='members']) {
+    .workspace-panel-toggle:is([data-kind='pins'], [data-kind='search'], [data-kind='members']) {
     display: none;
   }
 }

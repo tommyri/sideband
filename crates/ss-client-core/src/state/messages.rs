@@ -23,6 +23,7 @@ enum Change {
     Edit(Id, Arc<v1::Message>),
     Delete(Id),
     Reaction(Id, v1::ReactionEmoji, u32, Option<bool>),
+    Pin(Id, bool),
     Evicted(Id),
     Loaded(u64, Arc<Vec<Id>>),
 }
@@ -260,6 +261,16 @@ impl MessageCache {
             react(message, emoji, count, mine);
         }
     }
+    /// Marks the cached copies of message `key` as pinned or not.
+    pub(super) fn pin(&mut self, key: Id, pinned: bool) {
+        self.record(|| Change::Pin(key, pinned));
+        for message in [self.recent.get_mut(&key), self.history.get_mut(&key)]
+            .into_iter()
+            .flatten()
+        {
+            message.pinned = pinned;
+        }
+    }
     /// How many reaction events message `key` has had since it was cached
     /// (see [`MessageCache`]); 0 for none.
     pub fn reaction_revision(&self, key: Id) -> u32 {
@@ -292,6 +303,7 @@ impl MessageCache {
         message.reply_to = None;
         // Deleting a message deletes its reactions (#79).
         message.reactions.clear();
+        message.pinned = false;
         self.deleted.insert(key, message);
     }
     pub(super) fn remove(&mut self, key: Id) {
@@ -376,15 +388,17 @@ impl MessageCache {
         };
         let mut evicted = BTreeSet::new();
         // Replay absolute counts in control-stream order. An edit carries
-        // the message body but no reactions. Even rows not yet cached when
+        // the message body but neither its reactions nor its pin. Even rows not yet cached when
         // the event arrived must reflect both kinds of change.
         loop {
             match ticket.changes.try_recv() {
                 Ok(Change::Edit(key, edited)) => {
                     if let Some(row) = page.get_mut(&key) {
                         let reactions = std::mem::take(&mut row.reactions);
+                        let pinned = row.pinned;
                         row.clone_from(&edited);
                         row.reactions = reactions;
+                        row.pinned = pinned;
                     }
                 }
                 Ok(Change::Delete(key)) => {
@@ -393,6 +407,11 @@ impl MessageCache {
                 Ok(Change::Reaction(key, emoji, count, mine)) => {
                     if let Some(row) = page.get_mut(&key) {
                         react(row, &emoji, count, mine);
+                    }
+                }
+                Ok(Change::Pin(key, pinned)) => {
+                    if let Some(row) = page.get_mut(&key) {
+                        row.pinned = pinned;
                     }
                 }
                 Ok(Change::Evicted(key)) => {

@@ -5,7 +5,7 @@ import { BackupReminder } from '../profile/backup/BackupReminder'
 import { messageDelivered } from '../profile/backup/reminder'
 import type { usePostingStatus } from '../channels/usePostingStatus'
 import { useTime } from '../display/time'
-import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
+import { Ellipsis, Pin, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { AppCard } from './AppCard'
 import { AppIcon } from '../apps/AppIcon'
@@ -76,6 +76,7 @@ export function Chat({
   acceptingSends = connected,
   posting,
   direct = false,
+  pins = false,
   slowMode = false,
   place = name,
   ownConversation = false,
@@ -90,6 +91,8 @@ export function Chat({
   acceptingSends?: boolean
   posting?: ReturnType<typeof usePostingStatus>
   direct?: boolean
+  /** Messages can be pinned here. */
+  pins?: boolean
   slowMode?: boolean
   /** The conversation in copy, such as “#general” or a DM's name. */
   place?: string
@@ -145,6 +148,8 @@ export function Chat({
     if (deleting) cancelDelete.current?.focus()
   }, [deleting])
   const [notice, setNotice] = useState('')
+  // The message itself shows the change, so only screen readers hear about it.
+  const [spoken, setSpoken] = useState('')
   // Where the reader was, kept for the next change of the shown run. `end`
   // means they follow the newest messages. A run that does not reach those
   // (after a reconnect, until catch-up) has no such end: whoever was
@@ -459,6 +464,14 @@ export function Chat({
       setDeleteBusy(false)
     }
   }
+  const pin = async ({ id, pinned }: BridgeMessage) => {
+    try {
+      await chatAction(server, { kind: pinned ? 'unpin' : 'pin', message: id })
+      setSpoken(pinned ? 'Message unpinned.' : 'Message pinned.')
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
   const timedOut = !!posting?.timeoutUntil
   const cannotPost = timedOut && !direct
   const slowWait =
@@ -514,6 +527,9 @@ export function Chat({
           </button>
         </div>
       )}
+      <p role="status" className="sr-only">
+        {spoken}
+      </p>
       {notice && (
         <p role="status" className="chat-notice">
           {notice}
@@ -700,6 +716,12 @@ export function Chat({
                         <time dateTime={new Date(message.createdAt).toISOString()}>
                           {time.clock.format(message.createdAt)}
                         </time>
+                        {message.pinned && !message.deleted && (
+                          <span className="pinned-mark">
+                            <Pin size={12} aria-hidden="true" />
+                            Pinned
+                          </span>
+                        )}
                       </header>
                     </>
                   )}
@@ -836,6 +858,12 @@ export function Chat({
                             hidden: cannotPost || !canEdit(message, view?.ownUserId ?? null),
                             disabled: sending || !connected,
                             onSelect: () => openEdit(draftId, message),
+                          },
+                          {
+                            label: message.pinned ? 'Unpin message' : 'Pin message',
+                            hidden: !pins || !view?.canManage,
+                            disabled: !connected,
+                            onSelect: () => void pin(message),
                           },
                           { label: 'Copy', onSelect: () => copy(message.content, 'Message') },
                           {

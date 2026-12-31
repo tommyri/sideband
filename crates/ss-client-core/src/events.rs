@@ -101,6 +101,12 @@ pub enum ClientEvent {
         /// Message identifier.
         message: Id,
     },
+    /// A message in this channel was pinned or unpinned: read its pins again.
+    /// Deleting a pinned message sends only [`Self::MessageRevised`].
+    PinsChanged {
+        /// The channel.
+        channel: Id,
+    },
     /// Voice memberships or tracks changed.
     VoiceChanged,
     /// Voice diagnostics, refreshed every 500 ms while joined.

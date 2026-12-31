@@ -17,7 +17,7 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`AppPost`](#apppost), [`AppEntryRef`](#appentryref), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`AppPost`](#apppost), [`AppEntryRef`](#appentryref), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`PinMessage`](#pinmessage), [`UnpinMessage`](#unpinmessage), [`MessagePinned`](#messagepinned), [`MessageUnpinned`](#messageunpinned), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
@@ -869,6 +869,7 @@ Named codes match docs/plan/02-protocol.md section 3.
 | `ERROR_CODE_MEMBER_REACTION_LIMIT` | 11 | `AddReaction`: the member already has the most reactions the server allows on that message. |
 | `ERROR_CODE_SERVER_PASSWORD_REQUIRED` | 12 | Reply with a password-only Hello on the same verified control stream. |
 | `ERROR_CODE_SERVER_PASSWORD_INVALID` | 13 | Stop automatic retries until the member supplies a new server password. |
+| `ERROR_CODE_PIN_LIMIT` | 14 | `PinMessage`: the channel already has the most pinned messages. |
 
 ### `UserKind`
 
@@ -1214,6 +1215,8 @@ One client control message.
 | `remove_app` | 73 | [`RemoveApp`](#removeapp) | `oneof msg` |  |
 | `restore_app` | 74 | [`RestoreApp`](#restoreapp) | `oneof msg` |  |
 | `delete_app` | 75 | [`DeleteApp`](#deleteapp) | `oneof msg` |  |
+| `pin_message` | 76 | [`PinMessage`](#pinmessage) | `oneof msg` |  |
+| `unpin_message` | 77 | [`UnpinMessage`](#unpinmessage) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -1270,6 +1273,8 @@ One server control message.
 | `app_update` | 45 | [`AppUpdate`](#appupdate) | `oneof msg` | To one connection only, about its own `WatchApp`. |
 | `app_watch_ended` | 46 | [`AppWatchEnded`](#appwatchended) | `oneof msg` |  |
 | `apps_updated` | 47 | [`AppsUpdated`](#appsupdated) | `oneof msg` | To one connection only, after its own `WatchApps`. |
+| `message_pinned` | 48 | [`MessagePinned`](#messagepinned) | `oneof msg` |  |
+| `message_unpinned` | 49 | [`MessageUnpinned`](#messageunpinned) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -1497,6 +1502,7 @@ A text message.
 | `group` | 19 | [`PostGroup`](#postgroup) | `optional` | Set when the message stands for posts that went out together. |
 | `about` | 20 | [`AppEntryRef`](#appentryref) | `optional` | What the message is about, in the chat beside an app. |
 | `app_post` | 21 | [`AppPost`](#apppost) | `optional` | The app that posted this, and the round to show in place of `content`. Then there is no author, and `webhook_name` is what the app is called. Such a message makes no sound and shows no notification. |
+| `pinned` | 22 | `bool` |  | Whether it is pinned in its channel. Set in history pages; always false in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client keeps what it holds. `MessagePinned` and `MessageUnpinned` change it. |
 
 ### `AppPost`
 
@@ -1654,6 +1660,45 @@ Delete a message.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `message_id` | 1 | `bytes` |  | Message to delete. |
+
+### `PinMessage`
+
+Pin a message in its text channel or voice room. Needs `VIEW_CHANNEL` and
+`MANAGE_MESSAGES` there. A message that is pinned already stays as it is:
+`Ack.empty` and no event. Refused with `PIN_LIMIT` when 50 are pinned.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | Message to pin. |
+
+### `UnpinMessage`
+
+Unpin a message. Needs what `PinMessage` needs. One that isn't pinned stays
+as it is.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | Message to unpin. |
+
+### `MessagePinned`
+
+A message was pinned. Read the list again to show it. Goes to every session
+that can view the channel, the one that pinned it included.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | The message. |
+| `channel_id` | 2 | `bytes` |  | Its channel. |
+
+### `MessageUnpinned`
+
+A message was unpinned. Sent as `MessagePinned` is. Deleting a message
+unpins it without this event.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | The message. |
+| `channel_id` | 2 | `bytes` |  | Its channel. |
 
 ### `Typing`
 
