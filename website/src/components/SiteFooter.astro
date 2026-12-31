@@ -1,0 +1,127 @@
+---
+// The night after the front page's sunset. It needs no script: the switch is a checkbox.
+const columns = [
+  ['Get Sideband', [['Download', '/#download'], ['All versions', 'https://github.com/tommyri/sideband/releases']]],
+  ['Docs', [['Use Sideband', '/docs/app/'], ['Run a server', '/docs/server/'], ['All docs', '/docs/']]],
+  ['Project', [['Source code', 'https://github.com/tommyri/sideband'], ['Report a problem', 'https://github.com/tommyri/sideband/issues']]],
+] as const
+const scatter = (n: number) => Math.abs(Math.sin(n) * 43758.5453) % 1
+const stars = Array.from({ length: 120 }, (_, i) => ({ x: Math.round(scatter(i * 12.9898 + 1) * 1600), y: 165 + Math.round(scatter(i * 78.233 + 2) ** 1.6 * 300), big: i % 11 === 0, late: i % 2 === 1 }))
+const trees = [[60, 610, 200], [150, 600, 140], [235, 606, 230], [345, 604, 150], [440, 600, 190], [1255, 606, 200], [1325, 600, 130], [1400, 606, 250], [1490, 604, 170], [1570, 610, 230]]
+const tree = ([x, y, h]: number[]) => {
+  const w = h * 0.36
+  return `M${x} ${y - h}l${w * 0.5} ${h * 0.38}h${-w * 0.2}l${w * 0.42} ${h * 0.3}h${-w * 0.22}l${w * 0.5} ${h * 0.32}H${x - w}l${w * 0.5} ${-h * 0.32}h${-w * 0.22}l${w * 0.42} ${-h * 0.3}h${-w * 0.2}z`
+}
+// The three friends in the screenshots, in the colors of their avatars.
+const friends = [{ x: 868, coat: '#8fc9b4', skin: '#e8b48f', hair: '#3a2438', turn: 1 }, { x: 1016, coat: '#b9a6dc', skin: '#a8705a', hair: '#1a1528', turn: -1 }, { x: 1078, coat: '#ffbe6b', skin: '#f0c3a0', hair: '#a4543f', turn: -1 }]
+---
+
+<footer class="night">
+  <svg class="scene" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="night-lake" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#34406e" /><stop offset="1" stop-color="#18213f" /></linearGradient>
+      <linearGradient id="night-glow" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7ff0c0" stop-opacity="0" /><stop offset=".75" stop-color="#6fe3bd" stop-opacity=".6" /><stop offset="1" stop-color="#6fe3bd" stop-opacity="0" /></linearGradient>
+      <linearGradient id="night-glow2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#c49bf0" stop-opacity="0" /><stop offset=".7" stop-color="#b58be6" stop-opacity=".5" /><stop offset="1" stop-color="#b58be6" stop-opacity="0" /></linearGradient>
+    </defs>
+    <path fill="#141b38" d="M0 300H1600V400H0z" /><path fill="#1c2346" d="M0 380H1600V460H0z" /><path fill="#282c55" d="M0 445H1600V540H0z" />
+    <g fill="#ffe9cf">{stars.map((s) => <circle cx={s.x} cy={s.y} r={s.big ? 2.8 : 1.5} class:list={{ late: s.late }} />)}</g>
+    <g class="aurora">
+      <path fill="url(#night-glow2)" d="M-20 250Q240 130 470 210T900 190T1300 220T1620 150V330Q1480 390 1300 350T900 330T470 360T-20 400z" />
+      <path fill="url(#night-glow)" d="M-20 330Q160 220 400 290T860 260T1280 300T1620 230V420Q1460 470 1280 430T860 400T400 440T-20 470z" />
+    </g>
+    <circle cx="1150" cy="320" r="46" fill="#fbe7c4" /><circle cx="1136" cy="308" r="9" fill="#e6cfae" /><circle cx="1164" cy="332" r="13" fill="#e6cfae" /><circle cx="1160" cy="300" r="5" fill="#e6cfae" />
+    <path fill="#3a3a66" d="M0 480Q120 410 230 430T420 380Q520 430 620 480T800 530H0zM780 530Q900 470 1010 450T1190 400Q1300 440 1400 420T1600 360V530z" />
+    <path fill="#2a2f58" d="M0 460Q100 480 190 470T360 500Q450 520 560 532H0zM860 532Q1010 490 1110 494T1330 450Q1440 480 1600 430V532z" />
+    <path fill="url(#night-lake)" d="M0 530H1600V700H0z" />
+    <g fill="#fbe7c4" opacity=".75"><rect x="1122" y="541" width="60" height="5" rx="2" /><rect x="1132" y="552" width="44" height="4" rx="2" /><rect x="1138" y="562" width="26" height="4" rx="2" /></g>
+    <path fill="#0f1730" d={trees.map(tree).join('')} />
+    <path fill="#131c38" d="M0 604Q180 570 380 584T760 572T1140 578T1600 566V700H0z" />
+
+    <path fill="#2b3563" d="M514 262h8l44 320h-14l-34-258-34 258h-14z" /><path stroke="#2b3563" stroke-width="5" fill="none" d="M502 360h32M494 420h48M486 482h64M502 360l48 122M534 360l-48 122" />
+    <circle cx="518" cy="256" r="10" fill="#ff8a78" /><circle cx="518" cy="256" r="4.5" fill="#ffe9cf" />
+    <g fill="none" stroke="#ffb29a" stroke-width="6" stroke-linecap="round"><path class="wave" d="M496 238q-11 18 0 36M540 238q11 18 0 36" /><path class="wave" d="M476 226q-20 30 0 60M560 226q20 30 0 60" /></g>
+
+    <path fill="#1b2546" d="M582 480h196v104H582z" /><path fill="#25315a" d="M722 480h56v104h-56z" />
+    <path fill="#4b3156" d="M548 484L604 416H746L798 484z" /><path fill="#38264a" d="M746 416L798 484H712z" /><path fill="#2b3563" d="M642 388h24v36h-24z" />
+    <g class="smoke" fill="none" stroke="#8d86a3" stroke-width="7" stroke-linecap="round"><path d="M654 374q-14-16 0-32t0-32" /></g>
+    <g class="glass"><rect x="602" y="506" width="32" height="38" /><rect x="644" y="506" width="32" height="38" /><rect x="736" y="506" width="28" height="38" /></g>
+    <path stroke="#1b2546" stroke-width="3" d="M618 506v38M660 506v38M602 525h32M644 525h32" /><path fill="#7f4650" d="M686 504h26v80h-26z" /><circle cx="706" cy="546" r="2.5" fill="#ffd48f" />
+    <path class="spill" fill="#ffd48f" d="M598 584h82l30 44H566z" />
+
+    <ellipse cx="944" cy="608" rx="150" ry="20" fill="#ff8a78" opacity=".16" /><ellipse cx="944" cy="606" rx="80" ry="11" fill="#ffc48f" opacity=".22" />
+    <g stroke="#5b3a3f" stroke-width="10" stroke-linecap="round"><path d="M918 606l52-12M970 606l-52-12" /></g>
+    <g class="fire"><path fill="#ff7d62" d="M944 530q8 22 22 34t10 32q-12 12-32 12t-32-12q-6-18 8-30t24-36z" /><path fill="#ffc46b" d="M946 560q4 12 12 20t4 20q-6 6-18 6t-18-6q-4-12 6-20t14-20z" /><path fill="#fff0c9" d="M944 582q8 8 7 18-3 4-7 4t-7-4q-1-10 7-18z" /></g>
+    {friends.map(({ x, coat, skin, hair, turn }) => (
+      <g transform={`translate(${x} 0) scale(${turn} 1)`}>
+        <rect x="-34" y="592" width="60" height="15" rx="7" fill="#4a3040" />
+        <path fill="#0c1228" d="M-12 578h30q14 0 16 14l2 18h-14l-2-14h-32z" />
+        <path fill={coat} d="M-24 596q-4-52 18-56 22 2 22 34l-2 22z" /><path fill="#0b1120" opacity=".28" d="M-24 596q-4-52 18-56-12 18-8 56z" />
+        <path stroke={coat} stroke-width="9" stroke-linecap="round" fill="none" d="M2 560l22 12" /><circle cx="27" cy="573" r="5" fill={skin} />
+        <circle cx="-3" cy="524" r="17" fill={skin} /><path fill={hair} d="M-21 528q-4-24 18-24 14 0 17 12-16 0-20 6t-4 16q-8 0-11-10z" />
+        <path fill="none" stroke="#fbf1e6" stroke-width="4" d="M-3 503q-6 8-4 20" /><rect x="-13" y="519" width="12" height="16" rx="5" fill="#ff8a78" /><path fill="none" stroke="#fbf1e6" stroke-width="2.5" stroke-linecap="round" d="M-5 535q6 6 15 2" />
+      </g>
+    ))}
+    <path fill="#0b1120" d="M0 640Q220 612 460 626T900 632T1300 620T1600 630V701H0z" />
+  </svg>
+  <div class="inside">
+    <div class="top">
+      <div>
+        <p class="title"><span class="lit">Last one out turns off the lights</span><span class="dark">Good night. The fire’s still going.</span></p>
+        <label><input type="checkbox" role="switch" checked /><i aria-hidden="true"></i>Cabin lights</label>
+      </div>
+      <nav aria-label="Footer">
+        {columns.map(([name, links]) => <div><strong>{name}</strong><ul>{links.map(([text, href]) => <li><a href={href}>{text}</a></li>)}</ul></div>)}
+      </nav>
+    </div>
+    <p class="small">Sideband is open source under the MIT and Apache 2.0 licenses. It isn’t connected to other apps with the same name, or to Krillion.</p>
+  </div>
+</footer>
+
+<style>
+  .night { position: relative; z-index: 1; isolation: isolate; container-type: inline-size; overflow: hidden; background: #0d1329; color: #fbf1e6; color-scheme: dark; font: 16px/1.5 Inter, system-ui, sans-serif; }
+  .scene { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: 700px; }
+  .inside { width: min(1200px, 100% - 40px); margin-inline: auto; min-height: 800px; padding-block: 64px 22px; display: flex; flex-direction: column; justify-content: space-between; }
+  .top { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 36px 64px; }
+  .title { margin: 0; font-size: clamp(30px, 3.6cqi, 44px); font-weight: 750; line-height: 1.08; letter-spacing: -.025em; text-wrap: balance; color: inherit; }
+  nav { padding: 0; align-items: start; font-size: 16px; font-weight: 400; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  strong { font-weight: 700; color: inherit; }
+  ul { list-style: none; margin: 6px 0 0; padding: 0; }
+  a { display: inline-block; padding-block: 7px; color: #cfc9de; text-decoration: none; }
+  a:hover { color: #fbf1e6; text-decoration: underline; text-underline-offset: 3px; }
+  a:focus-visible, input:focus-visible + i { outline: 3px solid #a5cfff; outline-offset: 3px; border-radius: 6px; }
+  label { position: relative; display: inline-flex; align-items: center; gap: 14px; margin-top: 22px; min-height: 48px; font-weight: 600; cursor: pointer; user-select: none; }
+  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  /* A wall switch: the lit half is pressed in. */
+  i { position: relative; width: 34px; height: 48px; border-radius: 7px; background: linear-gradient(#e5d8cb 50%, #fffaf3 50%); box-shadow: 0 0 0 4px #fbf1e6, 0 0 0 5px #b8a9b8, 0 6px 14px 4px #0006; }
+  i::after { content: ''; position: absolute; left: 14px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #ff8a78; }
+  .small { margin: 0; max-width: 78ch; font-size: 14px; color: #b9b3ca; }
+  .glass rect { fill: #ffd48f; transition: fill .25s; }
+  .spill { opacity: .16; transition: opacity .25s; }
+  .aurora, .late { opacity: 0; transition: opacity 1.6s; }
+  .dark { display: none; }
+  .night:has(input:not(:checked)) {
+    & .lit { display: none; }
+    & .dark { display: inline; }
+    & .glass rect { fill: #2b3763; }
+    & .spill { opacity: 0; }
+    & .aurora, & .late { opacity: 1; }
+    & i { background: linear-gradient(#fffaf3 50%, #e5d8cb 50%); }
+    & i::after { background: #b8a9b8; }
+  }
+  .wave { animation: pulse 3.2s ease-in-out infinite; }
+  .wave + .wave { animation-delay: .5s; }
+  .smoke { opacity: .5; animation: pulse 5s ease-in-out infinite; }
+  .fire { transform-origin: 944px 606px; animation: flicker 1.1s ease-in-out infinite alternate; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  @keyframes flicker { 40% { transform: scale(.96, 1.05); } 100% { transform: scale(1.03, .94); } }
+  @container (max-width: 760px) {
+    .top { grid-template-columns: minmax(0, 1fr); }
+    nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .inside { min-height: 970px; padding-top: 48px; }
+    .inside::after { content: ''; position: absolute; z-index: -1; inset: auto 0 0; height: 71px; background: #0b1120; }
+    /* Keeps the cabin and all three friends in view. */
+    .scene { height: 480px; bottom: 70px; left: -40px; width: calc(100% + 40px); }
+  }
+  @media print { .night { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .wave, .smoke, .fire { animation: none; } .aurora, .late { transition: none; } }
+</style>

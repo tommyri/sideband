@@ -10,6 +10,7 @@ pnpm dev      # preview while you write
 pnpm check    # build, then check every internal link
 ```
 
+- `src/components/SiteFooter.astro` is the footer on every page, cabin light switch included.
 - `src/content/docs/docs/index.mdx` is the page that lists every kind of docs.
 - The user guide pages are made from `docs/user-guide.md` on every build. Edit that file.
   `user-guide.mjs` decides which headings go on which page, and warns about a new
