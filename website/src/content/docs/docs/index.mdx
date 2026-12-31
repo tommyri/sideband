@@ -1,0 +1,33 @@
+---
+title: Docs
+description: Guides for using Sideband, running a server and building things that work with it.
+template: splash
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+## Run a server
+
+<LinkCard title="Host and manage a server" href="/docs/server/" description="Install Sideband on your own machine, invite people, and keep it backed up, updated and safe. For people who know their way around Linux." />
+
+<CardGrid>
+  <LinkCard title="Install with Docker" href="/docs/server/docker/" />
+  <LinkCard title="Install with systemd" href="/docs/server/systemd/" />
+  <LinkCard title="Back up and restore" href="/docs/server/backups/" />
+  <LinkCard title="Fix a problem" href="/docs/server/troubleshooting/" />
+</CardGrid>
+
+## Use Sideband
+
+This guide is on GitHub for now.
+
+<LinkCard title="User guide" href="https://github.com/tommyri/sideband/blob/main/docs/user-guide.md" description="Join a server, set up your microphone and push-to-talk, share your screen, and look after roles and rooms." />
+
+## Build something
+
+These guides are on GitHub for now.
+
+<CardGrid>
+  <LinkCard title="Post from a script or Jellyfin" href="https://github.com/tommyri/sideband/blob/main/docs/apps/README.md" description="Send messages to a channel from anything that can make a web request." />
+  <LinkCard title="Write a bot" href="https://github.com/tommyri/sideband/blob/main/docs/bots.md" description="Give a bot its own account, so it can read messages and answer." />
+</CardGrid>

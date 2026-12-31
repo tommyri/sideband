@@ -14,6 +14,7 @@ export default defineConfig({
     editLink: { baseUrl: 'https://github.com/tommyri/sideband/edit/main/website/' },
     customCss: ['./src/styles/docs.css'],
     sidebar: [
+      { label: 'All docs', link: '/docs/' },
       { label: 'Install', items: ['', 'docker', 'systemd', 'nginx', 'first-steps'].map((n) => n ? guide(n) : 'docs/server') },
       { label: 'Set up', items: ['network', 'certificates', 'configuration', 'integrations'].map(guide) },
       { label: 'Run it', items: ['people', 'storage', 'backups', 'upgrades', 'moving', 'monitoring', 'security'].map(guide) },
