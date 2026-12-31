@@ -37,7 +37,7 @@ ss-client-core = { workspace = true, features = ["macos-voiceio", "screen-share"
 ss-input.workspace = true
 ss-reader.workspace = true
 ss-video = { workspace = true, features = ["render"] }
-wgpu = "30"
+wgpu = "31"
 font8x8 = "0.3"
 ss-core.workspace = true
 ss-net = { workspace = true, features = ["nostr"] }
