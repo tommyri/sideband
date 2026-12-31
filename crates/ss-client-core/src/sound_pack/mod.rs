@@ -15,6 +15,7 @@ use std::{
     collections::BTreeMap,
     io::{Cursor, Read, Write},
     sync::Arc,
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,10 @@ struct About {
     author: String,
 }
 
+/// A TeamSpeak sound that is heard for less than this only takes the place of
+/// one that its author didn't make.
+const SHORTEST: Duration = Duration::from_millis(30);
+
 /// Reads a pack. A sound that is missing or can't be read is left out.
 /// Decodes audio, so call it off the async threads.
 pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
@@ -96,7 +101,9 @@ pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
         return Err(Problem::TooLarge);
     }
     let mut files = Files::open(file)?;
-    let (folder, about, sources) = if let Some(path) = files.find("pack.json") {
+    let made_here = files.find("pack.json");
+    let teamspeak = made_here.is_none();
+    let (folder, about, sources) = if let Some(path) = made_here {
         let text = files.read(&path, MAX_TEXT).ok_or(Problem::NotAPack)?;
         // Some Windows editors put this mark first.
         let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text);
@@ -119,7 +126,9 @@ pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
         .filter_map(|(cue, sources)| {
             let clip = sources.iter().find_map(|source| {
                 let path = resolve(&folder, source)?;
-                wav::read(&files.read(&path, MAX_SOUND)?)
+                let clip = wav::read(&files.read(&path, MAX_SOUND)?)?;
+                // Those fill events with a silent file or a click.
+                (!teamspeak || wav::audible(&clip) >= SHORTEST).then_some(clip)
             })?;
             Some((cue, clip))
         })

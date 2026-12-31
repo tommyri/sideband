@@ -1,6 +1,8 @@
 //! WAV files, as the sound of an event: mono at 48 kHz, at most
 //! [`MAX_SECONDS`] long and about as loud as Wood.
 
+use std::time::Duration;
+
 use ss_audio::resample::{GRAPH_RATE, RateConverter};
 
 use crate::voice::Clip;
@@ -67,6 +69,22 @@ pub(super) fn finish(mut samples: Vec<f32>, rate: u32) -> Option<Clip> {
         .flat_map(|sample| ((sample * 32767.0).round() as i16).to_le_bytes())
         .collect();
     Some(Clip::from_pcm(&pcm))
+}
+
+/// How much of a sound is loud enough to notice next to its loudest moment.
+pub(super) fn audible(clip: &Clip) -> Duration {
+    let step = FRAME / 2;
+    let peaks: Vec<u16> = clip
+        .pcm()
+        .chunks(step * 2)
+        .map(|part| {
+            let samples = part.as_chunks().0.iter();
+            samples.fold(0, |peak, s| peak.max(i16::from_le_bytes(*s).unsigned_abs()))
+        })
+        .collect();
+    let loudest = peaks.iter().copied().max().unwrap_or(0);
+    let heard = peaks.iter().filter(|p| **p > loudest / 20).count();
+    Duration::from_millis(5) * u32::try_from(heard).unwrap_or(u32::MAX)
 }
 
 fn parts(file: &[u8]) -> Option<(Format, &[u8])> {
