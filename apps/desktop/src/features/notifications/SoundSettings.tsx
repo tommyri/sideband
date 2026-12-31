@@ -1,25 +1,30 @@
 import { AudioLines, Play } from 'lucide-react'
 import { useState } from 'react'
 import { previewSound } from './api'
-import { soundGroups, type Sound } from './model'
+import { SoundPacks } from './SoundPacks'
+import { soundGroups, type Sound, type SoundPack } from './model'
 
 type Props = {
   disabled?: Sound[]
   dnd: boolean
   volumeOff: boolean
   onChange: (disabled: Sound[]) => void
+  pack?: string
+  onPack: (pack?: string) => void
 }
 
-export function SoundSettings({ disabled = [], dnd, volumeOff, onChange }: Props) {
+export function SoundSettings({ disabled = [], dnd, volumeOff, onChange, pack, onPack }: Props) {
   const [playing, setPlaying] = useState<Sound>()
   const [failed, setFailed] = useState(false)
+  const [packs, setPacks] = useState<SoundPack[]>([])
+  const chosen = packs.find((p) => p.id === pack)
 
   async function preview(sound: Sound) {
     if (playing) return
     setFailed(false)
     setPlaying(sound)
     try {
-      await previewSound(sound)
+      await previewSound(sound, chosen?.id)
     } catch {
       setFailed(true)
     } finally {
@@ -39,6 +44,7 @@ export function SoundSettings({ disabled = [], dnd, volumeOff, onChange }: Props
         <h3 id="sound-title">Sounds</h3>
         <span>On this device</span>
       </header>
+      <SoundPacks packs={packs} setPacks={setPacks} chosen={chosen?.id} onChoose={onPack} />
       {failed && !reason ? (
         <p role="alert">Can’t play a preview. Check your output device in Audio settings.</p>
       ) : (
@@ -51,7 +57,10 @@ export function SoundSettings({ disabled = [], dnd, volumeOff, onChange }: Props
             const active = playing === sound
             return (
               <div className="sound-row" key={sound}>
-                <label htmlFor={'sound-' + sound}>{label}</label>
+                <label htmlFor={'sound-' + sound}>
+                  {label}
+                  {chosen && !chosen.sounds.includes(sound) && <small>Plays the Wood sound</small>}
+                </label>
                 <button
                   type="button"
                   className="sound-preview"

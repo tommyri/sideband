@@ -415,6 +415,13 @@ export function connectRoom(options) {
         case 'save_notification_preferences':
           window.savedNotifications = structuredClone(args.preferences)
           return
+        case 'sound_packs':
+          return window.soundPacks ?? []
+        case 'install_sound_pack':
+          if (window.failInstall) throw { message: window.failInstall }
+          return window.nextSoundPack ?? null
+        case 'remove_sound_pack':
+          return
         case 'preview_notification_sound':
           window.previewedSound = args.cue
           if (window.failSound) throw { message: 'Output unavailable' }

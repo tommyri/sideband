@@ -76,6 +76,63 @@
 .notification-settings p[role='alert'] {
   color: var(--alert);
 }
+.sound-packs {
+  margin: 14px 0 18px;
+}
+.sound-pack-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.sound-pack {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+}
+.sound-pack + .sound-pack {
+  border-top: 1px solid var(--border);
+}
+.sound-pack:has(input:checked) {
+  background: var(--voice-tint);
+}
+.sound-pack label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sound-pack input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--mint);
+}
+.sound-pack small,
+.sound-row small {
+  display: block;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.sound-pack-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.sound-packs > .button {
+  margin: 12px 0 6px;
+}
+.sound-row:has(small) {
+  padding-block: 4px;
+}
 .sound-group h4 {
   display: grid;
   grid-template-columns: 100px 1fr;

@@ -15,6 +15,7 @@ export const soundGroups = [
       ['mute', 'Mute'],
       ['unmute', 'Unmute'],
       ['deafen', 'Deafen'],
+      ['moved', 'Moved by a moderator'],
     ],
   ],
   [
@@ -22,11 +23,18 @@ export const soundGroups = [
     [
       ['lost', 'Connection lost'],
       ['restored', 'Connection restored'],
+      ['kicked', 'Kicked from a server'],
+      ['banned', 'Banned from a server'],
     ],
   ],
 ] as const
 
 export type Sound = (typeof soundGroups)[number][1][number][0]
+
+export const soundCount = soundGroups.reduce((n, [, sounds]) => n + sounds.length, 0)
+
+/** An installed pack. Sideband's own sounds, Wood, aren't one. */
+export type SoundPack = { id: string; name: string; author: string; sounds: Sound[] }
 
 export type Level = 'all' | 'mentions' | 'none'
 export type Preferences = {
@@ -35,6 +43,8 @@ export type Preferences = {
   hideRoomPreviews?: boolean
   dnd: boolean
   disabledSounds?: Sound[]
+  /** The chosen pack. Absent for Wood. */
+  soundPack?: string
   mutedServers: string[]
   channels: Record<string, Level>
 }

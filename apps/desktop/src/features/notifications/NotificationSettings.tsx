@@ -132,6 +132,8 @@ export function NotificationSettings({
             dnd={draft.dnd || !!saved?.dnd}
             volumeOff={volumeOff}
             onChange={(disabledSounds) => edit({ disabledSounds })}
+            pack={draft.soundPack}
+            onPack={(soundPack) => edit({ soundPack })}
           />
           {server && (
             <>
