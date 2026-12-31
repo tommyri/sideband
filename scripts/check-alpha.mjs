@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { desktopChanges } from './release-desktop.mjs'
+import { checkComposeVersion, desktopChanges } from './release-desktop.mjs'
 import { crateVersion } from './release-gate.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -18,6 +18,7 @@ async function releaseInputs() {
   const version = crateVersion(await read('Cargo.toml'), await read('crates/ss-server/Cargo.toml'))
   if (!version.includes('-alpha.')) throw new Error('Expected an alpha version in ss-server')
   await desktopChanges(version)
+  await checkComposeVersion(version)
   console.log('Release notes for ' + version)
 }
 

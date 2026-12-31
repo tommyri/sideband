@@ -1,0 +1,34 @@
+#!/bin/sh
+# Runs an ss-server command on this machine's Sideband server, as the user that
+# owns its data. Works for the systemd unit and for Docker Compose:
+#
+#   sudo sideband-admin user list
+#
+# Docker Compose is looked for in /opt/sideband; SIDEBAND_COMPOSE_DIR changes that.
+set -eu
+
+compose_dir="${SIDEBAND_COMPOSE_DIR:-/opt/sideband}"
+
+if [ -e /etc/systemd/system/sideband.service ]; then
+  # The same dynamic user as the unit. With another name systemd would change
+  # the owner of /var/lib/sideband under the running server.
+  exec systemd-run --quiet --wait --pipe --collect \
+    --property=User=sideband --property=DynamicUser=yes \
+    --property=StateDirectory=sideband --property=UMask=0077 \
+    --property=EnvironmentFile=-/etc/sideband.env \
+    --setenv=XDG_DATA_HOME=/var/lib \
+    /usr/local/bin/ss-server "$@"
+fi
+
+if [ ! -d "$compose_dir" ]; then
+  echo "sideband-admin: found neither sideband.service nor $compose_dir" >&2
+  exit 1
+fi
+
+cd "$compose_dir"
+# From / the server's default data folder, ./data, is the volume at /data.
+if [ -n "$(docker compose ps -q --status running sideband)" ]; then
+  exec docker compose exec -T --workdir / sideband /ss-server "$@"
+fi
+# Some commands need the server stopped, such as confirming a cleanup.
+exec docker compose run --rm -T --no-deps --workdir / sideband "$@"

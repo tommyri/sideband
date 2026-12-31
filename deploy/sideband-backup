@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Backs up a Sideband server, or puts a backup back. Works for the systemd unit
+# and for Docker Compose, through sideband-admin.
+#
+#   sudo sideband-backup                    save a backup
+#   sudo sideband-backup --restore FOLDER   put a backup back
+#
+# A backup is a folder in /var/backups/sideband with the database and uploads
+# (sideband.tar), config.toml, tls/ and the files that start the server (host/).
+#
+# Exit status: 0 everything was saved, 3 saved but some uploads are missing from
+# the server's disk, 1 failed.
+#
+# SIDEBAND_BACKUP_DIR   where backups go (default: /var/backups/sideband)
+# SIDEBAND_BACKUP_KEEP  how many to keep (default: 14; 0 keeps all)
+# SIDEBAND_COMPOSE_DIR  the Docker Compose folder (default: /opt/sideband)
+set -euo pipefail
+umask 077
+
+root="${SIDEBAND_BACKUP_DIR:-/var/backups/sideband}"
+keep="${SIDEBAND_BACKUP_KEEP:-14}"
+compose_dir="${SIDEBAND_COMPOSE_DIR:-/opt/sideband}"
+admin="$(dirname "$(readlink -f "$0")")/sideband-admin"
+
+die() {
+  echo "sideband-backup: $*" >&2
+  exit 1
+}
+
+[[ $EUID == 0 ]] || die "run it with sudo"
+[[ "$keep" =~ ^[0-9]+$ ]] || die "SIDEBAND_BACKUP_KEEP must be a number"
+[[ -x "$admin" ]] || die "$admin is missing"
+
+# data is the server's folder on this machine, inside is what the server calls it.
+if [[ -e /etc/systemd/system/sideband.service ]]; then
+  data=/var/lib/private/sideband
+  inside=/var/lib/sideband
+  host_files=(/etc/systemd/system/sideband.service /etc/sideband.env)
+  server() { systemctl "$1" sideband; }
+else
+  [[ -d "$compose_dir" ]] || die "found neither sideband.service nor $compose_dir"
+  server() { (cd "$compose_dir" && docker compose "$1" sideband); }
+  container="$(cd "$compose_dir" && docker compose ps -aq sideband)"
+  [[ -n "$container" ]] || die "the server hasn't been started from $compose_dir yet"
+  data="$(docker inspect -f '{{ range .Mounts }}{{ if eq .Destination "/data" }}{{ .Source }}{{ end }}{{ end }}' "$container")"
+  inside=/data
+  host_files=("$compose_dir/docker-compose.yml" "$compose_dir/.env" "$compose_dir/sideband.env")
+fi
+[[ -d "$data" ]] || die "the server's data folder doesn't exist yet: $data"
+
+backup() {
+  local name status=0 file
+  name="$(date +%Y-%m-%d-%H%M%S)"
+  partial="$root/.partial-$name"
+  mkdir -p "$root"
+  mkdir "$partial" "$partial/host"
+  trap 'rm -rf "$partial" "$data/sideband-backup.tar"' EXIT
+
+  "$admin" backup "$inside/sideband-backup.tar" >/dev/null || status=$?
+  [[ $status == 0 || $status == 3 ]] || die "ss-server backup failed; nothing was saved"
+  mv "$data/sideband-backup.tar" "$partial/sideband.tar"
+  cp -a "$data/config.toml" "$partial/"
+  [[ ! -d "$data/tls" ]] || cp -a "$data/tls" "$partial/"
+  for file in "${host_files[@]}"; do
+    [[ ! -f "$file" ]] || cp -a "$file" "$partial/host/"
+  done
+  chown -R root:root "$partial"
+  sync
+  mv "$partial" "$root/$name"
+  echo "$root/$name"
+
+  if ((keep > 0)); then
+    find "$root" -mindepth 1 -maxdepth 1 -type d \
+      -name '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' |
+      sort -r | tail -n "+$((keep + 1))" | xargs -r -d '\n' rm -rf --
+  fi
+  return "$status"
+}
+
+restore() {
+  local from="$1" name
+  [[ -f "$from/sideband.tar" ]] || die "there is no sideband.tar in $from"
+  tar -tf "$from/sideband.tar" >/dev/null || die "$from/sideband.tar can't be read"
+  aside="$root/before-restore-$(date +%Y-%m-%d-%H%M%S)"
+  mkdir -p "$aside"
+  trap 'echo "sideband-backup: the restore failed. The data from before is in $aside" >&2' EXIT
+
+  server stop
+  # Everything that is replaced is moved aside, never deleted. The old
+  # write-ahead files must go too, or SQLite would replay them.
+  for name in "$data"/*.db "$data"/*.db-wal "$data"/*.db-shm "$data"/attachments \
+    "$data"/config.toml "$data"/tls; do
+    [[ ! -e "$name" ]] || mv "$name" "$aside/"
+  done
+  rm -rf "$data/thumbnails"
+  tar -xf "$from/sideband.tar" -C "$data" --no-same-owner
+  if [[ -f "$from/config.toml" ]]; then cp "$from/config.toml" "$data/"; fi
+  if [[ -d "$from/tls" ]]; then cp -r "$from/tls" "$data/"; fi
+  chown -R --reference="$data" "$data"
+  chmod -R go= "$data"/*
+  server start
+
+  for _ in $(seq 60); do
+    if "$admin" conn list >/dev/null 2>&1; then
+      trap - EXIT
+      echo "Restored $from. The data from before is in $aside"
+      return
+    fi
+    sleep 1
+  done
+  die "the server doesn't answer after the restore"
+}
+
+case "${1:-}" in
+  "") backup ;;
+  --restore)
+    [[ -n "${2:-}" ]] || die "usage: sideband-backup --restore FOLDER"
+    restore "${2%/}"
+    ;;
+  *) die "usage: sideband-backup [--restore FOLDER]" ;;
+esac

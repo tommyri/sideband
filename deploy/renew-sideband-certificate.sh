@@ -7,7 +7,18 @@ lineage="${RENEWED_LINEAGE:-/etc/letsencrypt/live/$domain}"
 if [[ -n "${RENEWED_DOMAINS:-}" && " $RENEWED_DOMAINS " != *" $domain "* ]]; then
   exit 0
 fi
-destination="${SIDEBAND_TLS_DIR:-/etc/sideband/tls}"
+# The systemd unit reads the bundle from its own data folder, as tls/bundle.pem.
+# The container reads it from /etc/sideband/tls, as its uid 65532.
+if [[ -e /etc/systemd/system/sideband.service ]]; then
+  destination="${SIDEBAND_TLS_DIR:-/var/lib/private/sideband/tls}"
+  if [[ ! -d "$destination" ]]; then
+    mkdir -m 0700 "$destination"
+    chown --reference="$destination/.." "$destination"
+  fi
+else
+  destination="${SIDEBAND_TLS_DIR:-/etc/sideband/tls}"
+  install -d -m 0750 -o root -g 65532 "$destination"
+fi
 # OpenSSL 3.0 (Ubuntu 22.04 and 24.04) exits 0 from -checkhost even when the
 # name does not match, so compare its verdict line instead of the status.
 verdict=$(openssl x509 -in "$lineage/fullchain.pem" -noout -checkhost "$domain")
@@ -19,11 +30,10 @@ openssl x509 -in "$lineage/fullchain.pem" -noout -checkend 0
 cert_key=$(openssl x509 -in "$lineage/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum)
 private_key=$(openssl pkey -in "$lineage/privkey.pem" -pubout -outform DER | sha256sum)
 [[ "$cert_key" == "$private_key" ]] || { echo 'Certificate/key mismatch' >&2; exit 1; }
-install -d -m 0750 -o root -g 65532 "$destination"
 temporary=$(mktemp "$destination/.bundle.XXXXXX")
 trap 'rm -f "$temporary"' EXIT
 cat "$lineage/fullchain.pem" "$lineage/privkey.pem" > "$temporary"
-chown root:65532 "$temporary"
+chown --reference="$destination" "$temporary"
 chmod 0640 "$temporary"
 # One atomic file replacement avoids publishing half of a certificate/key pair.
 mv -f "$temporary" "$destination/bundle.pem"

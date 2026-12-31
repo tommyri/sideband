@@ -32,7 +32,7 @@ Resolve [#107](https://github.com/tommyri/sideband/issues/107). Make it easy to 
 - Approved the 14 picker frames and **Choosing a share**. Promoted them to Chat and voice and Interaction plan. Updated the voice dock links and retained the original light example for reference.
 
 - Added native app icons with a window symbol fallback, screen names, local JPEG thumbnails capped at 320 pixels on the longer side, and two concurrent captures at most. Only the active tab requests previews. A failed preview leaves a named source selectable.
-- Wait for capture consent and server acceptance before saving quality and cursor. Keep the picker open on failure. Added keyboard and screen reader labels and updated the [user guide](../../user-guide.md#share-a-screen-or-window).
+- Wait for capture consent and server acceptance before saving quality and cursor. Keep the picker open on failure. Added keyboard and screen reader labels and updated the [user guide](../../user-guide.md#share-your-screen-or-a-window).
 
 ## Verification
 

@@ -9,6 +9,11 @@ elsewhere. The exact install, TLS, backup and upgrade commands are in
 [deployment](../deploy/README.md), and every server command describes itself
 with `ss-server <command> --help`.
 
+> **Setting up a server?** Follow the [server guides](../website/src/content/docs/docs/server/index.mdx)
+> instead. They're written for operators, and their commands were run on test
+> servers. This page keeps the background and the details that other project
+> documents link to.
+
 > **Status.** Sideband is a development preview. Nobody outside the project
 > has yet followed this guide on a fresh VPS; that check is open in the
 > [acceptance matrix](plan/tasks/ACCEPTANCE.md). The backup and restore
