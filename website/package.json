@@ -1,0 +1,16 @@
+{
+  "name": "sideband-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "check": "astro build && node check-links.mjs"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "^0.5.1",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.5.5",
+    "sharp": "^0.35.6"
+  }
+}

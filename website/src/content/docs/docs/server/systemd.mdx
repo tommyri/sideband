@@ -1,0 +1,120 @@
+---
+title: Install with systemd
+description: Run the static Sideband server binary as a locked-down systemd service.
+sidebar:
+  label: Binary and systemd
+---
+
+The server is one static file that runs on any Linux with systemd. It needs no packages and no user account: systemd makes a temporary user for the service.
+
+:::note[Is port 443 free?]
+Run `sudo ss -lntup 'sport = :443'`. If it lists a web server, follow [Behind NGINX](/docs/server/nginx/) or [use another port](/docs/server/network/#use-another-port).
+:::
+
+## 1. Download and check
+
+```sh
+version=@VERSION@
+mkdir sideband-$version && cd sideband-$version
+base=https://github.com/tommyri/sideband/releases/download/v$version
+curl -fsSL -O $base/ss-server-$(uname -m)-unknown-linux-musl \
+  -O $base/sideband.service -O $base/sideband-admin -O $base/sideband-backup \
+  -O $base/ss-server-SHA256SUMS
+sha256sum --check --ignore-missing ss-server-SHA256SUMS
+```
+
+Every file must say `OK`. To also check that GitHub built them from the public source, see [Verify a download](/docs/server/upgrades/#verify-a-download).
+
+## 2. Install the files
+
+```sh
+sudo install -m 755 ss-server-$(uname -m)-unknown-linux-musl /usr/local/bin/ss-server
+sudo install -m 755 sideband-admin sideband-backup /usr/local/bin/
+sudo install -m 644 sideband.service /etc/systemd/system/
+sudo systemctl daemon-reload
+```
+
+- `sideband-admin` runs [server commands](/docs/server/commands/) as the service's own user.
+- `sideband-backup` makes and restores [backups](/docs/server/backups/).
+
+<details>
+<summary>sideband.service</summary>
+
+```ini title="/etc/systemd/system/sideband.service"
+@FILE deploy/sideband.service@
+```
+
+</details>
+
+## 3. Allow large UDP buffers
+
+Linux gives UDP sockets small buffers, and QUIC then loses packets in bursts:
+
+```sh
+sudo tee /etc/sysctl.d/80-sideband.conf >/dev/null <<'EOF'
+net.core.rmem_max = 2500000
+net.core.wmem_max = 2500000
+EOF
+sudo sysctl --system
+```
+
+## 4. Choose a certificate
+
+Without any settings the server makes its own certificate, and that works well for a group of friends: an invitation carries the server's identity, so the app knows it reached the right one.
+
+If you have a domain name that points at this machine, use a public certificate instead. Then invitations also open in a browser. Create the settings file before the first start:
+
+```sh
+sudo tee /etc/sideband.env >/dev/null <<'EOF'
+SS_SERVER_NAME=The Cabin
+SS_PUBLIC_HOST=voice.example.com
+SS_TLS_MODE=acme
+SS_ACME_EMAIL=you@example.com
+SS_TLS_CHALLENGE=tls-alpn-01
+EOF
+```
+
+This gets a certificate from Let's Encrypt over TCP 443 and renews it by itself. [Certificates](/docs/server/certificates/) explains the choice. **Decide before you invite people.** The app refuses a server whose self-made certificate changes, so switching later means a new address, and with it [new accounts](/docs/server/#pick-an-address-you-can-keep) for everyone.
+
+## 5. Open the firewall
+
+```sh
+sudo ufw allow 443/udp
+sudo ufw allow 443/tcp
+```
+
+Open the same two in your hosting provider's firewall, which is usually a separate layer.
+
+## 6. Start it
+
+```sh
+sudo systemctl enable --now sideband
+sudo journalctl -u sideband -n 40
+```
+
+The log has the two lines that you need next:
+
+```text
+owner invite: BxlkrMSCu-WzVBW_3OlHrA
+fingerprint: 85183d57fc13e87ffe605ada3b89b24a777995a5c553060c6c127e92b1db540b
+listening quic=0.0.0.0:443 https=0.0.0.0:443 internal=127.0.0.1:9101
+```
+
+Whoever uses the owner invite becomes the administrator, so keep it to yourself. With Let's Encrypt the fingerprint is empty on the first start, until the certificate arrives a few seconds later.
+
+Check it from another machine:
+
+```sh
+curl -k https://voice.example.com/api/v1/server
+```
+
+It answers with the server's name and fingerprint. That proves TCP works. UDP is proved when the app connects.
+
+**Next: [claim the server and invite people](/docs/server/first-steps/).**
+
+## Good to know
+
+- After you change `/etc/sideband.env` or `config.toml`, run `sudo sideband-admin check-config` and then `sudo systemctl restart sideband`.
+- The data is in `/var/lib/sideband`, which is a link to `/var/lib/private/sideband`.
+- **Use `sideband-admin` instead of running `ss-server` as root.** Files that root creates in the data folder can't be written by the service. If it happened, stop the service and run `sudo chown -R --reference=/var/lib/private/sideband /var/lib/private/sideband`.
+- If you rename the unit, `sideband-admin` and `sideband-backup` won't find it.

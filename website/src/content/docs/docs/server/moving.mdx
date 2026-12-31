@@ -1,0 +1,92 @@
+---
+title: Move to another machine
+description: Move a Sideband server to a new machine, or between Docker and systemd, without losing anyone.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components'
+
+A move takes a few minutes of downtime. People keep their accounts and notice nothing else, **if two things stay the same**:
+
+1. **The address and the port.** Accounts belong to the [exact address](/docs/server/#pick-an-address-you-can-keep). If people connect to an IP address, you can only move with that IP address.
+2. **A self-made certificate.** It's in the backup. A Let's Encrypt certificate comes along too, and is renewed on the new machine.
+
+## The day before
+
+Lower the TTL of the DNS record to 5 minutes. Install the **same version** on the new machine with [Docker Compose](/docs/server/docker/) or [systemd](/docs/server/systemd/), with the same `sideband.env`. Open the firewall there.
+
+Don't start it yet. Only create its data folder, which the restore fills:
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+cd /opt/sideband
+sudo docker compose create
+```
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo sideband-admin init
+sudo systemctl enable sideband
+```
+
+  </TabItem>
+</Tabs>
+
+## The move
+
+**On the old machine,** make a last backup and then stop the server for good, so that nobody writes something that gets left behind:
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+cd /opt/sideband
+sudo sideband-backup
+sudo docker compose stop
+```
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo sideband-backup
+sudo systemctl disable --now sideband
+```
+
+  </TabItem>
+</Tabs>
+
+Messages sent in the seconds between those two commands are lost. Ask people to leave first if that matters.
+
+**Copy the backup** to the new machine. This streams it as root on both sides, so it's never readable by others:
+
+```sh
+sudo tar -C /var/backups/sideband -cf - 2026-12-31-201500 |
+  ssh new.example.com 'sudo install -d -m 700 /var/backups/sideband && sudo tar -C /var/backups/sideband -xf -'
+```
+
+This needs `sudo` without a password on the new machine. Otherwise copy it in two steps, and delete the copy in between.
+
+**On the new machine,** restore it. This also starts the server:
+
+```sh
+sudo sideband-backup --restore /var/backups/sideband/2026-12-31-201500
+sudo sideband-admin user list
+```
+
+**Point the DNS record at the new machine.** If someone's app doesn't come back when the change has reached them, ask them to restart it.
+
+## Afterwards
+
+- Connect from outside, open an old picture and join a voice room.
+- With Let's Encrypt, check the log for `acme` a while after the DNS change.
+- Turn on [the nightly backup](/docs/server/backups/#every-night) on the new machine.
+- Behind NGINX, move the site and the Certbot hook too.
+- Keep the old machine off but intact for a week. **Don't start the old server again.** Two servers with the same identity confuse everyone.
+
+## Between Docker and systemd
+
+It's the same procedure, also on one machine: back up, stop the old one, install the other, create its data folder as above, and restore. `sideband-backup` uses systemd if `/etc/systemd/system/sideband.service` exists. So when you go from systemd to Docker on one machine, delete that file after the backup. Going the other way, make the backup before you install the unit.
