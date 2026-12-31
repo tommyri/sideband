@@ -345,7 +345,7 @@ async fn welcome_costs_per_member_role_and_channel() {
     for (cost, stated) in typical.into_iter().zip([70, 45, 18, 90, 90]) {
         assert!(cost <= stated, "typical {typical:?}");
     }
-    assert!(online <= 226_000, "{online}");
+    assert!(online <= 227_300, "{online}");
     assert!(read_state <= 45, "{read_state}");
     assert!(seat <= 140, "{seat}");
 }

@@ -547,7 +547,7 @@ the data and protobuf length prefixes.
 | Item | Long example | Typical example |
 |---|---:|---:|
 | Member including `@everyone` | 361 B | 70 B |
-| Online activity | +518 B | 0 |
+| Online activity | +523 B | 0 |
 | Role | 436 B | 44 B |
 | Additional role held by a member | 18 B | 18 B |
 | Channel without topic (configured voice or plain text) | 342 B | 86 B |
