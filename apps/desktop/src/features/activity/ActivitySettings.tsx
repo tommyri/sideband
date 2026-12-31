@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { serverName } from '../../lib/serverName'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from '../onboarding/validation'
-import { findGame, hideGame, shareGames, showActivityOn, useOwnActivity } from './api'
+import { type Game, findGame, hideGame, shareGames, showActivityOn, useOwnActivity } from './api'
+import { AddedGames } from './AddedGames'
 import { listed } from './text'
 import '../display/display.css'
 import './activity.css'
@@ -14,7 +15,8 @@ export function ActivitySettings() {
   const toggle = useRef<HTMLInputElement>(null)
   const share = useRef<HTMLButtonElement>(null)
   // What others would see, while the member decides. `null` with no game open.
-  const [preview, setPreview] = useState<{ game: string | null }>()
+  const [preview, setPreview] = useState<{ game: Game | null }>()
+  const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const asking = !!preview
@@ -91,13 +93,16 @@ export function ActivitySettings() {
             onChange={(event) => {
               const { checked } = event.target
               if (checked) void run(async () => setPreview({ game: await findGame() }))
-              else void run(() => shareGames(false))
+              else {
+                setAdding(false)
+                void run(() => shareGames(false))
+              }
             }}
           />
         </label>
         <p id="activity-games">
           {view.findsGames
-            ? 'Sideband looks for Minecraft and games from Steam and Epic while they run. It does this on this computer and only sends the game’s name. An activity you set yourself is shown instead of the game.'
+            ? 'Sideband finds Minecraft and games from Steam, Epic, GOG, Ubisoft, Battle.net and Xbox while they run. It does this on this computer and only sends the game’s name and how long you’ve played. An activity you set yourself is shown instead of the game.'
             : 'This works on Windows so far. You can still set an activity yourself: select your name at the bottom left.'}
         </p>
       </section>
@@ -105,7 +110,9 @@ export function ActivitySettings() {
         <section className="activity-now" aria-label="What others will see">
           <p>{preview.game ? 'This is what others will see' : 'No game is open right now'}</p>
           <strong>
-            {preview.game ? `Playing ${preview.game}` : 'When you play, others see the game’s name'}
+            {preview.game
+              ? `Playing ${preview.game.name}`
+              : 'When you play, others see the game’s name'}
           </strong>
           <p>{audience ? `Everyone on ${audience}` : 'Nobody yet. Turn on a server above.'}</p>
           <div>
@@ -123,7 +130,7 @@ export function ActivitySettings() {
           </div>
         </section>
       )}
-      {view.shareGames && view.game && (
+      {view.shareGames && view.game && !adding && (
         <section className="activity-now" aria-label="Playing now">
           <p>Playing now</p>
           <strong>{view.game.name}</strong>
@@ -148,7 +155,10 @@ export function ActivitySettings() {
           </div>
         </section>
       )}
-      {view.hiddenGames.length > 0 && (
+      {view.findsGames && view.shareGames && (
+        <AddedGames games={view.addedGames} adding={adding} setAdding={setAdding} />
+      )}
+      {view.hiddenGames.length > 0 && !adding && (
         <section className="display-group" aria-labelledby="activity-hidden">
           <h3 id="activity-hidden">Hidden games</h3>
           {view.hiddenGames.map((name) => (

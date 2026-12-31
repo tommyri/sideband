@@ -26,6 +26,16 @@ pub struct Preferences {
     pub hidden_games: BTreeSet<String>,
     /// What the user typed before, newest first, to pick again.
     pub recent: Vec<Recent>,
+    /// Games that no store knows, as the user named them.
+    pub added_games: Vec<Added>,
+}
+
+/// A program that the user says is a game. The path never leaves this
+/// computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Added {
+    pub name: String,
+    pub program: String,
 }
 
 /// How many activities to offer again.
@@ -107,6 +117,17 @@ impl Preferences {
         );
         self.recent.truncate(RECENT);
         self.custom = Some(custom);
+    }
+
+    /// Call `program` the game `name` from now on, and show it.
+    pub fn add_game(&mut self, name: String, program: String) {
+        self.remove_game(&program);
+        self.hidden_games.remove(&name);
+        self.added_games.push(Added { name, program });
+    }
+
+    pub fn remove_game(&mut self, program: &str) {
+        self.added_games.retain(|added| added.program != program);
     }
 
     /// The user's own words, until they expire.
@@ -279,5 +300,18 @@ mod tests {
         let recent: Vec<_> = prefs.recent.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(recent, ["four", "one", "three"]);
         assert_eq!(prefs.custom(0).unwrap().text, "four");
+    }
+
+    #[test]
+    fn a_program_has_one_name_and_adding_it_shows_it() {
+        let mut prefs = Preferences::default();
+        prefs.hidden_games.insert("RuneScape".into());
+        prefs.add_game("RuneLite".into(), "c:/runelite.exe".into());
+        prefs.add_game("RuneScape".into(), "c:/runelite.exe".into());
+        assert_eq!(prefs.added_games.len(), 1);
+        assert_eq!(prefs.added_games[0].name, "RuneScape");
+        assert_eq!(prefs.hidden_games, BTreeSet::new());
+        prefs.remove_game("c:/runelite.exe");
+        assert_eq!(prefs.added_games, []);
     }
 }

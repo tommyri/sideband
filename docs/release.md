@@ -356,6 +356,9 @@ digest too. Reuse the existing data volume.
 
 After installing the matching builds, run the [desktop alpha test checklist](alpha-test-checklist.md) and record the results for that release.
 
+Last, update the download page: run `node release.mjs VERSION` in `website/`, merge
+the change and deploy the site. See [the website's README](../website/README.md#hosting).
+
 ## Release the server
 
 1. Set `[package] version` in `crates/ss-server/Cargo.toml` to the new version and
