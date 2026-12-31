@@ -1093,7 +1093,7 @@ username or group participant, or choose **New message** to start one.
 Select a conversation to read and reply. On a compact screen, **Back**
 returns you to the same place in the list. You stay in voice and your draft stays in place.
 
-The badge beside **Direct messages** counts unread messages across your
+The red badge beside **Direct messages** counts unread messages across your
 conversations, up to **99+**. A dot means there’s unread activity and the
 count is still unknown. Your own messages don’t count. When you read to the
 end of a conversation, its badge clears across your devices.

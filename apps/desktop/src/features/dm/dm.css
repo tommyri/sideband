@@ -249,24 +249,11 @@
   justify-self: end;
   margin-right: 6px;
 }
-@media (forced-colors: none) {
-  :is(.dm-item, .inbox-link) .unread-marker {
-    background: var(--mint);
-  }
-}
 .dm-item .unread-count,
 .inbox-link .unread-count {
   grid-area: 2/3;
   justify-self: end;
   margin-left: auto;
-  background: var(--mint);
-  color: var(--bg);
-  font-size: 12px;
-  font-weight: 600;
-  min-width: 28px;
-  padding: 1px 6px;
-  line-height: 20px;
-  border-radius: 11px;
 }
 .inbox-link {
   font-size: 14px;
