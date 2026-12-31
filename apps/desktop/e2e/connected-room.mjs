@@ -218,6 +218,7 @@ export function connectRoom(options) {
     shareGames: false,
     game: null,
     hiddenGames: [],
+    addedGames: [],
     recent: [],
     ...ownActivity,
   }
@@ -1109,7 +1110,7 @@ export function connectRoom(options) {
           if (args.show) activity.servers.push(args.server)
           return activityChanged()
         case 'find_game':
-          return openGame
+          return openGame && { name: openGame, since: gameSince }
         case 'share_games':
           activity.shareGames = args.share
           return activityChanged()

@@ -2,14 +2,14 @@
 //! server gets is decided by [`ss_client_core::activity`].
 use crate::{
     commands::{api_error, parse_server_id},
-    games,
+    games::{self, Choices, Found, Open},
     state::{AppState, lock},
     types::ApiError,
 };
 use serde::Serialize;
 use ss_client_core::{
     Client, ConnectionState,
-    activity::{Clears, Custom, Playing, Recent, tidy},
+    activity::{Clears, Custom, Playing, Preferences, Recent, tidy},
     v1,
 };
 use ss_core::Id;
@@ -17,7 +17,7 @@ use ss_net::pins::ServerId;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, Weak},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -27,10 +27,16 @@ const CHECK: Duration = Duration::from_secs(10);
 /// The last presence a server took, and from which client.
 type Sent = Arc<tokio::sync::Mutex<Option<(Weak<Client>, v1::SetPresence)>>>;
 
+struct Current {
+    game: Found,
+    /// Whether the last check didn't find it.
+    missed: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct Activity {
-    /// The game being played, and since when. Never saved.
-    game: Mutex<Option<(String, Instant)>>,
+    /// The game being played. Never saved.
+    game: Mutex<Option<Current>>,
     /// One lock for each server. The presence is read under it, so the last
     /// one sent is the current one, and a slow server delays no other.
     sent: Mutex<BTreeMap<ServerId, Sent>>,
@@ -38,18 +44,49 @@ pub(crate) struct Activity {
 
 impl Activity {
     fn playing(&self) -> Option<Playing> {
-        lock(&self.game).as_ref().map(|(name, since)| Playing {
-            name: name.clone(),
-            seconds: u32::try_from(since.elapsed().as_secs()).unwrap_or(u32::MAX),
+        lock(&self.game).as_ref().map(|current| Playing {
+            name: current.game.name.clone(),
+            seconds: u32::try_from((now() - current.game.since).max(0) / 1000).unwrap_or(u32::MAX),
         })
     }
 
-    /// The same game keeps its start.
-    fn play(&self, game: Option<String>) {
+    fn play(&self, game: Option<Found>) {
+        *lock(&self.game) = game.map(|game| Current {
+            game,
+            missed: false,
+        });
+    }
+
+    /// Take what a check found, and say whether that changes the game. A game
+    /// that restarts itself is gone for a moment, so it ends at the second
+    /// check without it. The same game keeps its start.
+    fn check(&self, found: Option<Found>) -> bool {
         let mut playing = lock(&self.game);
-        if playing.as_ref().map(|(name, _)| name) != game.as_ref() {
-            *playing = game.map(|name| (name, Instant::now()));
+        match (playing.as_mut(), found) {
+            (None, None) => false,
+            (Some(current), None) if !current.missed => {
+                current.missed = true;
+                false
+            }
+            (Some(current), Some(found)) if current.game.name == found.name => {
+                current.missed = false;
+                false
+            }
+            (_, found) => {
+                *playing = found.map(|game| Current {
+                    game,
+                    missed: false,
+                });
+                true
+            }
         }
+    }
+}
+
+fn choices(prefs: &Preferences) -> Choices {
+    Choices {
+        added: prefs.added_games.clone(),
+        hidden: prefs.hidden_games.clone(),
     }
 }
 
@@ -156,24 +193,20 @@ pub(crate) async fn watch(app: AppHandle) {
                 .await
                 .is_ok();
         }
-        let current = state.activity.playing().map(|game| game.name);
-        let found = if prefs.share_games {
-            let last = current.clone();
+        if prefs.share_games {
+            let last = state.activity.playing().map(|game| game.name);
             let looked = tauri::async_runtime::spawn_blocking(move || {
-                let found = library.playing(&prefs.hidden_games, last.as_deref());
+                let found = library.playing(&choices(&prefs), last.as_deref());
                 (library, found)
             })
             .await;
             // Without an answer, start over with an empty list.
             let (kept, found) = looked.unwrap_or_default();
             library = kept;
-            found
-        } else {
-            None
-        };
-        if found != current {
-            state.activity.play(found);
-            changed = true;
+            // The user can stop sharing during the check.
+            if state.storage.activity().share_games {
+                changed |= state.activity.check(found);
+            }
         }
         if changed {
             let _ = app.emit("ss://activity", ());
@@ -192,16 +225,17 @@ pub struct ActivityView {
     finds_games: bool,
     share_games: bool,
     /// The game being shown, or that would be on a server that is turned on.
-    game: Option<Game>,
+    game: Option<Found>,
     hidden_games: BTreeSet<String>,
+    added_games: Vec<Added>,
     recent: Vec<Recent>,
 }
 
+/// `program` is a path, for this window only.
 #[derive(Serialize)]
-struct Game {
+struct Added {
     name: String,
-    /// Unix milliseconds.
-    since: i64,
+    program: String,
 }
 
 fn view(state: &AppState) -> ActivityView {
@@ -219,19 +253,27 @@ fn view(state: &AppState) -> ActivityView {
             .collect(),
         finds_games: games::SUPPORTED,
         share_games: prefs.share_games,
-        game: prefs.game(found.as_ref()).map(|game| Game {
+        game: prefs.game(found.as_ref()).map(|game| Found {
             name: game.name.clone(),
             since: now() - i64::from(game.seconds) * 1000,
         }),
         recent: prefs.recent,
         hidden_games: prefs.hidden_games,
+        added_games: prefs
+            .added_games
+            .into_iter()
+            .map(|added| Added {
+                name: added.name,
+                program: added.program,
+            })
+            .collect(),
     }
 }
 
 /// Save a choice, tell the servers and show the result.
 async fn change(
     app: &AppHandle,
-    change: impl FnOnce(&mut ss_client_core::activity::Preferences) + Send + 'static,
+    change: impl FnOnce(&mut Preferences) + Send + 'static,
 ) -> Result<ActivityView, ApiError> {
     let state = app.state::<AppState>();
     state
@@ -330,7 +372,7 @@ pub async fn show_activity_on(
 pub async fn share_games(
     app: AppHandle,
     share: bool,
-    game: Option<String>,
+    game: Option<Found>,
 ) -> Result<ActivityView, ApiError> {
     app.state::<AppState>()
         .activity
@@ -350,19 +392,101 @@ pub async fn hide_game(app: AppHandle, name: String, hide: bool) -> Result<Activ
     .await
 }
 
-/// The game being played, for the user to see before they share any.
-#[tauri::command]
-pub async fn find_game(state: State<'_, AppState>) -> Result<Option<String>, ApiError> {
-    let hidden = state.storage.activity().hidden_games;
-    tauri::async_runtime::spawn_blocking(move || games::Library::default().playing(&hidden, None))
+async fn look<T: Send + 'static>(find: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    tauri::async_runtime::spawn_blocking(find)
         .await
         .map_err(|error| ApiError::new("games", error.to_string()))
+}
+
+/// The game being played, for the user to see before they share any.
+#[tauri::command]
+pub async fn find_game(state: State<'_, AppState>) -> Result<Option<Found>, ApiError> {
+    let choices = choices(&state.storage.activity());
+    look(move || games::Library::default().playing(&choices, None)).await
+}
+
+/// The open programs, for the user to pick a game that no store knows.
+#[tauri::command]
+pub async fn open_programs() -> Result<Vec<Open>, ApiError> {
+    look(games::open).await
+}
+
+/// `program` is one that [`open_programs`] gave. It shows without waiting for
+/// the next check.
+#[tauri::command]
+pub async fn add_game(
+    app: AppHandle,
+    name: String,
+    program: String,
+) -> Result<ActivityView, ApiError> {
+    let name = tidy(&name);
+    if name.is_empty() || program.is_empty() {
+        return Err(ApiError::new("invalid", "Give the game a name."));
+    }
+    let mut choices = choices(&app.state::<AppState>().storage.activity());
+    choices.added.retain(|added| added.program != program);
+    choices.added.push(ss_client_core::activity::Added {
+        name: name.clone(),
+        program: program.clone(),
+    });
+    choices.hidden.remove(&name);
+    let found = look(move || games::Library::default().playing(&choices, None)).await?;
+    let state = app.state::<AppState>();
+    if state.storage.activity().share_games {
+        state.activity.play(found);
+    }
+    change(&app, move |prefs| prefs.add_game(name, program)).await
+}
+
+#[tauri::command]
+pub async fn remove_game(app: AppHandle, program: String) -> Result<ActivityView, ApiError> {
+    let state = app.state::<AppState>();
+    let playing = state.activity.playing().map(|game| game.name);
+    let removed = state
+        .storage
+        .activity()
+        .added_games
+        .into_iter()
+        .any(|added| added.program == program && Some(added.name) == playing);
+    if removed {
+        state.activity.play(None);
+    }
+    change(&app, move |prefs| prefs.remove_game(&program)).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::World;
+
+    fn hades(since: i64) -> Found {
+        Found {
+            name: "Hades II".into(),
+            since,
+        }
+    }
+
+    #[test]
+    fn a_game_ends_at_the_second_check_without_it() {
+        let activity = Activity::default();
+        let seconds = || activity.playing().map(|game| game.seconds);
+        assert!(!activity.check(None));
+        assert!(activity.check(Some(hades(now() - 60_000))));
+        assert!((60..70).contains(&seconds().unwrap()));
+        // It restarts itself.
+        assert!(!activity.check(None));
+        assert!(!activity.check(Some(hades(now()))));
+        assert!(seconds().unwrap() >= 60);
+        // Another game takes over at once.
+        let celeste = Found {
+            name: "Celeste".into(),
+            since: now(),
+        };
+        assert!(activity.check(Some(celeste)));
+        assert!(!activity.check(None));
+        assert!(activity.check(None));
+        assert_eq!(seconds(), None);
+    }
 
     #[tokio::test]
     async fn each_change_reaches_only_the_servers_that_are_turned_on() {
@@ -375,11 +499,11 @@ mod tests {
             let presence = world.server.registry().presence(own);
             (presence.activity, presence.game_since_ms.is_some())
         };
-        let change = |change: fn(&mut ss_client_core::activity::Preferences)| {
+        let change = |change: fn(&mut Preferences)| {
             state.storage.change_activity(change).unwrap();
         };
 
-        state.activity.play(Some("Hades II".into()));
+        state.activity.play(Some(hades(0)));
         change(|prefs| prefs.share_games = true);
         send(&state, &client, false).await.unwrap();
         assert_eq!(shown(), (String::new(), false), "no server is turned on");

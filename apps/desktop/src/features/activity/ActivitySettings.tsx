@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { serverName } from '../../lib/serverName'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from '../onboarding/validation'
-import { findGame, hideGame, shareGames, showActivityOn, useOwnActivity } from './api'
+import { type Game, findGame, hideGame, shareGames, showActivityOn, useOwnActivity } from './api'
 import { listed } from './text'
 import '../display/display.css'
 import './activity.css'
@@ -14,7 +14,7 @@ export function ActivitySettings() {
   const toggle = useRef<HTMLInputElement>(null)
   const share = useRef<HTMLButtonElement>(null)
   // What others would see, while the member decides. `null` with no game open.
-  const [preview, setPreview] = useState<{ game: string | null }>()
+  const [preview, setPreview] = useState<{ game: Game | null }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const asking = !!preview
@@ -105,7 +105,7 @@ export function ActivitySettings() {
         <section className="activity-now" aria-label="What others will see">
           <p>{preview.game ? 'This is what others will see' : 'No game is open right now'}</p>
           <strong>
-            {preview.game ? `Playing ${preview.game}` : 'When you play, others see the game’s name'}
+            {preview.game ? `Playing ${preview.game.name}` : 'When you play, others see the game’s name'}
           </strong>
           <p>{audience ? `Everyone on ${audience}` : 'Nobody yet. Turn on a server above.'}</p>
           <div>

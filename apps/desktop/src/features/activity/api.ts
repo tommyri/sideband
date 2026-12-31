@@ -4,6 +4,12 @@ import { create } from 'zustand'
 import { invokeBridge, isTauri } from '../../lib/tauri'
 import type { Clears } from './text'
 
+/** A game that is open, and when it started. */
+export interface Game {
+  name: string
+  since: number
+}
+
 /** What this computer shows about its member, and where. */
 export interface OwnActivityView {
   custom: { text: string; clears: Clears; until: number | null } | null
@@ -12,8 +18,10 @@ export interface OwnActivityView {
   /** Whether this computer can look for games. */
   findsGames: boolean
   shareGames: boolean
-  game: { name: string; since: number } | null
+  game: Game | null
   hiddenGames: string[]
+  /** Games that the member named, and the path of each program. */
+  addedGames: { name: string; program: string }[]
   recent: { text: string; clears: Clears }[]
 }
 
@@ -39,10 +47,10 @@ export const showActivityOn = (server: string, show: boolean) =>
   run('show_activity_on', { server, show })
 export const hideGame = (name: string, hide: boolean) => run('hide_game', { name, hide })
 /** `game` is the one the member just saw, so it shows at once. */
-export const shareGames = (share: boolean, game: string | null = null) =>
+export const shareGames = (share: boolean, game: Game | null = null) =>
   run('share_games', { share, game })
 /** The game being played, without showing it to anyone. */
-export const findGame = () => invokeBridge<string | null>('find_game')
+export const findGame = () => invokeBridge<Game | null>('find_game')
 
 /** Current for as long as something shows it. */
 export function useOwnActivity() {
