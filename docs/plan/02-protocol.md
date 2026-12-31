@@ -672,7 +672,11 @@ subscriber only when a new group of the target rendition begins, so the first
 frame it forwards after a switch is a keyframe. Persistent link pressure
 (300 ms of excess writes or a 60 ms RTT rise) sheds one allocation per
 half-second, starting with probes and tiles. An individual queue failure
-targets only that subscription. The relay limits queued writes to 350 ms
+targets only that subscription. While a queue persists, the relay estimates
+the connection's available video bitrate from delivered UDP bytes, reserving
+20% or at least 160 kb/s for audio, control and overhead. The estimate gates
+new probes for up to four seconds. Healthy, static content cannot permanently
+lower the estimate. The relay limits queued writes to 350 ms
 from enqueue. Reliable controls retain higher priority than video.
 
 After a quiet period (4 s, doubling on failure to 16 s), or when lifting a

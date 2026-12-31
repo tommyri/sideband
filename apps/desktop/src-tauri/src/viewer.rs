@@ -957,6 +957,35 @@ async fn resume(
     Ok(())
 }
 
+type PendingRepair<'a> = std::pin::Pin<Box<dyn Future<Output = bool> + 'a>>;
+
+/// Polled alongside the media loop. Dropping this value cancels the reply
+/// waiter without leaving a task able to affect the replacement route.
+#[derive(Default)]
+struct Repair<'a>(Option<PendingRepair<'a>>);
+
+impl<'a> Repair<'a> {
+    fn start<E>(&mut self, request: impl Future<Output = Result<(), E>> + 'a) {
+        if self.0.is_none() {
+            self.0 = Some(Box::pin(async move {
+                matches!(
+                    tokio::time::timeout(Duration::from_millis(500), request).await,
+                    Ok(Ok(()))
+                )
+            }));
+        }
+    }
+
+    async fn completed(&mut self) -> bool {
+        let Some(waiter) = &mut self.0 else {
+            return std::future::pending().await;
+        };
+        let ok = waiter.await;
+        self.0 = None;
+        ok
+    }
+}
+
 async fn run(
     subscription: Arc<VideoSubscription>,
     mut decoders: Decoders,
@@ -967,7 +996,7 @@ async fn run(
     output.mark_changed();
     let mut playback = Playback::new();
     playback.watch = watch;
-    let mut repair = None;
+    let mut repair = Repair::default();
     let mut tick = tokio::time::interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut gpu: Option<Gpu> = None;
@@ -981,7 +1010,7 @@ async fn run(
             if route.is_some() {
                 playback = Playback::new();
                 decoders = Decoders::default();
-                repair = None;
+                repair = Repair::default();
                 lock(stats).startup = Startup::default();
             }
             // Admission and waking a dormant encoder trigger the first IDR.
@@ -1004,9 +1033,8 @@ async fn run(
             playback.switcher.offer(group);
         }
         tokio::select! {
-            result = async { repair.as_mut().expect("guarded repair").await }, if repair.is_some() => {
-                if !matches!(result, Ok(Ok(()))) { lock(stats).repair_failures += 1; }
-                repair = None;
+            ok = repair.completed() => {
+                if !ok { lock(stats).repair_failures += 1; }
             }
             changed = output.changed() => {
                 let next = output.borrow_and_update().clone();
@@ -1017,7 +1045,7 @@ async fn run(
                 if paused != next.paused {
                     paused = next.paused;
                     if paused {
-                        repair = None;
+                        repair = Repair::default();
                         playback = Playback::new();
                         decoders = Decoders::default();
                         subscription.pause().await.map_err(|e| e.to_string())?;
@@ -1032,16 +1060,20 @@ async fn run(
                     gpu = Some(surface);
                 }
             }
-            () = tokio::time::sleep(Duration::from_millis(100)), if paused || current == 0 => {}
+            () = tokio::time::sleep(Duration::from_millis(100)), if paused || current == 0 => {
+                // A private route may have lost the surface during its first
+                // clear. Retry when revealed, even though media ticks stopped.
+                if current == 0 && let Some(surface) = &mut gpu {
+                    surface.draw_changed(0, None, None)?;
+                }
+            }
             _ = tick.tick(), if !paused && current != 0 => {
                 if subscription.media_id() != current { continue; }
                 if !subscription.valid() { break; }
                 render_tick(viewer,&subscription,&mut playback,&mut gpu)?;
-                if repair.is_none() && playback.keyframe_due() {
+                if playback.keyframe_due() {
                     lock(stats).startup.repair.get_or_insert_with(|| millis(playback.watch.elapsed()));
-                    repair = Some(Box::pin(tokio::time::timeout(
-                        Duration::from_millis(500), subscription.request_keyframe(),
-                    )));
+                    repair.start(subscription.request_keyframe());
                 }
             }
             next = subscription.next_group(), if !paused => {
@@ -1078,6 +1110,33 @@ mod tests {
         let pixels = moq_video::Surface::rgba(&[0; 16], ss_video::Size::new(2, 2)).unwrap();
         let time = moq_net::Timestamp::from_micros(u64::from(stamp) * 1000 / 48).unwrap();
         ss_video::Frame::new(time, pixels)
+    }
+
+    #[tokio::test]
+    async fn pending_repair_does_not_hold_frames_or_outlive_its_route() {
+        let (reply, held) = tokio::sync::oneshot::channel::<()>();
+        let mut repair = Repair::default();
+        repair.start(held);
+        repair.start(std::future::ready(Ok::<(), ()>(())));
+        let stats = Mutex::new(ViewerStats::default());
+        let mut playback = Playback::new();
+        for n in 0..3 {
+            tokio::select! {
+                biased;
+                _ = repair.completed() => panic!("the first acknowledgement is still held"),
+                () = tokio::task::yield_now() => {
+                    let stamp = n * 1600;
+                    let now = Instant::now();
+                    playback.enqueue(frame(stamp),now,false,&stats);
+                    playback.schedule(now,Some(stamp),&stats);
+                    playback.submitted(&stats);
+                }
+            }
+        }
+        assert_eq!(lock(&stats).submitted, 3);
+        assert!(lock(&stats).startup.motion.is_some());
+        drop(repair);
+        assert!(reply.send(()).is_err());
     }
 
     #[test]
