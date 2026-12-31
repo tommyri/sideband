@@ -274,4 +274,6 @@ message PresenceUpdated {
   PresenceStatus status = 2;
   // New activity text. Empty clears it.
   string activity = 3;
+  // As `Presence.game_since_ms`.
+  optional int64 game_since_ms = 4;
 }

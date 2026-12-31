@@ -11,7 +11,6 @@ use serde::Serialize;
 use ss_client_core::{
     ClientEvent, ConnectionState, StateStore,
     notifications::{self as policy, Preferences, Tracker},
-    v1,
     voice::Cue,
 };
 use ss_core::Id;
@@ -131,12 +130,7 @@ pub async fn save_notification_preferences(
     drop(operation);
     for client in clients {
         if client.state().read().connection == ConnectionState::Connected {
-            // A later save can be ahead of this one by now.
-            let dnd = state.storage.notifications().dnd;
-            client
-                .set_presence(presence(&client.state(), dnd))
-                .await
-                .map_err(api_error)?;
+            crate::activity::send(&state, &client, true).await?;
         }
     }
     Ok(())
@@ -169,11 +163,12 @@ pub async fn observe(app: &AppHandle, server: &str, store: &StateStore, event: &
     let state = app.state::<AppState>();
     let prefs = state.storage.notifications();
     update_badge(app, server, store);
-    if let Some(presence) = policy::presence_after(event, &prefs)
+    // The server reset the presence when the connection dropped.
+    if matches!(event, ClientEvent::Resynced)
         && let Ok(id) = parse_server_id(server)
         && let Some(client) = state.client(&id)
     {
-        let _ = client.set_presence(presence).await;
+        let _ = crate::activity::send(&state, &client, true).await;
     }
     voice_cues(app, &state, server, store, event, &prefs).await;
     let Some((channel, message_id)) = alert_candidate(event) else {
@@ -475,10 +470,6 @@ async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<
     })
     .await
     .map_err(|_| playback_error())?
-}
-
-pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
-    policy::presence(&store.read(), dnd)
 }
 
 #[cfg(test)]

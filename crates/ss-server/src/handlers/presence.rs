@@ -6,7 +6,10 @@ use ss_core::Id;
 use ss_proto::v1::{self, ack};
 
 use super::{CommandReply, Error};
-use crate::{events::Cause, registry::ConnectionRegistry};
+use crate::{
+    events::Cause,
+    registry::{Activity, ConnectionRegistry},
+};
 
 /// Activity text cap, in Unicode scalar values.
 const MAX_ACTIVITY: usize = 128;
@@ -54,7 +57,17 @@ impl Presence {
             return Err(Error::Invalid("activity must be at most 128 characters"));
         }
         self.registry
-            .set_status(cause, user, status, command.activity.clone())
+            .set_status(
+                cause,
+                user,
+                status,
+                Activity {
+                    text: command.activity.clone(),
+                    game_since: command
+                        .game_seconds
+                        .map(|open| ss_core::Timestamp::now().as_millis() - i64::from(open) * 1000),
+                },
+            )
             .map_err(Error::Invalid)?;
         Ok(CommandReply {
             ack: ack::Result::Empty(v1::Empty {}),

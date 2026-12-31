@@ -1,7 +1,9 @@
-import { HeadphoneOff, MicOff, ShieldOff, VolumeX } from 'lucide-react'
+import { Gamepad2, HeadphoneOff, MicOff, ShieldOff, VolumeX } from 'lucide-react'
 import { MemberActions } from './MemberActions'
 import { ParticipantAvatar } from './ParticipantAvatar'
 import { ParticipantCard } from './ParticipantCard'
+import { ActivityLine } from '../activity/ActivityLine'
+import { activityText } from '../activity/text'
 import { WatchStream } from '../stream/StreamControls'
 import { useStreams } from '../stream/store'
 import { memo, useId, useState } from 'react'
@@ -86,9 +88,29 @@ export const MemberRow = memo(function MemberRow({
             </span>
           )}
         </strong>
-        {inChatRoster && <small>{participant ? 'In voice' : member.presence}</small>}
+        {inChatRoster && (
+          <small>
+            {member.activity ? (
+              <ActivityLine member={member} />
+            ) : participant ? (
+              'In voice'
+            ) : (
+              member.presence
+            )}
+          </small>
+        )}
       </span>
       <span className="member-flags">
+        {!inChatRoster && member.gameSince !== undefined && (
+          <span
+            role="img"
+            className="playing"
+            title={activityText(member)}
+            aria-label={activityText(member)}
+          >
+            <Gamepad2 size={16} aria-hidden="true" />
+          </span>
+        )}
         {participant?.muted && (
           <span role="img" title="Microphone muted" aria-label="Microphone muted">
             <MicOff size={16} aria-hidden="true" />
