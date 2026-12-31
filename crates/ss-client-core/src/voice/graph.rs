@@ -369,6 +369,15 @@ impl VoiceGraph {
         self.cue = Some(clip.playback(super::cue::PREVIEW));
     }
 
+    /// Stop a preview. Other sounds go on.
+    pub fn stop_preview(&mut self) {
+        if let Some(clip) = &mut self.cue
+            && clip.enabled_by == super::cue::PREVIEW
+        {
+            clip.end();
+        }
+    }
+
     pub fn restrict_cues(&mut self, mask: u16) {
         if self
             .cue
@@ -699,6 +708,24 @@ pub(super) mod tests {
         );
         graph.restrict_cues(0);
         assert!(graph.cue.is_none());
+    }
+    #[test]
+    fn stopping_a_preview_fades_it_out_and_leaves_other_sounds_alone() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();
+        let long = Clip::from_pcm(&[7; 960 * 5]);
+        graph.preview(long.clone());
+        graph.render(Duration::ZERO, false);
+        graph.stop_preview();
+        let last = graph.render(Duration::ZERO, false);
+        assert!(last[0] != 0.0 && last[959] == 0.0);
+        let after = graph.render(Duration::ZERO, false);
+        assert!(after.iter().all(|s| *s == 0.0));
+
+        graph.play(Cue::Join, long);
+        graph.stop_preview();
+        graph.render(Duration::ZERO, false);
+        let after = graph.render(Duration::ZERO, false);
+        assert!(after.iter().any(|s| *s != 0.0));
     }
 
     #[test]

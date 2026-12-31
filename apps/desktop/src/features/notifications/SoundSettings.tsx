@@ -1,6 +1,7 @@
-import { AudioLines, Play } from 'lucide-react'
-import { useState } from 'react'
+import { Play, Square } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { previewSound } from './api'
+import { createPlayer } from './player'
 import { SoundPacks } from './SoundPacks'
 import { soundGroups, type Sound, type SoundPack } from './model'
 
@@ -29,18 +30,13 @@ export function SoundSettings({
   const [failed, setFailed] = useState(false)
   const [packs, setPacks] = useState<SoundPack[]>([])
   const chosen = packs.find((p) => p.id === pack)
+  const [player] = useState(() => createPlayer<Sound>(setPlaying, () => setFailed(true)))
+  // Nothing on another page can stop it.
+  useEffect(() => player.stop, [player])
 
-  async function preview(sound: Sound) {
-    if (playing) return
+  function preview(sound: Sound) {
     setFailed(false)
-    setPlaying(sound)
-    try {
-      await previewSound(sound, chosen?.id)
-    } catch {
-      setFailed(true)
-    } finally {
-      setPlaying(undefined)
-    }
+    player.play(sound, () => previewSound(sound, chosen?.id))
   }
 
   const reason = dnd
@@ -82,18 +78,17 @@ export function SoundSettings({
                 <button
                   type="button"
                   className="sound-preview"
-                  aria-label={'Preview ' + label}
+                  aria-label={(active ? 'Stop ' : 'Preview ') + label}
                   disabled={!!reason}
-                  aria-disabled={!!playing}
-                  aria-busy={active}
-                  onClick={() => void preview(sound)}
+                  data-playing={active || undefined}
+                  onClick={() => (active ? player.stop() : preview(sound))}
                 >
                   {active ? (
-                    <AudioLines aria-hidden size={16} />
+                    <Square aria-hidden size={14} fill="currentColor" />
                   ) : (
                     <Play aria-hidden size={14} fill="currentColor" />
                   )}
-                  {active ? 'Playing' : 'Preview'}
+                  {active ? 'Stop' : 'Preview'}
                 </button>
                 <input
                   type="checkbox"

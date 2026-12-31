@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { stopPreview } from '../api'
 import * as api from './api'
 import {
   Waveform,
@@ -15,6 +16,7 @@ import {
 import { SoundPackMaker } from './SoundPackMaker'
 
 vi.mock('./api')
+vi.mock('../api', () => ({ stopPreview: vi.fn(async () => {}) }))
 vi.mock('../../onboarding/localProfile', () => ({ getLocalProfile: async () => 'Jules' }))
 
 const empty = { name: '', author: '', started: false, sounds: {} }
@@ -195,6 +197,25 @@ it('goes on with a draft, and discards it only when asked twice', async () => {
   fireEvent.click(button('Discard'))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
   expect(api.discardDraft).toHaveBeenCalledWith('abc')
+})
+
+it('stops a file that has no place yet, without an error', async () => {
+  const { add } = await open()
+  add('airhorn.mp3')
+  vi.mocked(api.playFile).mockImplementation(
+    (_file, _part, signal) =>
+      new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject({ code: 'sound_stopped', message: 'Gone' })),
+      ),
+  )
+  await waitFor(() => expect(button('Play airhorn.mp3')).toBeEnabled())
+  fireEvent.click(button('Play airhorn.mp3'))
+  await waitFor(() => expect(api.playFile).toHaveBeenCalled())
+  fireEvent.click(button('Stop airhorn.mp3'))
+  await act(async () => {})
+  expect(button('Play airhorn.mp3')).toBeInTheDocument()
+  expect(stopPreview).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('keeps the pack open when a sound can’t be saved', async () => {

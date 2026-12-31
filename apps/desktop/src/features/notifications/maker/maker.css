@@ -124,7 +124,14 @@
   width: 36px;
   height: 36px;
 }
-.sound-maker .maker-play[aria-busy='true'] {
+.sound-maker .maker-row .maker-play {
+  min-width: 98px;
+}
+.sound-maker .maker-listen {
+  min-width: 92px;
+}
+.sound-maker .button[data-playing],
+.sound-maker .icon-button[data-playing] {
   color: var(--mint);
   background: var(--voice-tint);
   border-color: var(--mint);
@@ -266,7 +273,8 @@
   .maker-drop :is(svg, small) {
     display: none;
   }
-  .maker-row .maker-play {
+  .sound-maker .maker-row .maker-play {
+    min-width: 0;
     gap: 0;
   }
   .maker-drop {

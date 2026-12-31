@@ -543,9 +543,17 @@ export function connectRoom(options) {
           return true
         case 'stop_sound_file':
         case 'clear_sound':
+        case 'discard_sound_draft':
+          return
         case 'play_draft_sound':
         case 'play_sound_file':
-        case 'discard_sound_draft':
+          if (window.holdPreview)
+            await new Promise((resolve) => {
+              window.finishPreview = resolve
+            })
+          return
+        case 'stop_sound_preview':
+          window.finishPreview?.()
           return
         case 'preview_notification_sound':
           window.previewedSound = args.cue

@@ -25,7 +25,7 @@ else made, see [Change the sounds](user-guide.md#change-the-sounds).
    file by its name: `kicked.mp3` goes to **Kicked from a server**. For the
    others, pick a sound under **Use for…**. You can also drop a file straight on a
    sound, or choose **Choose file** beside it.
-4. Choose **Preview** to hear a sound, or **Edit** to pick the part to play.
+4. Choose **Preview** to hear a sound and **Stop** to end it, or **Edit** to pick the part to play.
    Drag the box or its edges, or type the times. A sound can be up to 5 seconds.
 5. Choose **Save and use**. To give the pack to others, choose **Share as file**
    and send them the file.

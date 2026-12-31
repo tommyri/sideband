@@ -212,6 +212,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         notifications::save_notification_preferences,
         notifications::test_notification,
         notifications::preview_notification_sound,
+        notifications::stop_sound_preview,
         sound_packs::sound_packs,
         sound_packs::install_sound_pack,
         sound_packs::remove_sound_pack,

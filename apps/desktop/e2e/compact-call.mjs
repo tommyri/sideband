@@ -919,11 +919,20 @@ test('Sound switches save independently of previews, desktop alerts and channel 
     window.holdPreview = true
   })
   await page.keyboard.press('Enter')
-  await panel.getByText('Playing', { exact: true }).waitFor()
+  const width = () =>
+    page.locator('#sound-directMessage').evaluate((el) => el.previousElementSibling.offsetWidth)
+  const stop = button('Stop Direct messages')
+  await stop.waitFor()
+  const playing = await width()
+  assert.ok(await stop.evaluate((el) => el === document.activeElement))
   assert.equal(await page.evaluate(() => window.previewedSound), 'directMessage')
   assert.equal(await page.evaluate(() => window.savedNotifications), undefined)
-  await page.evaluate(() => window.finishPreview())
-  await page.locator('.sound-preview[aria-busy=true]').waitFor({ state: 'detached' })
+  await page.keyboard.press('Enter')
+  await listen.waitFor()
+  assert.equal(await width(), playing)
+  await page.evaluate(() => {
+    window.holdPreview = false
+  })
   assert.ok(await listen.evaluate((el) => el === document.activeElement))
   await save.click()
   await page.getByText('Changes saved').waitFor()
@@ -1062,6 +1071,22 @@ test('A sound pack is made from files, down to a small window', async (t) => {
   )
 
   await settings.getByLabel('Name', { exact: true }).fill('Basement Radio')
+  // The button to stop is as wide as the one to listen, at every size.
+  const same = async (listen, stop) => {
+    const { width } = await button(listen).boundingBox()
+    await button(listen).click()
+    assert.equal((await button(stop).boundingBox()).width, width)
+    await button(stop).click()
+    await button(listen).waitFor()
+  }
+  await page.evaluate(() => {
+    window.holdPreview = true
+  })
+  for (const width of [380, 1100]) {
+    await page.setViewportSize({ width, height: 600 })
+    await same('Preview Mentions', 'Stop Mentions')
+    await same('Listen', 'Stop')
+  }
   await button('Share as file').click()
   await settings.getByText('Saved. Send the file to anyone.').waitFor()
   await button('Save and use').click()

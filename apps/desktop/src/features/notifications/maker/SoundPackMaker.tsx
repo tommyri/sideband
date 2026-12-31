@@ -1,4 +1,4 @@
-import { ArrowLeft, AudioLines, Music, Play } from 'lucide-react'
+import { ArrowLeft, Music, Play, Square } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useStore } from 'zustand'
 import { soundGroups, type Sound, type SoundPack } from '../model'
@@ -64,9 +64,10 @@ export function SoundPackMaker({ pack, onClose, onSaved }: Props) {
     ([group, sounds]) =>
       [group, sounds.filter(([cue]) => !draft?.sounds[cue] && !of(cue))] as const,
   )
+  const hear = (cue: Sound) => (playing === cue ? maker.stop() : maker.listen(cue))
   const playIcon = (key: Sound | number) =>
     playing === key ? (
-      <AudioLines aria-hidden size={16} />
+      <Square aria-hidden size={14} fill="currentColor" />
     ) : (
       <Play aria-hidden size={14} fill="currentColor" />
     )
@@ -174,10 +175,12 @@ export function SoundPackMaker({ pack, onClose, onSaved }: Props) {
                       <button
                         type="button"
                         className="icon-button"
-                        aria-label={'Play ' + source.file.name}
+                        aria-label={(playing === source.id ? 'Stop ' : 'Play ') + source.file.name}
                         disabled={!source.part}
-                        aria-disabled={playing !== undefined}
-                        onClick={() => void maker.listenTo(source)}
+                        data-playing={playing === source.id || undefined}
+                        onClick={() =>
+                          playing === source.id ? maker.stop() : maker.listenTo(source)
+                        }
                       >
                         {playIcon(source.id)}
                       </button>
@@ -251,14 +254,13 @@ export function SoundPackMaker({ pack, onClose, onSaved }: Props) {
                           <button
                             type="button"
                             className="button secondary maker-play"
-                            aria-label={'Preview ' + label}
-                            aria-busy={playing === cue}
-                            aria-disabled={playing !== undefined}
+                            aria-label={(playing === cue ? 'Stop ' : 'Preview ') + label}
+                            data-playing={playing === cue || undefined}
                             disabled={!sound && !source?.part}
-                            onClick={() => void maker.listen(cue)}
+                            onClick={() => hear(cue)}
                           >
                             {playIcon(cue)}
-                            <span>{playing === cue ? 'Playing' : 'Preview'}</span>
+                            <span>{playing === cue ? 'Stop' : 'Preview'}</span>
                           </button>
                           <button
                             type="button"
@@ -297,10 +299,10 @@ export function SoundPackMaker({ pack, onClose, onSaved }: Props) {
                             <button
                               type="button"
                               className="button secondary maker-listen"
-                              aria-disabled={playing !== undefined}
-                              onClick={() => void maker.listen(cue)}
+                              data-playing={playing === cue || undefined}
+                              onClick={() => hear(cue)}
                             >
-                              {playIcon(cue)} Listen
+                              {playIcon(cue)} {playing === cue ? 'Stop' : 'Listen'}
                             </button>
                           </PartPicker>
                         ) : (

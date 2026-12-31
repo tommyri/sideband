@@ -1,6 +1,7 @@
 import { createStore } from 'zustand/vanilla'
 import { getLocalProfile } from '../../onboarding/localProfile'
 import type { Sound, SoundPack } from '../model'
+import { createPlayer } from '../player'
 import {
   clearSound,
   cutSound,
@@ -230,24 +231,20 @@ export function createMaker(pack: string | null) {
     })
   }
 
-  async function play(playing: Sound | number, work: () => Promise<void>) {
-    if (get().playing !== undefined) return
-    set({ playing, error: '' })
-    try {
-      await work()
-    } catch (e) {
-      set({ error: message(e) })
-    } finally {
-      set({ playing: undefined })
-    }
-  }
+  const player = createPlayer<Sound | number>(
+    (playing) => set(playing === undefined ? { playing } : { playing, error: '' }),
+    (e) => set({ error: message(e) }),
+  )
   const listen = (cue: Sound) =>
-    play(cue, async () => {
+    player.play(cue, async (signal) => {
       const chosen = forCue(cue)
-      await (chosen && works.get(chosen.id)?.cut)
-      await playDraftSound(pack, cue)
+      // Cutting a long file can take a while, and stopping shouldn't.
+      const stopped = new Promise((resolve) => signal.addEventListener('abort', resolve))
+      await Promise.race([chosen && works.get(chosen.id)?.cut, stopped])
+      if (!signal.aborted) await playDraftSound(pack, cue)
     })
-  const listenTo = ({ id, file, part }: Source) => play(id, () => playFile(file, part!))
+  const listenTo = ({ id, file, part }: Source) =>
+    player.play(id, (signal) => playFile(file, part!, signal))
 
   async function rename() {
     const { name, author } = get()
@@ -282,6 +279,7 @@ export function createMaker(pack: string | null) {
     commit,
     listen,
     listenTo,
+    stop: player.stop,
     /** The part of a file, while it is dragged. */
     choose: (id: number, part: Part) => patch(id, { part }),
     edit: (editing?: Sound) => set({ editing }),
@@ -311,6 +309,7 @@ export function createMaker(pack: string | null) {
     },
     /** The page is closed. Sounds that are being saved still are. */
     close() {
+      player.stop()
       for (const work of works.values()) work.reading.abort()
     },
   }

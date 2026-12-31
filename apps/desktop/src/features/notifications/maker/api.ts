@@ -81,7 +81,7 @@ export const cutSound = (pack: Pack, cue: Sound, file: File, part: Part, signal:
     invokeBridge<number>('cut_sound', { pack, cue, part: partOf(job, file, part), want }),
   )
 
-export const playFile = (file: File, part: Part) =>
-  reading(file, undefined, (job, want) =>
+export const playFile = (file: File, part: Part, signal: AbortSignal) =>
+  reading(file, signal, (job, want) =>
     invokeBridge<void>('play_sound_file', { part: partOf(job, file, part), want }),
   )

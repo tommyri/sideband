@@ -251,8 +251,9 @@ pub(crate) async fn play_sound_file(
     part: Part,
     want: Channel<Want>,
 ) -> Result<(), ApiError> {
+    let stop = crate::notifications::begin_preview(&app);
     let clip = cut(&jobs, part, want).await?;
-    crate::notifications::play_preview(&app, &state, Cue::Join, clip).await
+    crate::notifications::play_preview(&app, &state, Cue::Join, clip, stop).await
 }
 
 /// Work on a draft, one change at a time.
@@ -324,13 +325,14 @@ pub(crate) async fn play_draft_sound(
     pack: Option<String>,
     cue: Cue,
 ) -> Result<(), ApiError> {
+    let stop = crate::notifications::begin_preview(&app);
     let packs = Arc::clone(&state.sound_packs);
     let clip = tauri::async_runtime::spawn_blocking(move || {
         packs.draft(pack.as_deref()).map(|draft| draft.clip(cue))
     })
     .await
     .map_err(|_| failed())??;
-    crate::notifications::play_preview(&app, &state, cue, clip).await
+    crate::notifications::play_preview(&app, &state, cue, clip, stop).await
 }
 
 /// Forget the draft. The installed pack stays as it is.

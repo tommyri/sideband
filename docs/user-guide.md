@@ -443,7 +443,7 @@ While you share your screen, Sideband holds back its own alerts and message prev
 
 ### Sounds
 
-Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. Their volume is **Cue volume** in **Audio**.
+Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. **Stop** ends it early. Their volume is **Cue volume** in **Audio**.
 
 ### Change the sounds
 
