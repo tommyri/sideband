@@ -38,8 +38,7 @@ nav .logo{display:flex;align-items:center;gap:10px;font-size:21px;font-weight:75
 .show{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:center}
 .show p{color:var(--soft);margin-top:18px}
 .show img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 0 0 1px #ffffff1f,0 30px 60px #0007}
-.flip>div{order:2}.flip{grid-template-columns:minmax(0,7fr) minmax(0,4fr)}
-#krillion{background:var(--deep)}
+#more{background:var(--deep)}
 .also{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px 48px;margin-top:44px}
 .also p{color:var(--soft);margin-top:6px;font-size:16px}
 #host{background:var(--plum)}
@@ -54,7 +53,7 @@ ol p{color:#d9d1e6;margin-top:6px;font-size:16px}
 #download p+p{margin-top:12px}
 .wave{animation:p 3.2s ease-in-out infinite}.wave+.wave{animation-delay:.5s}@keyframes p{50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.wave{animation:none}html{scroll-behavior:auto}}
-@media(max-width:820px){.show,.flip,.also,ol,.get{grid-template-columns:minmax(0,1fr)}.flip>div{order:0}nav{gap:4px 18px}nav .hide{display:none}header>svg{left:-300px;width:calc(100% + 300px)}}
+@media(max-width:820px){.show,.also,ol,.get{grid-template-columns:minmax(0,1fr)}nav{gap:4px 18px}nav .hide{display:none}header>svg{left:-300px;width:calc(100% + 300px)}}
 </style></head><body>
 <header>
 <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
@@ -84,8 +83,7 @@ ol p{color:#d9d1e6;margin-top:6px;font-size:16px}
 </header>
 <main>
 <section class="band"><div class="in show"><div><h2>Walk into a room and start talking</h2><p>Nobody has to call anybody. Pick a voice room, see who’s there, and join them. Each room has its own chat for links and pictures.</p><p>Use a push-to-talk key that still works in your game, and set the volume for each friend. Sideband leaves your voice alone: noise suppression and other processing stay off until you turn them on.</p></div><img src="/voice.webp" width="1800" height="1069" alt="Sideband with three friends in a voice room called Green Room, and the room’s chat beside them"></div></section>
-<section class="band" id="krillion"><div class="in show flip"><div><h2>Play along without spoilers</h2><p>Add small apps to your server. The first one is for the daily game Krillion: everyone adds their own dive, and only then sees how the others did.</p><p>The chat about it stays sealed too, so nobody gives the answers away before you’ve played.</p><p><a href="https://github.com/tommyri/sideband/tree/main/examples/apps/krillion">Get the Krillion app</a></p></div><img src="/krillion.webp" width="1800" height="1125" loading="lazy" alt="The Krillion app in Sideband, with a table of three friends’ answers and a chat called Answers"></div></section>
-<section class="band"><div class="in"><h2>And the things you’d expect</h2><div class="also" id="also"></div></div></section>
+<section class="band" id="more"><div class="in"><h2>And the things you’d expect</h2><div class="also" id="also"></div></div></section>
 <section class="band" id="host"><div class="in"><h2>One of you runs the server</h2><ol>
 <li><svg viewBox="0 0 220 110" aria-hidden="true"><rect x="30" y="22" width="150" height="34" rx="7" fill="#1a1528"/><rect x="30" y="62" width="150" height="34" rx="7" fill="#1a1528"/><circle cx="50" cy="39" r="5" fill="#ff8a78"/><circle cx="50" cy="79" r="5" fill="#ffdc9c"/><path stroke="#8d7fa8" stroke-width="4" stroke-linecap="round" d="M100 39h60M100 79h60"/></svg><h3>Start it</h3><p>Use a small Linux server, with Docker or a single file. Everything your group writes is kept there.</p></li>
 <li><svg viewBox="0 0 220 110" aria-hidden="true"><rect x="38" y="16" width="136" height="82" rx="8" fill="#fbf1e6"/><path d="M38 24l68 44 68-44" fill="none" stroke="#b8a9b8" stroke-width="4"/><circle cx="106" cy="66" r="15" fill="#ff8a78"/></svg><h3>Invite your friends</h3><p>Send each of them an invitation link. There’s no public sign-up unless you open it.</p></li>
@@ -100,7 +98,7 @@ ol p{color:#d9d1e6;margin-top:6px;font-size:16px}
 <SiteFooter />
 <script is:inline>{
 const $=i=>document.getElementById(i);
-$('also').innerHTML=[['Chat that keeps up','Replies, mentions, reactions, pictures and files, with previews of the links you share.'],['Private conversations','Message one friend, or make a small group of your own.'],['Screen sharing','Show your game or a window to everyone in the room.'],['Search','Find that link someone sent last month.'],['Your own rules','Choose who can invite, who can post and who can see each channel.'],['Open to builders','Write an app or a bot, or let another program post in a channel.']].map(([a,b])=>`<div><h3>${a}</h3><p>${b}</p></div>`).join('');
+$('also').innerHTML=[['Chat that keeps up','Replies, mentions, reactions, pictures and files, with previews of the links you share.'],['Private conversations','Message one friend, or make a small group of your own.'],['Screen sharing','Show your game or a window to everyone in the room.'],['Search','Find that link someone sent last month.'],['Your own rules','Choose who can invite, who can post and who can see each channel.'],['Apps and bots','Add small apps that everyone on the server can use, or build your own.']].map(([a,b])=>`<div><h3>${a}</h3><p>${b}</p></div>`).join('');
 let s='';for(let i=0;i<90;i++){const x=(i*397+53)%1600,y=((i*i*37+i*91)%780)-360;s+=`<circle cx="${x}" cy="${y}" r="${i%9?1.6:3}" opacity="${y>250?.5:.9}"/>`}$('st').innerHTML=s;
 const t=(x,y,h)=>{const w=h*.36;return`<path d="M${x} ${y-h}l${w*.5} ${h*.38}h${-w*.2}l${w*.42} ${h*.3}h${-w*.22}l${w*.5} ${h*.32}H${x-w}l${w*.5} ${-h*.32}h${-w*.22}l${w*.42} ${-h*.3}h${-w*.2}z"/>`};
 $('tr').innerHTML=[[60,830,230],[150,820,160],[235,830,200],[330,840,120],[780,850,90],[1215,790,150],[1290,790,210],[1370,780,150],[1450,790,260],[1540,790,200]].map(a=>t(...a)).join('')}

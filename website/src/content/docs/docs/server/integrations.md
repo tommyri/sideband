@@ -64,4 +64,4 @@ The token is shown once. The bot can do what its roles **and** its scopes both a
 
 ## Apps
 
-Members with **Manage apps** can install small apps, such as Krillion, from a file in **Server administration → Apps**. Apps run inside each member's Sideband app. Their code never runs on your server.
+Members with **Manage apps** can install small apps from a file in **Server administration → Apps**. Apps run inside each member's Sideband app. Their code never runs on your server.
