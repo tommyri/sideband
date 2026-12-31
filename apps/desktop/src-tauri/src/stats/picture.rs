@@ -37,7 +37,7 @@ pub async fn save_stats_picture(window: tauri::Window, data: String) -> Result<b
         title: "Save picture",
         filter: "PNG picture",
         extensions: &["png"],
-        save_as: Some("My year on Sideband.png"),
+        save_as: Some(std::borrow::Cow::Borrowed("My year on Sideband.png")),
     };
     let file = dialog.pick(&window).await.map_err(|()| failed("picker"))?;
     let Some(file) = file else {

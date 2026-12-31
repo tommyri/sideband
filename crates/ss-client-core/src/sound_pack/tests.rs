@@ -1,6 +1,4 @@
 use super::*;
-use std::io::Write;
-use zip::{ZipWriter, write::SimpleFileOptions};
 
 /// A tone, as 16-bit stereo at `rate`.
 fn wav(rate: u32, millis: u32, volume: f32) -> Vec<u8> {
@@ -220,4 +218,80 @@ fn damaged_files_never_panic() {
     for end in 0..sound.len() {
         let _ = wav::read(&sound[..end]);
     }
+}
+
+/// Two seconds, silent but for a tone from 1.0 to 1.5.
+const TONES: [(&str, &[u8]); 5] = [
+    ("tone.mp3", include_bytes!("samples/tone.mp3")),
+    ("tone.m4a", include_bytes!("samples/tone.m4a")),
+    ("tone.ogg", include_bytes!("samples/tone.ogg")),
+    ("opus.ogg", include_bytes!("samples/tone-opus.ogg")),
+    ("tone.flac", include_bytes!("samples/tone.flac")),
+];
+
+fn open(name: &str, file: &'static [u8]) -> Result<AudioFile, Unreadable> {
+    AudioFile::open(Cursor::new(file), file.len() as u64, name)
+}
+
+fn loudest(clip: &Clip) -> i16 {
+    let samples = clip.pcm().as_chunks().0.iter();
+    samples.map(|s| i16::from_le_bytes(*s)).max().unwrap()
+}
+
+#[test]
+fn every_kind_of_audio_file_can_be_drawn_and_cut() {
+    for (name, file) in TONES {
+        let audio = open(name, file).unwrap();
+        assert!((audio.length().unwrap() - 2.0).abs() < 0.1, "{name}");
+        let mut peaks: Vec<u8> = Vec::new();
+        let length = audio.peaks(|more| peaks.extend(more)).unwrap();
+        assert!((length - 2.0).abs() < 0.1, "{name}: {length}");
+        assert!((195..=210).contains(&peaks.len()), "{name}");
+        assert!(peaks[10..90].iter().all(|peak| *peak < 5), "{name}");
+        assert!(peaks[110..140].iter().all(|peak| *peak > 50), "{name}");
+
+        let tone = open(name, file).unwrap().part(1.1, 1.4).unwrap();
+        let millis = tone.duration().as_millis();
+        assert!((290..=320).contains(&millis), "{name}: {millis}");
+        assert!(loudest(&tone) > 1000, "{name}");
+        // The cut starts where it should, whatever the file's own steps.
+        let around = open(name, file).unwrap().part(0.9, 1.6).unwrap();
+        let silent = around.pcm().as_chunks::<2>().0[480..3800].iter();
+        let silent = silent.map(|s| i16::from_le_bytes(*s).unsigned_abs()).max();
+        assert!(silent.unwrap() < 200, "{name}: {silent:?}");
+    }
+}
+
+#[test]
+fn a_part_is_five_seconds_at_most_and_other_files_are_refused() {
+    let nine_seconds = Clip::from_pcm(&vec![7; 9 * 96_000]);
+    let long: &'static [u8] = Box::leak(super::wav::write(&nine_seconds).into_boxed_slice());
+    let part = open("long.wav", long).unwrap().part(1.0, 9.0).unwrap();
+    assert!((5000..=5020).contains(&part.duration().as_millis()));
+    let after = open("long.wav", long).unwrap().part(20.0, 21.0);
+    assert_eq!(after.unwrap_err(), Unreadable::Empty);
+    for file in [b"".as_slice(), b"MZ not audio", &[0; 5000]] {
+        let result = open("song.mp3", file).and_then(|audio| audio.peaks(|_| ()));
+        assert_eq!(result.unwrap_err(), Unreadable::Format);
+    }
+    // One that was cut off plays as far as it goes.
+    let half = open("tone.mp3", &TONES[0].1[..TONES[0].1.len() / 2]).unwrap();
+    assert!((0.8..1.2).contains(&half.peaks(|_| ()).unwrap()));
+}
+
+#[test]
+fn a_pack_that_was_made_here_installs_elsewhere() {
+    let sounds = [Cue::Join, Cue::Banned].map(|cue| (cue, cue.clip()));
+    let made = PackFile {
+        name: "Radio".into(),
+        author: "Mina".into(),
+        sounds: sounds.into_iter().collect(),
+    };
+    let pack = read(&write(&made).unwrap()).unwrap();
+    assert_eq!((&*pack.name, &*pack.author), ("Radio", "Mina"));
+    assert_eq!(cues(&pack), [Cue::Join, Cue::Banned]);
+    assert_eq!(
+        pack.sounds.clip(Cue::Join).duration(),
+        Cue::Join.clip().duration()
+    );
 }

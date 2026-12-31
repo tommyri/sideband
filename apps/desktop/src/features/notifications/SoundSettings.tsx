@@ -12,6 +12,7 @@ type Props = {
   pack?: string
   onPack: (pack?: string) => void
   onPackRemoved: (pack: string) => void
+  onMakePack: (pack?: string) => void
 }
 
 export function SoundSettings({
@@ -22,6 +23,7 @@ export function SoundSettings({
   pack,
   onPack,
   onPackRemoved,
+  onMakePack,
 }: Props) {
   const [playing, setPlaying] = useState<Sound>()
   const [failed, setFailed] = useState(false)
@@ -59,6 +61,7 @@ export function SoundSettings({
         chosen={chosen?.id}
         onChoose={onPack}
         onRemoved={onPackRemoved}
+        onMake={onMakePack}
       />
       {failed && !reason ? (
         <p role="alert">Can’t play a preview. Check your output device in Audio settings.</p>

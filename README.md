@@ -109,7 +109,7 @@ you trust. A local macOS package can be built with
 | Using the app | [User guide](docs/user-guide.md) |
 | Running a server | [Self-hosting guide](docs/self-hosting.md), [deployment](deploy/README.md), [server diagnostics](deploy/grafana/README.md) |
 | Installing an app on your server | [Krillion](examples/apps/krillion/README.md), [how to install](docs/user-guide.md#install-an-app) |
-| Making a sound pack | [Step-by-step guide](docs/sound-packs.md), [example pack](examples/sound-packs/radio-operator.sideband-sounds) |
+| Making a sound pack | In the app, or by hand: [guide](docs/sound-packs.md), [example pack](examples/sound-packs/radio-operator.sideband-sounds) |
 | Posting from a script or Jellyfin | [Posting guide](docs/apps/README.md) |
 | Writing a bot or client | [Protocol reference](docs/protocol/README.md) |
 | Contributing | [Contributing](CONTRIBUTING.md), [engineering conventions](docs/plan/04-conventions.md), [task index](docs/plan/tasks/INDEX.md) |

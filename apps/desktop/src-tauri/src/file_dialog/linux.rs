@@ -42,7 +42,7 @@ async fn choose(
     }
     dialog.add_filter(filter);
     if let Some(name) = options.save_as {
-        dialog.set_current_name(name);
+        dialog.set_current_name(&name);
         dialog.set_do_overwrite_confirmation(true);
     }
     let result = match dialog.run_future().await {
@@ -67,7 +67,7 @@ mod tests {
                 title: "Backup",
                 filter: "Backup",
                 extensions: &["sideband-backup"],
-                save_as: Some("My profile.sideband-backup"),
+                save_as: Some(std::borrow::Cow::Borrowed("My profile.sideband-backup")),
             },
             FileDialog {
                 title: "Open",

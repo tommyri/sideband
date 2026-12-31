@@ -8,6 +8,7 @@ import { defaults, type Preferences, type Level } from './model'
 import { serverName } from '../../lib/serverName'
 import { FollowedTopics } from '../topics/FollowedTopics'
 import { SoundSettings } from './SoundSettings'
+import { SoundPackMaker } from './maker/SoundPackMaker'
 import './notifications.css'
 
 const options = [
@@ -19,10 +20,13 @@ const options = [
 export function NotificationSettings({
   close,
   atServer = false,
+  onTask,
 }: {
   close: () => void
   /** Start at the current server instead of the top. */
   atServer?: boolean
+  /** The title of what fills the page for now, instead of the page's own. */
+  onTask?: (title?: string) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const [draft, setDraft] = useState<Preferences>(defaults)
@@ -60,6 +64,34 @@ export function NotificationSettings({
     heading.current?.scrollIntoView({ block: 'start' })
     heading.current?.focus({ preventScroll: true })
   }, [loaded, atServer])
+  /** The pack being made: null for a new one, or the id of the one that is changed. */
+  const [making, setMaking] = useState<string | null>()
+  /** Where focus goes when the maker closes. */
+  const opener = useRef('')
+  useEffect(() => {
+    if (making !== undefined || !opener.current) return
+    // The list of packs is read again first.
+    const timer = setInterval(() => {
+      const target =
+        document.getElementById(opener.current) ??
+        (opener.current === 'make-sound-pack' ? null : document.getElementById('make-sound-pack'))
+      if (!target) return
+      target.focus()
+      opener.current = ''
+      clearInterval(timer)
+    }, 50)
+    return () => clearInterval(timer)
+  }, [making])
+  useEffect(() => () => onTask?.(), [onTask])
+  function make(pack?: string) {
+    opener.current = pack ? 'change-' + pack : 'make-sound-pack'
+    setMaking(pack ?? null)
+    onTask?.(pack ? 'Change a sound pack' : 'Make a sound pack')
+  }
+  function closeMaker() {
+    setMaking(undefined)
+    onTask?.()
+  }
   function edit(patch: Partial<Preferences>) {
     setStatus('')
     setDraft({ ...draft, ...patch })
@@ -85,6 +117,29 @@ export function NotificationSettings({
       setBusy(false)
     }
   }
+  const guard = (dirty || busy) && (
+    <SettingsLeaveGuard kind="notifications" locked={busy} onReturn={() => {}} />
+  )
+  if (making !== undefined)
+    return (
+      <>
+        <SoundPackMaker
+          pack={making}
+          onClose={closeMaker}
+          onSaved={(pack) => {
+            // Already saved by the shell. Other changes here still wait.
+            const use = (p: Preferences) => ({ ...p, soundPack: pack.id })
+            setDraft(use)
+            setSaved((p) => p && use(p))
+            void notificationPreferences().catch(() => {})
+            closeMaker()
+            setError('')
+            setStatus(`${pack.name} is saved and in use.`)
+          }}
+        />
+        {guard}
+      </>
+    )
   return (
     <section className="notification-settings settings-form">
       <div className="notification-body">
@@ -138,6 +193,7 @@ export function NotificationSettings({
               setStatus('')
               setDraft((d) => ({ ...d, soundPack }))
             }}
+            onMakePack={make}
             onPackRemoved={(id) => {
               const without = (p: Preferences) =>
                 p.soundPack === id ? { ...p, soundPack: undefined } : p
@@ -236,9 +292,7 @@ export function NotificationSettings({
           {busy ? 'Saving…' : 'Save changes'}
         </button>
       </footer>
-      {(dirty || busy) && (
-        <SettingsLeaveGuard kind="notifications" locked={busy} onReturn={() => {}} />
-      )}
+      {guard}
     </section>
   )
 }

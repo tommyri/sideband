@@ -137,6 +137,8 @@ function WindowContents({
   const [managedProfile, setManagedProfile] = useState(route.profileId)
   const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
+  /** What fills the Notifications page for now, such as making a sound pack. */
+  const [task, setTask] = useState<string>()
   const availableUpdate = useUpdates((state) => state.status?.version)
   const installingUpdate = useUpdates((state) => state.busy === 'install')
   const locked = installing || installingUpdate
@@ -260,7 +262,7 @@ function WindowContents({
         <div className="settings-content" key={section} ref={content}>
           {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
             <h2 tabIndex={-1}>
-              {sections[section]}
+              {(section === 'notifications' && task) || sections[section]}
               {(section === 'display' || section === 'privacy' || section === 'startup') && (
                 <span className="display-device">
                   {section === 'privacy' ? 'On this device' : 'Saved automatically'}
@@ -297,7 +299,7 @@ function WindowContents({
           )}
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
           {section === 'notifications' && (
-            <NotificationSettings close={close} atServer={route.atServer} />
+            <NotificationSettings close={close} atServer={route.atServer} onTask={setTask} />
           )}
           {section === 'display' && <DisplaySettings />}
           {section === 'privacy' && (

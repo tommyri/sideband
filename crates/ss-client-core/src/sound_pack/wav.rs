@@ -5,7 +5,7 @@ use ss_audio::resample::{GRAPH_RATE, RateConverter};
 
 use crate::voice::Clip;
 
-const MAX_SECONDS: usize = 5;
+pub(super) const MAX_SECONDS: usize = 5;
 /// Samples in 10 ms, the step that sounds play in.
 const FRAME: usize = 480;
 /// How loud the loudest [`WINDOW`] of a Wood sound is, on average.
@@ -34,7 +34,7 @@ pub(super) fn read(file: &[u8]) -> Option<Clip> {
     let (format, data) = parts(file)?;
     let rate = usize::try_from(format.rate).ok()?;
     let step = format.width * format.channels;
-    let mut samples: Vec<f32> = data
+    let samples = data
         .chunks_exact(step)
         .take(MAX_SECONDS * rate)
         .map(|frame| {
@@ -47,10 +47,17 @@ pub(super) fn read(file: &[u8]) -> Option<Clip> {
             mixed
         })
         .collect();
+    finish(samples, format.rate)
+}
+
+/// The sound of an event from the mono samples of a file.
+pub(super) fn finish(mut samples: Vec<f32>, rate: u32) -> Option<Clip> {
+    let longest = MAX_SECONDS * usize::try_from(rate).ok()?;
+    samples.truncate(longest);
     if samples.is_empty() || samples.iter().any(|sample| !sample.is_finite()) {
         return None;
     }
-    samples = resample(samples, format.rate)?;
+    samples = resample(samples, rate)?;
     level(&mut samples);
     soften(&mut samples);
     samples.resize(samples.len().next_multiple_of(FRAME), 0.0);
@@ -167,4 +174,26 @@ fn soften(samples: &mut [f32]) {
         samples[index] *= gain(index);
         samples[end] *= gain(index);
     }
+}
+
+/// A WAV file with this sound.
+pub(super) fn write(clip: &Clip) -> Vec<u8> {
+    let pcm = clip.pcm();
+    #[allow(clippy::cast_possible_truncation, reason = "five seconds at most")]
+    let size = pcm.len() as u32;
+    let mut file = Vec::with_capacity(44 + pcm.len());
+    file.extend(b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend(PCM.to_le_bytes());
+    file.extend(1_u16.to_le_bytes());
+    file.extend(GRAPH_RATE.to_le_bytes());
+    file.extend((GRAPH_RATE * 2).to_le_bytes());
+    file.extend(2_u16.to_le_bytes());
+    file.extend(16_u16.to_le_bytes());
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    file.extend(pcm);
+    file
 }

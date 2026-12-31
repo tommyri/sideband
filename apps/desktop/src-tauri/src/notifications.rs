@@ -373,12 +373,21 @@ pub async fn preview_notification_sound(
     pack: Option<String>,
 ) -> Result<(), ApiError> {
     let clip = state.sound_packs.preview(pack, cue).await;
+    play_preview(&app, &state, cue, clip).await
+}
+
+pub(crate) async fn play_preview(
+    app: &AppHandle,
+    state: &AppState,
+    cue: Cue,
+    clip: Clip,
+) -> Result<(), ApiError> {
     let active = state.voice.lock().await;
     let Some(voice) = active.as_ref() else {
         drop(active);
-        return play_idle(&app, None, cue, clip).await;
+        return play_idle(app, None, cue, clip).await;
     };
-    let audio = crate::audio::load(&app)?;
+    let audio = crate::audio::load(app)?;
     if audio.master == 0 || audio.cues == 0 || !voice.session.preview_sound(clip.clone()) {
         return Err(playback_error());
     }

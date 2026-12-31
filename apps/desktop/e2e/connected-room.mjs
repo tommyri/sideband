@@ -418,7 +418,7 @@ export function connectRoom(options) {
     },
     runCallback: (id, value) => callbacks.get(id)?.(value),
     unregisterCallback: (id) => callbacks.delete(id),
-    invoke: async (command, args) => {
+    invoke: async (command, args, extra) => {
       switch (command) {
         case 'server_profile_choices':
           return {
@@ -464,6 +464,46 @@ export function connectRoom(options) {
           if (window.failInstall) throw { message: window.failInstall }
           return window.nextSoundPack ?? null
         case 'remove_sound_pack':
+          return
+        case 'sound_draft':
+          return structuredClone(
+            window.soundDraft ?? { name: '', author: '', started: false, sounds: {} },
+          )
+        case 'sound_file_piece':
+          window.soundPiece = { size: args.length, job: extra.headers['x-sound-job'] }
+          return
+        case 'read_sound_file': {
+          if (args.name.endsWith('.wma'))
+            throw { message: 'Sideband can’t read this file. Try MP3 or WAV.' }
+          args.want.onmessage({ at: 0, length: Math.min(4, args.size) })
+          const length = window.soundLengths?.[args.name] ?? 0.8
+          const read = window.soundRead ?? 1
+          const peaks = Array.from({ length: length * read * 100 }, (_, i) =>
+            Math.round(130 + 60 * Math.sin(i / (length * 5)) + 60 * Math.sin(i / 7)),
+          )
+          args.progress.onmessage({ length, peaks })
+          if (read < 1) await new Promise(() => {})
+          return length
+        }
+        case 'cut_sound':
+          window.cutSound = { cue: args.cue, start: args.part.start, end: args.part.end }
+          return args.part.end - args.part.start
+        case 'save_sound_draft': {
+          const pack = { id: 'made', name: window.draftName, author: 'Jules', mine: true }
+          pack.sounds = ['join']
+          window.soundPacks = [...(window.soundPacks ?? []), pack]
+          return pack
+        }
+        case 'name_sound_draft':
+          window.draftName = args.name
+          return
+        case 'share_sound_draft':
+          return true
+        case 'stop_sound_file':
+        case 'clear_sound':
+        case 'play_draft_sound':
+        case 'play_sound_file':
+        case 'discard_sound_draft':
           return
         case 'preview_notification_sound':
           window.previewedSound = args.cue

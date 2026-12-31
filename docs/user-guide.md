@@ -1167,7 +1167,8 @@ you hear the Wood one. To go back, choose **Wood** and save. The bin beside a
 pack removes it.
 
 No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds),
-or [make your own](sound-packs.md).
+or choose **Make your own** and drop in some audio files. See
+[Make a sound pack](sound-packs.md).
 
 Below Sounds, use **Mute this server** or choose **All messages**,
 **Mentions only** or **None** for a conversation. Channels default to

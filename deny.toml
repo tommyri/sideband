@@ -79,6 +79,60 @@ allow = ["MPL-2.0"]
 name = "selectors"
 allow = ["MPL-2.0"]
 
+# Symphonia reads the audio files that someone makes a sound pack from. Sideband
+# uses these crates unmodified and only in clients, so the same applies.
+[[licenses.exceptions]]
+name = "symphonia"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-bundle-flac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-bundle-mp3"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-codec-aac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-codec-alac"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-codec-pcm"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-codec-vorbis"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-common"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-core"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-format-isomp4"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-format-ogg"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-format-riff"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "symphonia-metadata"
+allow = ["MPL-2.0"]
+
 # notify watches the server's certificate files and always includes this crate
 # for its polling watcher. BSL-1.0 is permissive and asks for no notice in
 # binaries; copies of the source must keep the licence text.

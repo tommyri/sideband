@@ -5,17 +5,20 @@
 //! after its event. TeamSpeak 3 packs list theirs in `settings.ini`. Nothing
 //! in a pack runs, and nothing is written where the file says.
 
+mod audio_file;
 mod teamspeak;
 mod wav;
 
+pub use audio_file::{AudioFile, LONGEST_FILE, PEAKS_PER_SECOND, Unreadable};
+
 use std::{
     collections::BTreeMap,
-    io::{Cursor, Read},
+    io::{Cursor, Read, Write},
     sync::Arc,
 };
 
-use serde::Deserialize;
-use zip::ZipArchive;
+use serde::{Deserialize, Serialize};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::voice::{Clip, Cue};
 
@@ -79,7 +82,7 @@ pub enum Problem {
     NoSounds,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct About {
     name: String,
     #[serde(default)]
@@ -131,6 +134,25 @@ pub fn read(file: &[u8]) -> Result<PackFile, Problem> {
     })
 }
 
+/// The file of a Sideband pack, for others to install.
+pub fn write(pack: &PackFile) -> std::io::Result<Vec<u8>> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let about = About {
+        name: pack.name.clone(),
+        author: pack.author.clone(),
+    };
+    zip.start_file("pack.json", SimpleFileOptions::default())?;
+    zip.write_all(&serde_json::to_vec_pretty(&about)?)?;
+    for (cue, clip) in pack.sounds.iter() {
+        zip.start_file(
+            format!("{}.wav", file_name(cue)),
+            SimpleFileOptions::default(),
+        )?;
+        zip.write_all(&wav::write(clip))?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
 /// The name of an event's sound in a Sideband pack, without `.wav`.
 const fn file_name(cue: Cue) -> &'static str {
     match cue {
@@ -150,7 +172,8 @@ const fn file_name(cue: Cue) -> &'static str {
     }
 }
 
-fn label(text: &str) -> String {
+/// A name as it is shown: one line, without invisible characters.
+pub fn label(text: &str) -> String {
     // Direction marks and other invisible characters could disguise a name.
     let hidden = |c: char| {
         c.is_control()
