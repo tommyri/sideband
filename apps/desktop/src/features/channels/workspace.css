@@ -65,13 +65,9 @@
 .live-workspace .live-channel:is(.selected, :has(.unread-marker)) {
   color: var(--text);
 }
-.live-channel .unread-marker {
+:is(.live-channel, .live-category) .unread-marker,
+.live-category .unread-count:first-of-type {
   margin-left: auto;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--unread);
 }
 .live-workspace .live-channel .room-speaker {
   color: inherit;
@@ -105,6 +101,12 @@
   width: 36px;
   padding: 0;
   background: transparent;
+  position: relative;
+}
+:is(.room-channels-toggle, .workspace-panel-toggle) > .unread-marker {
+  position: absolute;
+  top: 3px;
+  right: 3px;
 }
 @container (max-width:680px) {
   .live-workspace .room-toolbar.conversation-toolbar {

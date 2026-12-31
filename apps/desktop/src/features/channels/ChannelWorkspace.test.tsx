@@ -1762,3 +1762,30 @@ it('refreshes a stale unread subtotal once after a remote read without entering 
   expect(chatSnapshot).not.toHaveBeenCalled()
   expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
 })
+
+it('reads unread channels out, also from a folded category', async () => {
+  const view = fixture()
+  view.channels[1] = { ...channel, unread: true, mentions: 1 }
+  view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general', unread: true })
+  vi.mocked(getServerView).mockResolvedValue(view)
+  useVoiceStore.setState({ views: { server: view }, active: null })
+  render(<ChannelWorkspace server="server" />)
+  expect(screen.getByRole('button', { name: 'Open Studio chat' })).toHaveAccessibleDescription(
+    /^Unread messages, 1 mention /,
+  )
+  expect(
+    screen.getByRole('button', { name: 'Open text channel general' }),
+  ).toHaveAccessibleDescription('Unread messages')
+  const category = screen.getByRole('button', { name: 'Social' })
+  expect(category).not.toHaveAccessibleDescription()
+  expect(category.querySelector('.unread-marker, .unread-count')).toBeNull()
+  fireEvent.click(category)
+  expect(screen.queryByRole('button', { name: 'Open text channel general' })).toBeNull()
+  expect(category).toHaveAccessibleName('Social')
+  expect(category).toHaveAccessibleDescription('Unread messages, 1 mention')
+  expect(category.querySelector('.unread-count')).toHaveTextContent('1')
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Channels' }))
+  expect(screen.getByRole('button', { name: 'Channels' })).toHaveAccessibleDescription(
+    'Unread messages',
+  )
+})

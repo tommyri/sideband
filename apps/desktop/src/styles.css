@@ -453,6 +453,20 @@ textarea:focus-visible {
   color: var(--alert);
 }
 
+.unread-marker {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unread);
+}
+/* High contrast drops background colors, and the dot is nothing else. */
+@media (forced-colors: active) {
+  .unread-marker {
+    background: CanvasText;
+  }
+}
+
 .unread-count {
   flex: none;
   min-width: 18px;

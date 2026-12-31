@@ -248,10 +248,11 @@
   grid-area: 2/3;
   justify-self: end;
   margin-right: 6px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mint);
+}
+@media (forced-colors: none) {
+  :is(.dm-item, .inbox-link) .unread-marker {
+    background: var(--mint);
+  }
 }
 .dm-item .unread-count,
 .inbox-link .unread-count {

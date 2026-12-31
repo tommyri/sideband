@@ -43,6 +43,7 @@ export function ServerRail() {
             onActivate={() => select(server.id)}
             label={serverName(server)}
             title={`${serverName(server)} · ${server.status.kind}`}
+            triggerProps={{ 'aria-describedby': 'server-state-' + server.id }}
             actions={[
               { label: 'Rename…', onSelect: () => setRenaming(server.id) },
               { label: 'Default profile…', onSelect: () => setChoosing(server.id) },
@@ -58,10 +59,16 @@ export function ServerRail() {
             />
             <span className={`status-dot ${server.status.kind}`} />
             {server.unread > 0 && (
-              <span className="rail-unread" aria-label={`${server.unread} unread channels`}>
+              <span className="rail-unread" aria-hidden="true">
                 {server.unread}
               </span>
             )}
+            <span id={'server-state-' + server.id} hidden>
+              {server.status.kind +
+                (server.unread > 0
+                  ? `, ${server.unread} unread ${server.unread === 1 ? 'conversation' : 'conversations'}`
+                  : '')}
+            </span>
           </ActionMenu>
         ))}
         {renamed && <RenameServerDialog server={renamed} close={() => setRenaming(null)} />}
