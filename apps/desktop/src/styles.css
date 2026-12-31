@@ -1351,10 +1351,6 @@ textarea:focus-visible {
   font-size: 14px;
   font-weight: 600;
 }
-.live-channel small {
-  margin-left: auto;
-  white-space: nowrap;
-}
 .live-channel.selected,
 .live-channel:hover {
   color: var(--text);
@@ -1415,8 +1411,7 @@ textarea:focus-visible {
 .live-channel > svg {
   flex: none;
 }
-.room-speaker,
-.live-channel:has(.room-speaker) small {
+.room-speaker {
   color: var(--mint, var(--text));
 }
 .live-channel:has(.room-speaker) {
