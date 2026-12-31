@@ -171,6 +171,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
             banned,
             cause,
             reason,
+            ..
         } => ClientEventPayload::Removed {
             banned,
             by_admin: match cause {

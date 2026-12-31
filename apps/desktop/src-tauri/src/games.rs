@@ -1,18 +1,21 @@
-//! Finds the game being played: a program with a window, in the folder of a
-//! game that Steam or Epic installed, or Minecraft: Java Edition. Only the
-//! game's name leaves this module. Other programs are never named.
+//! Finds the game being played: a program with a window that the user added,
+//! that is in the folder of a game from a [store](stores), or that is
+//! Minecraft: Java Edition. Only the game's name is ever sent. Other programs
+//! are named to the user alone, to pick one from.
 #![cfg_attr(
     not(windows),
     allow(dead_code, reason = "only Windows looks for games so far")
 )]
 
-use ss_client_core::activity::tidy;
+use serde::{Deserialize, Serialize};
+use ss_client_core::activity::{Added, tidy};
 use std::{
-    collections::BTreeSet,
-    path::{Path, PathBuf},
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
     time::{Duration, Instant},
 };
 
+mod stores;
 #[cfg(windows)]
 mod windows;
 
@@ -20,10 +23,6 @@ pub(crate) const SUPPORTED: bool = cfg!(windows);
 
 /// How long a list of installed games is good for.
 const FRESH: Duration = Duration::from_secs(120);
-
-/// Things that Steam installs beside games: shared files, `SteamVR` and
-/// Wallpaper Engine, which run without anyone playing.
-const NOT_GAMES: [&str; 3] = ["228980", "250820", "431960"];
 
 const MINECRAFT: &str = "Minecraft";
 
@@ -33,12 +32,40 @@ struct Game {
     folder: String,
 }
 
+/// A game that is open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    pub name: String,
+    /// When it started, Unix milliseconds.
+    pub since: i64,
+}
+
+/// A program for the user to pick as a game.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Open {
+    program: String,
+    name: String,
+    file: String,
+}
+
+struct Program {
+    path: String,
+    /// Unix milliseconds.
+    started: i64,
+}
+
 /// The programs that have a window.
 #[derive(Default)]
 struct Windows {
-    programs: Vec<String>,
-    /// The one in front.
+    programs: Vec<Program>,
+    /// The path of the one in front.
     front: Option<String>,
+}
+
+/// What the user said about games.
+pub(crate) struct Choices {
+    pub added: Vec<Added>,
+    pub hidden: BTreeSet<String>,
 }
 
 /// The games installed on this computer.
@@ -49,20 +76,30 @@ pub(crate) struct Library {
 }
 
 impl Library {
-    /// The game being played, except for `hidden` ones. `last` was played
+    /// The game being played, except for hidden ones. `last` was played
     /// before.
-    pub fn playing(&mut self, hidden: &BTreeSet<String>, last: Option<&str>) -> Option<String> {
+    pub fn playing(&mut self, choices: &Choices, last: Option<&str>) -> Option<Found> {
         if self.read.is_none_or(|read| read.elapsed() > FRESH) {
             self.games = installed();
             self.read = Some(Instant::now());
         }
-        playing(&self.games, &programs(), hidden, last)
+        playing(&self.games, &programs(), choices, last)
     }
 }
 
+/// The open programs that could be a game, by name.
+pub(crate) fn open() -> Vec<Open> {
+    let own = std::env::current_exe().unwrap_or_default();
+    let system = std::env::var("SystemRoot").unwrap_or_default();
+    candidates(programs(), &own.to_string_lossy(), &system, describe)
+}
+
 #[cfg(windows)]
-fn programs() -> Windows {
-    windows::programs()
+use self::windows::{describe, installed, programs};
+
+#[cfg(not(windows))]
+fn describe(_: &str) -> Option<String> {
+    None
 }
 
 #[cfg(not(windows))]
@@ -70,20 +107,50 @@ fn programs() -> Windows {
     Windows::default()
 }
 
-#[cfg(windows)]
-fn installed() -> Vec<Game> {
-    let mut games = windows::steam_folder().map_or_else(Vec::new, |folder| steam_games(&folder));
-    if let Some(data) = std::env::var_os("ProgramData") {
-        games.extend(epic_games(
-            &Path::new(&data).join("Epic/EpicGamesLauncher/Data/Manifests"),
-        ));
-    }
-    games
-}
-
 #[cfg(not(windows))]
 fn installed() -> Vec<Game> {
     Vec::new()
+}
+
+/// Leaves out `own` and what belongs to the `system`.
+fn candidates(
+    windows: Windows,
+    own: &str,
+    system: &str,
+    describe: impl Fn(&str) -> Option<String>,
+) -> Vec<Open> {
+    let mut open: Vec<_> = windows
+        .programs
+        .into_iter()
+        .map(|program| program.path)
+        .filter(|path| comparable(path) != comparable(own) && !is_in(&comparable(path), system))
+        .map(|path| (comparable(&path), path))
+        .collect::<BTreeMap<_, _>>()
+        .into_values()
+        .map(|program| {
+            let file = program.rsplit(['\\', '/']).next().unwrap_or_default();
+            let short = file.rsplit_once('.').map_or(file, |(name, _)| name);
+            let name = describe(&program).map(|name| tidy(&name));
+            Open {
+                name: name
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| short.to_owned()),
+                file: file.to_owned(),
+                program,
+            }
+        })
+        .collect();
+    open.sort_by_cached_key(|open| open.name.to_lowercase());
+    open
+}
+
+/// Whether `program`, which is `comparable`, is somewhere in `folder`.
+fn is_in(program: &str, folder: &str) -> bool {
+    let folder = comparable(folder);
+    !folder.is_empty()
+        && program
+            .strip_prefix(&folder)
+            .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// With several games open, the one in front counts. While another program is
@@ -91,29 +158,46 @@ fn installed() -> Vec<Game> {
 fn playing(
     games: &[Game],
     windows: &Windows,
-    hidden: &BTreeSet<String>,
+    choices: &Choices,
     last: Option<&str>,
-) -> Option<String> {
-    let name = |program: &String| {
-        let program = comparable(program);
-        games
+) -> Option<Found> {
+    let name = |path: &str| {
+        let program = comparable(path);
+        // The user's own names go first. Of two folders, the inner one counts.
+        let added = choices
+            .added
             .iter()
-            .find(|game| {
-                program
-                    .strip_prefix(&game.folder)
-                    .is_some_and(|rest| rest.starts_with('/'))
+            .find(|added| comparable(&added.program) == program)
+            .map(|added| added.name.as_str());
+        added
+            .or_else(|| {
+                games
+                    .iter()
+                    .filter(|game| is_in(&program, &game.folder))
+                    .max_by_key(|game| game.folder.len())
+                    .map(|game| game.name.as_str())
             })
-            .map(|game| game.name.as_str())
             .or_else(|| is_minecraft(&program).then_some(MINECRAFT))
-            .filter(|name| !hidden.contains(*name))
+            .filter(|name| !choices.hidden.contains(*name))
     };
-    if let Some(front) = windows.front.as_ref().and_then(name) {
-        return Some(front.to_owned());
+    // A game can be several programs. It started with the first.
+    let mut open = BTreeMap::<&str, i64>::new();
+    for program in &windows.programs {
+        if let Some(name) = name(&program.path) {
+            let since = open.entry(name).or_insert(program.started);
+            *since = program.started.min(*since);
+        }
     }
-    let open: BTreeSet<_> = windows.programs.iter().filter_map(name).collect();
-    last.filter(|last| open.contains(last))
-        .or_else(|| open.first().copied())
-        .map(str::to_owned)
+    let front = windows.front.as_deref().and_then(name);
+    [front, last]
+        .into_iter()
+        .flatten()
+        .find_map(|name| open.get_key_value(name))
+        .or_else(|| open.first_key_value())
+        .map(|(name, since)| Found {
+            name: (*name).to_owned(),
+            since: *since,
+        })
 }
 
 /// Minecraft: Java Edition runs in the Java that its launcher downloads, in a
@@ -127,7 +211,7 @@ fn is_minecraft(program: &str) -> bool {
 }
 
 /// Windows ignores case and takes both slashes.
-fn comparable(path: &str) -> String {
+pub(crate) fn comparable(path: &str) -> String {
     path.replace('\\', "/").trim_end_matches('/').to_lowercase()
 }
 
@@ -136,84 +220,6 @@ fn game(name: &str, folder: &Path) -> Option<Game> {
     let folder = comparable(folder.to_str()?);
     // A folder this short would claim every program on the drive.
     (!name.is_empty() && folder.matches('/').count() > 0).then_some(Game { name, folder })
-}
-
-/// Files with `extension` in `folder`.
-fn files(folder: &Path, extension: &str) -> Vec<String> {
-    std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|found| found == extension))
-        .filter_map(|path| std::fs::read_to_string(path).ok())
-        .collect()
-}
-
-fn steam_games(steam: &Path) -> Vec<Game> {
-    let list = std::fs::read_to_string(steam.join("steamapps/libraryfolders.vdf"));
-    let mut libraries: BTreeSet<PathBuf> = values(&list.unwrap_or_default(), "path")
-        .map(PathBuf::from)
-        .collect();
-    libraries.insert(steam.to_owned());
-    libraries
-        .iter()
-        .map(|library| library.join("steamapps"))
-        .flat_map(|apps| {
-            files(&apps, "acf")
-                .into_iter()
-                .filter_map(move |manifest| steam_game(&apps, &manifest))
-        })
-        .collect()
-}
-
-fn steam_game(apps: &Path, manifest: &str) -> Option<Game> {
-    let id = values(manifest, "appid").next()?;
-    let folder = values(manifest, "installdir").next()?;
-    if NOT_GAMES.contains(&id.as_str()) || folder.is_empty() {
-        return None;
-    }
-    game(
-        &values(manifest, "name").next()?,
-        &apps.join("common").join(folder),
-    )
-}
-
-/// The values of `key` in Valve's text format: `"key"  "value"` on a line.
-fn values<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = String> + 'a {
-    text.lines().filter_map(move |line| {
-        let rest = line
-            .trim()
-            .strip_prefix('"')?
-            .strip_prefix(key)?
-            .strip_prefix('"')?;
-        let value = rest.trim().strip_prefix('"')?.strip_suffix('"')?;
-        Some(value.replace("\\\\", "\\").replace("\\\"", "\""))
-    })
-}
-
-fn epic_games(manifests: &Path) -> Vec<Game> {
-    files(manifests, "item")
-        .iter()
-        .filter_map(|manifest| epic_game(manifest))
-        .collect()
-}
-
-fn epic_game(manifest: &str) -> Option<Game> {
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "PascalCase")]
-    struct Item {
-        display_name: String,
-        install_location: String,
-        #[serde(default)]
-        app_categories: Vec<String>,
-    }
-    let item: Item = serde_json::from_str(manifest).ok()?;
-    // Engines, plug-ins and other applications are in the same folder.
-    item.app_categories
-        .iter()
-        .any(|category| category == "games")
-        .then(|| game(&item.display_name, Path::new(&item.install_location)))?
 }
 
 #[cfg(test)]
@@ -229,11 +235,38 @@ mod tests {
         .into()
     }
 
+    /// Each program started a millisecond after the one before it.
     fn open(programs: &[&str], front: Option<&str>) -> Windows {
         Windows {
-            programs: programs.iter().map(|&p| p.to_owned()).collect(),
+            programs: (1..)
+                .zip(programs)
+                .map(|(started, &path)| Program {
+                    path: path.to_owned(),
+                    started,
+                })
+                .collect(),
             front: front.map(str::to_owned),
         }
+    }
+
+    /// The name of the game being played.
+    fn name(
+        windows: &Windows,
+        added: &[(&str, &str)],
+        hidden: &[&str],
+        last: Option<&str>,
+    ) -> Option<String> {
+        let choices = Choices {
+            added: added
+                .iter()
+                .map(|&(name, program)| Added {
+                    name: name.into(),
+                    program: program.into(),
+                })
+                .collect(),
+            hidden: hidden.iter().map(|&name| name.to_owned()).collect(),
+        };
+        playing(&library(), windows, &choices, last).map(|found| found.name)
     }
 
     const HADES: &str = r"d:\steamlibrary\SteamApps\common\hades ii\Ship\Hades2.exe";
@@ -242,8 +275,7 @@ mod tests {
 
     #[test]
     fn only_programs_in_a_games_folder_are_named() {
-        let none = BTreeSet::new();
-        let name = |windows| playing(&library(), &windows, &none, None);
+        let name = |windows| name(&windows, &[], &[], None);
         assert_eq!(name(open(&[HADES], None)).as_deref(), Some("Hades II"));
         assert_eq!(name(open(&[OTHER], Some(OTHER))), None);
         assert_eq!(name(open(&[], None)), None);
@@ -251,30 +283,30 @@ mod tests {
 
     #[test]
     fn minecraft_is_known_by_the_java_of_its_launcher() {
-        let hidden = BTreeSet::from([MINECRAFT.to_owned()]);
-        let name = |program: &str, hidden: &BTreeSet<String>| {
-            playing(&library(), &open(&[program], None), hidden, None)
-        };
         for program in [
             r"C:\Program Files (x86)\Minecraft Launcher\runtime\java-runtime-delta\windows-x64\java-runtime-delta\bin\javaw.exe",
             r"C:\Users\Mina\AppData\Local\Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime\jre-legacy\windows-x64\jre-legacy\bin\javaw.exe",
         ] {
-            assert_eq!(name(program, &BTreeSet::new()).as_deref(), Some(MINECRAFT));
-            assert_eq!(name(program, &hidden), None);
+            let windows = open(&[program], None);
+            assert_eq!(name(&windows, &[], &[], None).as_deref(), Some(MINECRAFT));
+            assert_eq!(name(&windows, &[], &[MINECRAFT], None), None);
+            // A modded one can have a name of its own.
+            let modded = name(&windows, &[("Skyblock", program)], &[], None);
+            assert_eq!(modded.as_deref(), Some("Skyblock"));
         }
         for other in [
             r"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe",
             r"C:\Program Files\Java\jdk-25\bin\javaw.exe",
             r"C:\Tools\runtime\bin\javaw.exe",
         ] {
-            assert_eq!(name(other, &BTreeSet::new()), None, "{other}");
+            let windows = open(&[other], None);
+            assert_eq!(name(&windows, &[], &[], None), None, "{other}");
         }
     }
 
     #[test]
     fn the_game_in_front_counts_and_stays_until_it_closes() {
-        let none = BTreeSet::new();
-        let name = |windows, last| playing(&library(), &windows, &none, last);
+        let name = |windows, last| name(&windows, &[], &[], last);
         let both = [HADES, CELESTE, OTHER];
         let front = name(open(&both, Some(HADES)), Some("Celeste"));
         assert_eq!(front.as_deref(), Some("Hades II"));
@@ -286,81 +318,75 @@ mod tests {
 
     #[test]
     fn a_hidden_game_lets_another_one_show() {
-        let hidden = BTreeSet::from(["Hades II".to_owned()]);
         let name = |programs: &[&str]| {
             let windows = open(programs, Some(HADES));
-            playing(&library(), &windows, &hidden, Some("Hades II"))
+            name(&windows, &[], &["Hades II"], Some("Hades II"))
         };
         assert_eq!(name(&[HADES]), None);
         assert_eq!(name(&[HADES, CELESTE]).as_deref(), Some("Celeste"));
     }
 
     #[test]
-    fn steam_games_come_from_every_library() {
-        let root = tempfile::tempdir().unwrap();
-        let [steam, second] = ["steam", "second"].map(|name| root.path().join(name));
-        for library in [&steam, &second] {
-            std::fs::create_dir_all(library.join("steamapps")).unwrap();
-        }
-        let escaped = second.to_str().unwrap().replace('\\', "\\\\");
-        std::fs::write(
-            steam.join("steamapps/libraryfolders.vdf"),
-            format!(
-                "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{escaped}\"\n\t}}\n}}"
-            ),
-        )
-        .unwrap();
-        let manifest = |id: &str, name: &str, folder: &str| {
-            format!(
-                "\"AppState\"\n{{\n\t\"appid\"\t\t\"{id}\"\n\t\"name\"\t\t\"{name}\"\n\t\"installdir\"\t\t\"{folder}\"\n}}"
-            )
-        };
-        for (library, id, name, folder) in [
-            (
-                &steam,
-                "228980",
-                "Steamworks Common Redistributables",
-                "Steamworks Shared",
-            ),
-            (&steam, "504230", "Celeste", "Celeste"),
-            (&second, "1145350", "Hades II", "Hades II"),
-            (&second, "1", "Broken", ""),
-        ] {
-            std::fs::write(
-                library.join(format!("steamapps/appmanifest_{id}.acf")),
-                manifest(id, name, folder),
-            )
-            .unwrap();
-        }
-        let mut found = steam_games(&steam);
-        found.sort_by(|a, b| a.name.cmp(&b.name));
-        assert_eq!(
-            found,
-            [
-                game("Celeste", &steam.join("steamapps/common/Celeste")).unwrap(),
-                game("Hades II", &second.join("steamapps/common/Hades II")).unwrap(),
-            ]
-        );
-        assert_eq!(steam_games(&root.path().join("missing")), []);
+    fn a_program_the_user_added_has_the_users_name() {
+        let windows = open(&[OTHER], Some(OTHER));
+        // Windows ignores case.
+        let added = [("Celeste, modded", r"c:\games\celeste mods\editor.EXE")];
+        let found = name(&windows, &added, &[], None);
+        assert_eq!(found.as_deref(), Some("Celeste, modded"));
+        assert_eq!(name(&windows, &added, &["Celeste, modded"], None), None);
+        let own = [("My Hades", HADES)];
+        let found = name(&open(&[HADES], None), &own, &[], None);
+        assert_eq!(found.as_deref(), Some("My Hades"));
     }
 
     #[test]
-    fn epic_names_games_and_no_other_applications() {
-        let item = |category: &str, folder: &str| {
-            serde_json::json!({
-                "DisplayName": "Alan Wake 2",
-                "InstallLocation": folder,
-                "AppCategories": ["public", category, "applications"],
-            })
-            .to_string()
+    fn a_game_started_with_its_first_program() {
+        let second = HADES.replace("Hades2", "Overlay");
+        let windows = open(&[OTHER, HADES, &second], Some(&second));
+        let choices = Choices {
+            added: Vec::new(),
+            hidden: BTreeSet::new(),
         };
-        let folder = r"D:\Epic\AlanWake2";
-        assert_eq!(
-            epic_game(&item("games", folder)),
-            game("Alan Wake 2", Path::new(folder))
+        let found = playing(&library(), &windows, &choices, None).unwrap();
+        assert_eq!((found.name.as_str(), found.since), ("Hades II", 2));
+    }
+
+    #[test]
+    fn a_game_inside_another_folder_has_its_own_name() {
+        let games = [
+            game("World of Warcraft", Path::new(r"C:\Games\WoW")),
+            game("Classic", Path::new(r"C:\Games\WoW\_classic_")),
+        ]
+        .map(Option::unwrap);
+        let windows = open(&[r"C:\Games\WoW\_classic_\Wow.exe"], None);
+        let choices = Choices {
+            added: Vec::new(),
+            hidden: BTreeSet::new(),
+        };
+        let found = playing(&games, &windows, &choices, None).unwrap();
+        assert_eq!(found.name, "Classic");
+    }
+
+    #[test]
+    fn the_user_picks_from_programs_that_are_not_ours_or_the_systems() {
+        const OWN: &str = r"C:\Sideband\sideband-desktop.exe";
+        let windows = open(
+            &[
+                r"C:\Windows\explorer.exe",
+                OWN,
+                HADES,
+                OTHER,
+                r"D:\Zed\zed.exe",
+                &OTHER.to_lowercase(),
+            ],
+            None,
         );
-        assert_eq!(epic_game(&item("engines", folder)), None);
-        assert_eq!(epic_game(&item("games", r"D:\")), None, "a whole drive");
-        assert_eq!(epic_game("{"), None);
+        let found = candidates(windows, OWN, r"C:\WINDOWS", |program| {
+            Some(if program == HADES { "a game" } else { " " }.to_owned())
+        });
+        let names: Vec<_> = found.iter().map(|open| open.name.as_str()).collect();
+        assert_eq!(names, ["a game", "editor", "zed"]);
+        assert_eq!(found[0].file, "Hades2.exe");
+        assert_eq!(found[0].program, HADES);
     }
 }

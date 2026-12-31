@@ -36,6 +36,7 @@ mod search;
 mod second_start;
 mod server_apps;
 mod server_settings;
+mod sound_packs;
 mod state;
 mod stats;
 mod stream;
@@ -201,11 +202,17 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         activity::show_activity_on,
         activity::share_games,
         activity::hide_game,
+        activity::open_programs,
+        activity::add_game,
+        activity::remove_game,
         activity::find_game,
         notifications::notification_preferences,
         notifications::save_notification_preferences,
         notifications::test_notification,
         notifications::preview_notification_sound,
+        sound_packs::sound_packs,
+        sound_packs::install_sound_pack,
+        sound_packs::remove_sound_pack,
         diagnostics::diagnostics_snapshot,
         diagnostics::diagnostics_history,
         diagnostics::diagnostics_selection,

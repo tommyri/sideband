@@ -16,7 +16,7 @@ use ss_core::{Id, VoiceProfile};
 use ss_net::media::{self, DatagramHeader, TALK_END, TALK_START};
 
 use super::{
-    Cue,
+    Clip, Cue,
     playback::Mix,
     speech::{SpeechMeter, SpeechTotals},
 };
@@ -338,16 +338,35 @@ impl VoiceGraph {
         let _ = track.receiver.push(header, payload, arrival);
     }
 
-    pub fn play_cue(&mut self, cue: Cue) {
+    pub fn play(&mut self, cue: Cue, clip: Clip) {
         // Coalesce notification bursts. Direct feedback takes priority over
         // a message so that a mute or a departure is always heard promptly.
-        if self.cue.is_none() || matches!(cue, Cue::Mute | Cue::Unmute | Cue::Deafen | Cue::Leave) {
-            self.cue = Some(cue.playback(false));
+        // So does what happens to the user, since a sound of a pack can take
+        // seconds.
+        if self.cue.is_none()
+            || matches!(
+                cue,
+                Cue::Mute
+                    | Cue::Unmute
+                    | Cue::Deafen
+                    | Cue::Leave
+                    | Cue::Moved
+                    | Cue::Lost
+                    | Cue::Kicked
+                    | Cue::Banned
+            )
+        {
+            self.cue = Some(clip.playback(cue.bit()));
         }
     }
 
-    pub fn preview(&mut self, cue: Cue) {
-        self.cue = Some(cue.playback(true));
+    #[cfg(test)]
+    fn play_cue(&mut self, cue: Cue) {
+        self.play(cue, cue.clip());
+    }
+
+    pub fn preview(&mut self, clip: Clip) {
+        self.cue = Some(clip.playback(super::cue::PREVIEW));
     }
 
     pub fn restrict_cues(&mut self, mask: u16) {
@@ -410,12 +429,10 @@ impl VoiceGraph {
         // but shares the final master, limiter, output route and echo reference.
         shares(&mut self.mixer, conversation);
         if let Some(clip) = &mut self.cue {
-            if let Some(samples) = clip.remaining.next() {
-                let _ = self
-                    .mixer
-                    .add_track(&super::cue::stereo(samples), self.preferences.cue_gain);
+            if let Some(frame) = clip.next_frame() {
+                let _ = self.mixer.add_track(&frame, self.preferences.cue_gain);
             }
-            if clip.remaining.len() == 0 {
+            if clip.remaining() == 0 {
                 self.cue = None;
             }
         }
@@ -652,8 +669,8 @@ pub(super) mod tests {
             graph.play_cue(Cue::Mention);
         }
         assert_eq!(
-            graph.cue.as_ref().unwrap().remaining.len(),
-            Cue::Mention.frames().len()
+            graph.cue.as_ref().unwrap().remaining(),
+            Cue::Mention.clip().frames().len()
         );
         graph.restrict_cues(0);
         assert!(
@@ -672,7 +689,7 @@ pub(super) mod tests {
         graph.play_cue(Cue::Mute);
         graph.restrict_cues(!Cue::Mute.bit());
         assert!(graph.cue.is_none());
-        graph.preview(Cue::Mute);
+        graph.preview(Cue::Mute.clip());
         graph.restrict_cues(!Cue::Mute.bit());
         assert!(
             graph

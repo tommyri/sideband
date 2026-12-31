@@ -204,3 +204,83 @@
   gap: 8px;
   margin-top: 8px;
 }
+.activity-settings .activity-added {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.activity-added > button,
+.activity-settings .activity-server > button {
+  flex: none;
+}
+.activity-server > span > small {
+  display: block;
+  line-height: 20px;
+}
+.activity-now h3 {
+  font-size: 15px;
+}
+.activity-now h3:focus {
+  outline: none;
+}
+.activity-now b {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.activity-now > ul {
+  max-height: 264px;
+  margin: 8px -8px 0;
+  padding: 2px;
+  overflow: auto;
+  list-style: none;
+}
+.activity-now li > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.activity-now li > button:is(:hover, :focus-visible) {
+  background: var(--panel-hover);
+}
+.activity-now li > button:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.activity-now li small {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.activity-name {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 6px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.activity-name > input {
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+  color: var(--text);
+  font-size: 14px;
+}
+.activity-name > input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}

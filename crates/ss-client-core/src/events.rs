@@ -134,6 +134,8 @@ pub enum ClientEvent {
     Removed {
         /// True for a ban.
         banned: bool,
+        /// True when only this session ended, and nobody was kicked.
+        signed_out: bool,
         /// What an administrator did, when that ended it.
         cause: v1::SignOutCause,
         /// Server-supplied reason.

@@ -1,0 +1,86 @@
+---
+import Page from '../layouts/Page.astro'
+import key from '../../public/sideband.pub?raw'
+import { version, files } from '../release.json'
+
+const releases = 'https://github.com/tommyri/sideband/releases'
+const link = (ending: string) => `${releases}/download/v${version}/${files.find((file) => file.name.endsWith(ending))!.name}`
+const mb = (ending: string) => Math.round(files.find((file) => file.name.endsWith(ending))!.size / 1e6)
+const publicKey = key.trim().split('\n')[1]
+const exe = files[0].name
+const what = ['Windows', 'Windows, as an .msi', 'Mac', 'Mac, without a disk image']
+---
+<Page path="/download/" title="Download Sideband" description="Get Sideband for Windows or Mac, and check that your file is the real one.">
+<style slot="head" is:inline>
+header{background:linear-gradient(#232a4e,#3d3157)}
+.hero{padding-block:clamp(28px,5vw,72px) clamp(48px,6vw,80px)}
+.get{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.get>a{display:flex;align-items:center;gap:22px;background:var(--coral);color:var(--dark);border-radius:16px;padding:26px 28px;text-decoration:none}
+.get>a+a{background:var(--ink)}.get>a:hover{background:#ffa192}.get>a+a:hover{background:#fff}
+.get svg{flex:none}.get b{display:block;font-size:24px;line-height:1.2;letter-spacing:-.02em}.get span span{font-size:16px}
+.note{margin-top:22px;color:#ded6e8}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 56px;margin-top:36px}
+.two p,.way p{color:var(--soft);margin-top:8px}
+#check{background:var(--deep)}#check>.in>p:first-of-type{color:var(--soft);margin-top:18px}
+.drop{display:block;margin-top:36px;padding:28px;border:2px dashed #6b6290;border-radius:16px;cursor:pointer}
+.drop:hover,.drop.over{border-color:var(--coral);background:#151c33}.drop:focus-within{outline:3px solid #a5cfff;outline-offset:3px}
+.drop b{display:block;font-size:19px}.drop span{color:var(--soft)}.drop input{position:absolute;opacity:0;width:1px;height:1px}
+pre+p{margin-top:16px!important}
+#check .result{margin-top:16px;padding:16px 20px;border-radius:12px;font-weight:600;color:var(--dark);background:#ffdc9c;max-width:none;overflow-wrap:anywhere}
+#check .result:empty{display:none}#check .result.good{background:#a5dcc4}#check .result.bad{background:var(--coral)}
+.way{margin-top:56px;max-width:860px}
+pre{margin:18px 0 0;padding:16px 20px;border-radius:12px;background:#1a2340;overflow-x:auto;font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}pre code{font-size:1em;overflow-wrap:normal}
+#files{list-style:none;padding:0;margin:20px 0 0}
+#files li{padding-block:18px;border-top:1px solid #2b3558}#files code{display:block;color:var(--soft);margin-top:4px}
+#files .links{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:8px}
+@media(max-width:820px){.get,.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div slot="hero" class="in hero"><h1>Download Sideband</h1>
+<p class="lead">This is version {version}, an early alpha, so expect rough edges. The app and your server must have the same version.</p>
+<div class="get">
+<a href={link('.exe')}><svg width="40" height="40" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M3 3h16v16H3zM21 3h16v16H21zM3 21h16v16H3zM21 21h16v16H21z"/></svg><span><b>Windows</b><span>64-bit, {mb('.exe')} MB</span></span></a>
+<a href={link('.dmg')}><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 7h26v20H7zM2 33h36"/></svg><span><b>Mac</b><span>Apple silicon, macOS 15 or newer, {mb('.dmg')} MB</span></span></a></div>
+<p class="note">Setting up a server? <a href="/docs/server/">Read the server guide</a>. Looking for something older? <a href={releases}>See all versions and what’s new</a>.</p></div>
+
+<section class="band"><div class="in"><h2>The first time you open it</h2><div class="two">
+<div><h3>On Windows</h3><p>Windows may say that it protected your PC. Choose <b>More info</b>, then <b>Run anyway</b>.</p></div>
+<div><h3>On a Mac</h3><p>Drag Sideband to Applications and open it. If macOS stops it, go to <b>System Settings</b>, <b>Privacy & Security</b>, and choose <b>Open Anyway</b>.</p></div></div>
+<p class="note">You see this because Sideband isn’t registered with Microsoft or Apple yet. You can check the file yourself first.</p></div></section>
+
+<section class="band" id="check"><div class="in"><h2>Check that your file is the real one</h2>
+<p>You don’t have to do this, but it’s quick. Updates inside the app are checked for you.</p>
+<label class="drop"><b>Choose the file you downloaded</b><span>Or drop it here. It stays on your computer.</span><input type="file" id="file"></label>
+<p class="result" id="result" role="status"></p>
+
+<div class="way" id="key"><h3>With our key</h3>
+<p>Every version is signed with the same key. If you keep it, you can check later versions without trusting GitHub or this page. Install <a href="https://jedisct1.github.io/minisign/">minisign</a>, save the file’s signature from the list below in the same folder, and run:</p>
+<pre tabindex="0"><code>{`minisign -Vm ${exe} -P ${publicKey}`}</code></pre>
+<p>It must say <code>Signature and comment signature verified</code>, and show version {version}. You can also <a href="/sideband.pub" download>download the key</a>.</p></div>
+
+<div class="way" id="github"><h3>With GitHub</h3>
+<p>GitHub keeps a record of every file it built from our public code. This works for all the files. Install the <a href="https://cli.github.com">GitHub CLI</a> and run:</p>
+<pre tabindex="0"><code>{`gh attestation verify ${exe} --repo tommyri/sideband --signer-workflow tommyri/sideband/.github/workflows/release-desktop.yml --source-ref refs/heads/main`}</code></pre></div>
+
+<div class="way"><h3>Files, checksums and signatures</h3>
+<ul id="files">{files.map((file, i) => <li><b>{what[i]}</b><code>SHA-256 <span data-file={file.name}>{file.sha256}</span></code>
+<div class="links"><a href={`${releases}/download/v${version}/${file.name}`}>{file.name}</a>{file.signature ? <a href={`/signatures/${file.name}.minisig`} download>Signature</a> : <span>No signature yet. Check it with GitHub.</span>}</div></li>)}</ul></div>
+</div></section>
+
+<script slot="end" is:inline>{
+const input=document.getElementById('file'),out=document.getElementById('result'),drop=input.parentElement;
+const say=(kind,text)=>{out.className='result '+kind;out.textContent=text};
+const check=async file=>{
+if(!file)return;
+if(file.size>5e8)return say('bad',`${file.name} is much bigger than any Sideband file.`);
+say('','Checking…');
+try{
+const sum=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const match=[...document.querySelectorAll('[data-file]')].find(e=>e.textContent===sum);
+match?say('good',`This is the real ${match.dataset.file}.`):say('bad',`${file.name} doesn’t match any file in this version. If it isn’t an older version, delete it and download it again from this page.`);
+}catch{say('bad','Your browser couldn’t read the file. Try again, or use one of the ways below.')}
+};
+input.addEventListener('change',()=>check(input.files[0]));
+for(const [name,over] of [['dragover',true],['dragleave',false],['drop',false]])drop.addEventListener(name,e=>{e.preventDefault();drop.classList.toggle('over',over);if(name==='drop')check(e.dataTransfer.files[0])});
+}</script>
+</Page>

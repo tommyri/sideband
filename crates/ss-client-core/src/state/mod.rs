@@ -985,17 +985,20 @@ impl State {
             }
             Msg::Kicked(event) => E::Removed {
                 banned: false,
+                signed_out: false,
                 cause: v1::SignOutCause::Unspecified,
                 reason: event.reason,
             },
             Msg::Banned(event) => E::Removed {
                 banned: true,
+                signed_out: false,
                 cause: v1::SignOutCause::Unspecified,
                 reason: event.reason,
             },
             // The token is dead: like a kick, the client must not reconnect.
             Msg::SessionRevoked(event) => E::Removed {
                 banned: false,
+                signed_out: true,
                 cause: event.cause(),
                 reason: event.reason,
             },

@@ -25,10 +25,11 @@ use tokio::sync::watch;
 use crate::{
     ClientEvent,
     connection::{IncomingMedia, MediaLink},
+    sound_pack::SoundPack,
 };
 
 use super::{
-    AudioConfig, AudioSource, Cue, DeviceBackend, TalkGate, VoiceDeviceState,
+    AudioConfig, AudioSource, Clip, Cue, DeviceBackend, TalkGate, VoiceDeviceState,
     graph::{GraphSnapshot, TrackSpec, VoiceGraph},
     host::{Duplex, DuplexConfig, Host, Hosts, Input, Output},
     playback::Playback,
@@ -44,7 +45,7 @@ pub(super) enum Update {
         remote: Vec<TrackSpec>,
     },
     Cue(Cue),
-    Preview(Cue),
+    Preview(Clip),
     Bitrate(u32),
     DeviceBackend {
         backend: DeviceBackend,
@@ -102,6 +103,8 @@ pub(super) struct Shared {
     pub muted: AtomicBool,
     pub deaf: Arc<AtomicBool>,
     pub cue_mask: AtomicU16,
+    /// Replaced as a whole. Nobody holds this lock for longer than a clone.
+    pub sounds: Mutex<SoundPack>,
     /// The settings in use, for the session that follows this one. A device
     /// that is unplugged keeps its place here.
     pub config: Mutex<AudioConfig>,
@@ -248,6 +251,7 @@ pub(super) async fn start(
         muted: AtomicBool::new(config.start_muted),
         deaf: Arc::new(AtomicBool::new(config.start_deafened)),
         cue_mask: AtomicU16::new(u16::MAX),
+        sounds: Mutex::default(),
         config: Mutex::new(config.clone()),
     });
     let stop = Arc::new(AtomicBool::new(false));
@@ -1216,10 +1220,11 @@ impl Runtime {
                 self.graph.sync_tracks(&remote, self.epoch.elapsed());
                 self.shared.playback.invalidate();
             }
-            Update::Preview(cue) => self.graph.preview(cue),
+            Update::Preview(clip) => self.graph.preview(clip),
             Update::Cue(cue) => {
                 if self.shared.cue_mask.load(Ordering::Relaxed) & cue.bit() != 0 {
-                    self.graph.play_cue(cue);
+                    let clip = self.shared.sounds.lock().clip(cue);
+                    self.graph.play(cue, clip);
                 }
             }
             Update::Bitrate(bitrate) => {
@@ -2131,6 +2136,7 @@ mod tests {
             muted: AtomicBool::new(false),
             deaf: Arc::default(),
             cue_mask: AtomicU16::new(u16::MAX),
+            sounds: Mutex::default(),
             config: Mutex::new(config.clone()),
         });
         let mut runtime = Runtime::new(

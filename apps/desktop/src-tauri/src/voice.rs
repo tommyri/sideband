@@ -143,7 +143,10 @@ fn disconnected() -> ApiError {
 /// connection worker tells it as soon as it answers.
 ///
 /// Needs no lock but `voice`. Call it before removing or replacing a client.
-pub async fn stop(state: &AppState, only_server: Option<&str>) {
+///
+/// Returns the server it left when the leave sound is still due, because it
+/// is too long to hold the devices for.
+pub async fn stop(state: &AppState, only_server: Option<&str>) -> Option<String> {
     // Before the first wait: a room chosen after this stays. A join that is
     // about to finish sees it, or has published the session that is taken below.
     state.joins.cancel(only_server);
@@ -153,7 +156,7 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) {
     let voice = state.voice.lock().await;
     // Voice can have started to follow a move meanwhile, under this lock.
     state.joins.cancel_unasked(only_server);
-    end_session(state, voice, only_server).await;
+    end_session(state, voice, only_server).await
 }
 
 /// The part of [`stop`] that a join uses to leave the room before it.
@@ -161,17 +164,15 @@ async fn end_session(
     state: &AppState,
     mut voice: MutexGuard<'_, Option<ActiveVoice>>,
     only_server: Option<&str>,
-) {
+) -> Option<String> {
     let active = {
         if voice
             .as_ref()
             .is_some_and(|v| only_server.is_some_and(|s| s != v.server.as_str()))
         {
-            return;
+            return None;
         }
-        let Some(active) = voice.take() else {
-            return;
-        };
+        let active = voice.take()?;
         active.store.local_call_changed();
         active.session.release_ptt();
         // Close the microphone synchronously, without playing an extra Mute cue.
@@ -186,16 +187,27 @@ async fn end_session(
     };
     state.diagnostics.record(crate::diagnostics::VOICE_LEFT);
     let leave = ss_client_core::voice::Cue::Leave;
+    let mut due = None;
     if state
         .storage
         .notifications()
         .plays(active.server.as_str(), leave)
     {
-        active.session.play_cue(leave);
-        tokio::time::sleep(leave.duration() + Duration::from_millis(10)).await;
+        let length = state.sound_packs.current().clip(leave).duration();
+        if length <= LONGEST_GOODBYE {
+            active.session.play_cue(leave);
+            tokio::time::sleep(length + Duration::from_millis(10)).await;
+        } else {
+            due = Some(active.server.as_str().to_owned());
+        }
     }
     active.session.stop().await;
+    due
 }
+
+/// A longer leave sound, from a sound pack, plays after voice has ended. The
+/// next room must not wait for it.
+const LONGEST_GOODBYE: Duration = Duration::from_millis(300);
 
 #[tauri::command]
 pub async fn get_server_view(
@@ -378,7 +390,7 @@ async fn join(
         .await?
         .map_err(api_error)?;
     let active = ActiveVoice::new(server, session, &client);
-    let cue = Some(ss_client_core::voice::Cue::Join);
+    let cue = ss_client_core::voice::Cue::Join;
     publish(state, &join, &client, active, cue).await?;
     state.diagnostics.record("Voice connected");
     Ok(())
@@ -415,7 +427,7 @@ async fn publish(
     join: &Join<'_>,
     client: &Client,
     active: ActiveVoice,
-    cue: Option<ss_client_core::voice::Cue>,
+    cue: ss_client_core::voice::Cue,
 ) -> Result<(), ApiError> {
     let mut voice = state.voice.lock().await;
     if let Err(ended) = join.check() {
@@ -425,18 +437,23 @@ async fn publish(
         return Err(ended);
     }
     // Read here: they can have changed while the server was answering.
-    active.session.set_sounds(&state.storage.notifications());
-    if let Some(cue) = cue {
-        active.session.play_cue(cue);
-    }
+    active
+        .session
+        .set_sounds(&state.storage.notifications(), state.sound_packs.current());
+    active.session.play_cue(cue);
     active.store.local_call_changed();
     *voice = Some(active);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn leave_voice(state: State<'_, AppState>) -> Result<(), ApiError> {
-    stop(&state, None).await;
+pub async fn leave_voice<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    if let Some(server) = stop(&state, None).await {
+        crate::notifications::play_later(&app, server, ss_client_core::voice::Cue::Leave);
+    }
     Ok(())
 }
 
@@ -746,7 +763,14 @@ async fn follow(
         return Ok(());
     };
     let active = ActiveVoice::new(server, followed?, &client);
-    let _ = publish(state, join, &client, active, None).await;
+    let _ = publish(
+        state,
+        join,
+        &client,
+        active,
+        ss_client_core::voice::Cue::Moved,
+    )
+    .await;
     Ok(())
 }
 

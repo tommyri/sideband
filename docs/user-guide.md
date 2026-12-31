@@ -445,6 +445,18 @@ While you share your screen, Sideband holds back its own alerts and message prev
 
 Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. Their volume is **Cue volume** in **Audio**.
 
+### Change the sounds
+
+Sideband comes with sounds called **Wood**. To hear others, install a sound pack. Only you hear it, and only on this computer.
+
+1. Under **Sounds**, choose **Install a sound pack** and select the file. TeamSpeak 3 packs (`.ts3_soundpack`) work too.
+2. Choose **Preview** to listen.
+3. Save your changes.
+
+Where a pack has no sound, you hear Wood. To go back, choose **Wood** and save. The bin beside a pack removes it.
+
+No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or [make your own](sound-packs.md).
+
 ## Apps
 
 Some servers have small apps, below the channels. A dot beside one means that it’s waiting for you.
@@ -471,11 +483,19 @@ Others see it under your name in the member list and on your card. It goes only 
 
 ### Share the game you’re playing
 
-This works on Windows, for games from Steam and Epic Games and for Minecraft: Java Edition. Nobody has confirmed it on a real computer yet.
+This works on Windows, for Minecraft: Java Edition and games from Steam, Epic Games, GOG, Ubisoft Connect, Battle.net and Xbox. Steam and Minecraft are confirmed on a real computer. The others aren’t yet.
 
 Turn on **Share the game I’m playing** in **Settings → Activity**. Others see the name of the game and how long you’ve played, and nothing else about your computer. **Hide this game** keeps one title private.
 
 Something you typed yourself is shown instead of the game.
+
+### Add a game Sideband doesn’t find
+
+1. Start the game.
+2. In **Settings → Activity**, choose **Add a game…** and pick it from the open programs.
+3. Type the name others should see, and choose **Add game**.
+
+The list of programs and the file names stay on your computer. An emulator shows the one name you typed, whatever you play in it. **Remove** stops showing the game.
 
 ### Join a friend
 

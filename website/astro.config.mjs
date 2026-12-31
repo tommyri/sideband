@@ -16,7 +16,8 @@ export default defineConfig({
     favicon: '/favicon.svg',
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tommyri/sideband' }],
     editLink: { baseUrl: 'https://github.com/tommyri/sideband/edit/main/website/' },
-    components: { PageFrame: './src/components/PageFrame.astro' },
+    components: { PageFrame: './src/components/PageFrame.astro', Banner: './src/components/Banner.astro' },
+    head: [{ tag: 'meta', attrs: { property: 'og:image', content: 'https://sideband.social/preview.jpg' } }],
     customCss: ['./src/styles/docs.css'],
     sidebar: [
       { label: 'All docs', link: '/docs/' },

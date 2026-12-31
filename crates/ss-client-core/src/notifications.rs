@@ -42,6 +42,9 @@ pub struct Preferences {
     /// Device-wide sound switches. An empty set keeps all sounds enabled.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled_sounds: BTreeSet<Cue>,
+    /// The host's name for the chosen sound pack. `None` is Wood.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_pack: Option<String>,
     /// Servers that never alert or play sounds.
     pub muted_servers: BTreeSet<String>,
     /// Per-channel levels keyed by `"{server}/{channel}"`.
@@ -101,7 +104,22 @@ impl Preferences {
         self.channels.len() <= Self::MAX_CHANNELS
             && self.muted_servers.len() <= Self::MAX_MUTED_SERVERS
             && self.channels.keys().all(|k| k.len() <= Self::MAX_KEY_LEN)
+            && self.sound_pack.as_ref().is_none_or(|p| p.len() <= 64)
     }
+}
+
+/// The sound for losing access to `server`. Ending a session elsewhere signs
+/// out and plays nothing. The server is gone by now, so hosts play this on
+/// their own output unless voice is active on another server.
+pub fn removal_cue(event: &ClientEvent, prefs: &Preferences, server: &str) -> Option<Cue> {
+    let cue = match event {
+        ClientEvent::Removed { banned: true, .. } => Cue::Banned,
+        ClientEvent::Removed {
+            signed_out: false, ..
+        } => Cue::Kicked,
+        _ => return None,
+    };
+    prefs.plays(server, cue).then_some(cue)
 }
 
 /// Whether the user can currently open `channel`: connected, and allowed to
@@ -432,6 +450,26 @@ mod tests {
         fn state(&self) -> State {
             self.store.snapshot()
         }
+    }
+
+    #[test]
+    fn a_removal_has_its_own_sound_but_signing_out_does_not() {
+        let removed = |banned, signed_out| ClientEvent::Removed {
+            banned,
+            signed_out,
+            cause: crate::v1::SignOutCause::Unspecified,
+            reason: String::new(),
+        };
+        let mut prefs = Preferences::default();
+        let cue = |prefs: &Preferences, event| removal_cue(&event, prefs, "s");
+        assert_eq!(cue(&prefs, removed(false, false)), Some(Cue::Kicked));
+        assert_eq!(cue(&prefs, removed(true, false)), Some(Cue::Banned));
+        assert_eq!(cue(&prefs, removed(false, true)), None);
+        assert_eq!(cue(&prefs, ClientEvent::Resynced), None);
+        prefs.disabled_sounds.insert(Cue::Kicked);
+        assert_eq!(cue(&prefs, removed(false, false)), None);
+        prefs.muted_servers.insert("s".into());
+        assert_eq!(cue(&prefs, removed(true, false)), None);
     }
 
     #[test]

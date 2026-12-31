@@ -9,7 +9,7 @@ mod playback;
 mod speech;
 mod worker;
 
-pub use cue::Cue;
+pub use cue::{Clip, Cue};
 pub use membership::Membership;
 pub use speech::{Heard, Speech, SpeechTotals};
 pub use worker::released;
@@ -36,6 +36,7 @@ use tokio::{
 use crate::{
     Client, ClientEvent, ConnectionState, Error, StateStore,
     connection::{Command, TransportStats},
+    sound_pack::SoundPack,
     state::id,
     storage::{PlaybackSettings, Storage},
 };
@@ -477,10 +478,10 @@ impl VoiceSession {
         // JoinVoice here could undo another move or reclaim a lost seat.
         // Supersede outstanding unmute requests before stopping this worker.
         let muted = self.request_self_state(Some(true), Some(config.start_deafened));
-        let cues = self
-            .worker
-            .as_ref()
-            .map(|worker| worker.shared.cue_mask.load(Ordering::Relaxed));
+        let cues = self.worker.as_ref().map(|worker| {
+            let mask = worker.shared.cue_mask.load(Ordering::Relaxed);
+            (mask, worker.shared.sounds.lock().clone())
+        });
         self.stop().await;
         muted.await?;
         let session = Self::attach(
@@ -491,8 +492,9 @@ impl VoiceSession {
             Some(connection),
         )
         .await?;
-        if let (Some(mask), Some(worker)) = (cues, &session.worker) {
+        if let (Some((mask, sounds)), Some(worker)) = (cues, &session.worker) {
             worker.shared.cue_mask.store(mask, Ordering::Relaxed);
+            *worker.shared.sounds.lock() = sounds;
         }
         Ok(session)
     }
@@ -693,9 +695,10 @@ impl VoiceSession {
         )
     }
 
-    /// Apply device preferences and the voice server’s mute in one worker update.
-    pub fn set_sounds(&self, prefs: &crate::notifications::Preferences) {
+    /// Apply device preferences, the voice server’s mute and the sounds to use.
+    pub fn set_sounds(&self, prefs: &crate::notifications::Preferences, sounds: SoundPack) {
         if let Some(worker) = &self.worker {
+            *worker.shared.sounds.lock() = sounds;
             worker
                 .shared
                 .cue_mask
@@ -704,10 +707,10 @@ impl VoiceSession {
     }
 
     /// Preview on the existing playback stream without changing any switches.
-    pub fn preview_sound(&self, cue: Cue) -> bool {
+    pub fn preview_sound(&self, clip: Clip) -> bool {
         self.worker.as_ref().is_some_and(|worker| {
             worker.shared.cue_mask.load(Ordering::Relaxed) & cue::PREVIEW != 0
-                && worker.updates.try_send(Update::Preview(cue)).is_ok()
+                && worker.updates.try_send(Update::Preview(clip)).is_ok()
         })
     }
 

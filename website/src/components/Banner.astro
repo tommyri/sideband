@@ -1,0 +1,25 @@
+---
+import cargo from '../../../crates/ss-server/Cargo.toml?raw'
+import { readVersion } from '../../read-version.mjs'
+
+// Alpha.10 has no server downloads, admin tools or sideband.env, and lacks some app features.
+// Remove this component when a newer version is out.
+const old = '0.1.4-alpha.10'
+const [, guide] = /^docs\/(server|app)(\/|$)/.exec(Astro.locals.starlightRoute.id) ?? []
+const show = guide && readVersion(cargo) === old
+const at = `https://github.com/tommyri/sideband/blob/v${old}/docs/`
+---
+
+{show && (
+  <div class="sl-banner" data-pagefind-ignore>
+    {guide === 'server'
+      ? <p>These guides are for alpha.11, which isn’t out yet. The server downloads and some commands here don’t work before that. For alpha.10, use <a href={`${at}self-hosting.md`}>the older guide</a>.</p>
+      : <p>This guide is for alpha.11, which isn’t out yet, so your app may lack some of it. See also <a href={`${at}user-guide.md`}>the guide for alpha.10</a>.</p>}
+  </div>
+)}
+
+<style>
+  .sl-banner { padding: .7rem 1.25rem; background: #ff8a78; color: #1a1528; font-size: var(--sl-text-sm); line-height: 1.45; text-align: center; }
+  p { margin: 0 auto; max-width: 48rem; text-wrap: balance; }
+  a { color: inherit; font-weight: 650; }
+</style>

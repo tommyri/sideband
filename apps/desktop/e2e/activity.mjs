@@ -15,6 +15,11 @@ export async function checkActivity(page, url, member, openGeneral) {
     roomName: 'Green Room',
     startInVoice: false,
     openGame: 'Hades II',
+    openPrograms: [
+      { program: 'C:\\Games\\RuneLite\\RuneLite.exe', name: 'RuneLite', file: 'RuneLite.exe' },
+      { program: 'C:\\Dolphin\\Dolphin.exe', name: 'Dolphin', file: 'Dolphin.exe' },
+      { program: 'C:\\Firefox\\firefox.exe', name: 'Firefox', file: 'firefox.exe' },
+    ],
     extraServers: 2,
     secondIdentity: { username: 'jules', displayName: 'Jules', profileId: null },
     members: [
@@ -89,6 +94,8 @@ export async function checkActivity(page, url, member, openGeneral) {
   assert.equal(await settings.getByText('Playing now').count(), 0)
   await settings.getByRole('button', { name: 'Show Hades II again' }).click()
   await settings.getByText('Playing now').waitFor()
+
+  await addGame(page, settings, share, capture)
   await button('Close settings').click()
 
   // Others see the game, how long, and who else plays it.
@@ -115,4 +122,39 @@ export async function checkActivity(page, url, member, openGeneral) {
   await capture('join')
   await page.getByRole('menuitem', { name: 'Join Green Room' }).click()
   await page.locator('.call-identity').getByText('Green Room').waitFor()
+}
+
+/** A game that no store knows, by keyboard, and removed again. */
+async function addGame(page, settings, share, capture) {
+  const focused = (locator) => locator.and(page.locator(':focus')).waitFor()
+  const add = settings.getByRole('button', { name: 'Add a game…' })
+  await add.press('Enter')
+  await focused(settings.getByRole('heading', { name: 'Which one is your game?' }))
+  await capture('pick')
+  await settings.getByRole('button', { name: 'Cancel' }).click()
+  await focused(add)
+  await add.press('Enter')
+  await settings.getByRole('button', { name: /^RuneLite/ }).press('Enter')
+  const name = settings.getByLabel('Name of the game')
+  await focused(name)
+  assert.equal(await name.inputValue(), 'RuneLite')
+  await name.fill(' ')
+  assert.ok(await settings.getByRole('button', { name: 'Add game', exact: true }).isDisabled())
+  await name.fill('Old School RuneScape')
+  await settings.getByText('Playing Old School RuneScape').waitFor()
+  await capture('name')
+  await name.press('Enter')
+  await focused(add)
+  const now = settings.getByRole('region', { name: 'Playing now' })
+  await now.getByText('Old School RuneScape').waitFor()
+  await capture('added')
+  await settings.getByRole('button', { name: 'Remove Old School RuneScape' }).click()
+  await now.getByText('Hades II').waitFor()
+  await focused(add)
+  // It needs game sharing.
+  await share.click()
+  await add.waitFor({ state: 'detached' })
+  await share.click()
+  await settings.getByRole('button', { name: 'Share games' }).click()
+  await add.waitFor()
 }

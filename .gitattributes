@@ -9,6 +9,8 @@
 *.figcraft binary
 # Signed, so not one byte may change.
 *.sideband binary
+*.sideband-sounds binary
+*.zip binary
 *.png binary
 *.ico binary
 *.icns binary
