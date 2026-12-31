@@ -1098,6 +1098,12 @@ conversations, up to **99+**. A dot means there’s unread activity and the
 count is still unknown. Your own messages don’t count. When you read to the
 end of a conversation, its badge clears across your devices.
 
+The number on a server’s icon counts messages for you: mentions and unread
+direct messages. A red dot means there are other new messages. The dot at the
+bottom of the icon shows the connection. In Channels, a dot marks new
+messages and a number counts your mentions. A folded category shows the same
+for the channels inside it.
+
 Hover over a message or focus it in the history to reveal **Reply**. Open **More actions** (the
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.
@@ -1152,6 +1158,8 @@ doesn’t open your microphone, send an alert or save any changes.
 Below Sounds, use **Mute this server** or choose **All messages**,
 **Mentions only** or **None** for a conversation. Channels default to
 mentions. A server mute silences automatic alerts for that server.
+A muted server and a channel set to **None** show no dot for ordinary
+messages. Mentions still show their number.
 **Do not disturb** silences Sideband sounds, previews and desktop
 notifications and shows your presence as Do not disturb.
 

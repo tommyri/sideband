@@ -99,6 +99,48 @@ pub fn unread_conversations(state: &State) -> usize {
         .count()
 }
 
+/// What a server's icon says about its unread messages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServerMark {
+    /// Messages for the user: mentions in channels and unread direct messages.
+    pub for_you: u32,
+    /// Anything else that is new.
+    pub other: bool,
+}
+
+/// Sum up a server for its icon. `muted` channels only add their mentions;
+/// direct messages always count.
+#[must_use]
+pub fn server_mark(state: &State, muted: impl Fn(Id) -> bool) -> ServerMark {
+    let mentions = |id: &Id| state.read_states.get(id).map_or(0, |r| r.mention_count);
+    let mut mark = ServerMark::default();
+    for id in state.channels.keys() {
+        if !crate::authority::visible_conversation(state, *id) {
+            continue;
+        }
+        let count = mentions(id);
+        mark.for_you = mark.for_you.saturating_add(count);
+        mark.other |= count == 0 && !muted(*id) && is_unread(state, *id);
+    }
+    let own = state.own_user.as_ref().map(|u| &u.id);
+    for (id, dm) in &state.direct_messages {
+        if !own.is_some_and(|own| dm.member_ids.contains(own)) || !is_unread(state, *id) {
+            continue;
+        }
+        // Without a count, a dot says that something is there.
+        let count = unread_count(state, *id).unwrap_or_else(|| mentions(id));
+        mark.for_you = mark.for_you.saturating_add(count);
+        mark.other |= count == 0;
+    }
+    if state.direct_messages_next.is_some() {
+        match state.older_dm_unread {
+            Some(count) => mark.for_you = mark.for_you.saturating_add(count),
+            None => mark.other = true,
+        }
+    }
+    mark
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +256,66 @@ mod tests {
             );
         }
         assert_eq!(unread_conversations(&state), 2);
+    }
+
+    #[test]
+    fn a_server_counts_messages_for_you_and_keeps_muted_channels_quiet() {
+        let channel = Id::generate();
+        let mut state = state_with(channel, Some(message(2)));
+        let mark = |state: &State, muted| {
+            let mark = server_mark(state, |_| muted);
+            (mark.for_you, mark.other)
+        };
+        assert_eq!(mark(&state, false), (0, true), "ordinary messages");
+        assert_eq!(mark(&state, true), (0, false), "muted");
+        state.read_states.insert(
+            channel,
+            v1::ReadState {
+                last_read_message_id: message(1),
+                mention_count: 2,
+                ..Default::default()
+            },
+        );
+        assert_eq!(mark(&state, false), (2, false), "mentions");
+        assert_eq!(mark(&state, true), (2, false), "mentions while muted");
+
+        let (own, dm) = (Id::generate(), Id::generate());
+        state.own_user = Some(v1::User {
+            id: bytes(own),
+            ..Default::default()
+        });
+        state.direct_messages.insert(
+            dm,
+            v1::Channel {
+                id: bytes(dm),
+                kind: v1::ChannelKind::Dm.into(),
+                member_ids: vec![bytes(own), bytes(Id::generate())],
+                last_message_id: Some(message(2)),
+                effective_permissions: Some(ss_core::Permissions::DIRECT_MESSAGE.bits()),
+                ..Default::default()
+            },
+        );
+        assert_eq!(mark(&state, true), (2, true), "a server without DM counts");
+        state.server = Some(v1::ServerInfo {
+            features: vec![DM_UNREAD_COUNTS.into()],
+            ..Default::default()
+        });
+        state.unread_counted.insert(dm);
+        state.read_states.insert(
+            dm,
+            v1::ReadState {
+                unread_count: 3,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            mark(&state, true),
+            (5, false),
+            "direct messages always count"
+        );
+        state.direct_messages_next = Some(message(1));
+        assert_eq!(mark(&state, true), (5, true), "older ones are unknown");
+        state.older_dm_unread = Some(4);
+        assert_eq!(mark(&state, true), (9, false));
     }
 }
