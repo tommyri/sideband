@@ -1197,7 +1197,32 @@ mod tests {
         encoders.set_full_wanted(true);
         let after = run(&mut encoders, 1830..1860).await;
         assert!(after[0].keyframe);
-        assert!((14..=16).contains(&after.len()), "{}", after.len());
+    }
+
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn half_cadence_forwards_every_other_capture_and_resets_on_recovery() {
+        let mut config = EncoderConfig::new(Preset::Hd30);
+        config.low = LowRendition::Off;
+        let mut encoders = Encoders::open(&config).await.unwrap();
+        // Rate control can independently drop pictures on this high-motion
+        // pattern. Use a no-drop software sink to observe the cadence gate.
+        encoders.config.backend = Backend::Software;
+        encoders.config.frame_drops = moq_video::encode::FrameDrops::Never;
+        encoders.full = Sink::open(&encoders.config).await.unwrap();
+        encoders.set_full_wanted(false);
+        encoders.set_cadence_divisor(2);
+        encoders.set_full_wanted(true);
+        let after = run(&mut encoders, 1830..1860).await;
+        assert!(after[0].keyframe);
+        let timestamps: Vec<_> = after.iter().map(|frame| frame.timestamp).collect();
+        let expected: Vec<_> = (1830_u128..1860)
+            .step_by(2)
+            .map(|n| clock_48k(n * 1000 / 30 * 1000))
+            .collect();
+        assert_eq!(timestamps, expected);
+        encoders.set_cadence_divisor(1);
+        assert_eq!(run(&mut encoders, 1860..1870).await.len(), 10);
     }
 
     // The software encoder stands in for the full rendition; the low one is
