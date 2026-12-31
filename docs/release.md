@@ -16,7 +16,7 @@ approved the publication.
 | Version | the `version` input (mutable during development) | from the tag; must equal the `ss-server` crate version |
 | Tested | Frontend, dependency audit and platform CI in the release run | Frontend, dependency audit and platform CI in the release run |
 | Approval | For matched alphas, approve the `publish-alpha` job once in `desktop-release`. Development installers use two reviews in `desktop-release`. | `server-release` environment, before `publish` |
-| Secrets | The publication job uses the updater key in **Sign updater payloads**. The `desktop-signing` environment supplies Apple credentials to `macos-signing` and the Windows certificate to `windows-signing`. | none; `GITHUB_TOKEN` only |
+| Secrets | The publication job uses the updater key in **Sign updater payloads and DMG**. The `desktop-signing` environment supplies Apple credentials to `macos-signing` and the Windows certificate to `windows-signing`. | none; `GITHUB_TOKEN` only |
 | Overwrites | same-version assets are replaced; feeds never move backwards | an existing version tag or release fails unless `force` is set; `latest` only moves forward |
 | Provenance | `SHA256SUMS` per platform and a build provenance attestation for every asset | `SHA256SUMS` and attestations for the binaries and the image |
 
@@ -151,14 +151,14 @@ The `publish` job then, on a fresh runner:
 
 1. installs the locked Tauri CLI with `pnpm install --frozen-lockfile --ignore-scripts`,
    so no dependency code runs;
-2. **Sign updater payloads** is the only step given `TAURI_SIGNING_PRIVATE_KEY`.
-   It runs `tauri signer sign --app-version X.Y.Z` per payload with an
+2. **Sign updater payloads and DMG** is the only step given `TAURI_SIGNING_PRIVATE_KEY`.
+   It runs `tauri signer sign --app-version X.Y.Z` per file with an
    environment of just `PATH` and the key, then verifies each signature against
    `TAURI_UPDATER_PUBLIC_KEY`;
 3. **Verify and name release assets** checks every file against its
    `build-info.json` checksum (corruption between jobs; see below), checks each
    signature against the public key and the release version again, and writes the
-   per-platform `SHA256SUMS` and feeds;
+   per-platform `SHA256SUMS`, feeds and a `.minisig` file for each signed download;
 4. attests every asset with `actions/attest`, then uploads.
 
 **What the separate signing jobs do and do not protect.** They keep the keys
@@ -413,6 +413,14 @@ gh attestation verify ss-server-x86_64-unknown-linux-musl --repo tommyri/sideban
 gh attestation verify oci://ghcr.io/tommyri/sideband-server:0.1.0 --repo tommyri/sideband \
   --signer-workflow tommyri/sideband/.github/workflows/release-server.yml \
   --source-ref refs/tags/server-v0.1.0
+```
+
+After alpha.10, the Windows installers, the DMG and the updater archive also have
+a `.minisig` file, made with the updater key. Its public half is
+[`website/public/sideband.pub`](../website/public/sideband.pub):
+
+```sh
+minisign -Vm Sideband-0.1.0-macos-arm64.dmg -p sideband.pub
 ```
 
 Without `--signer-workflow` and `--source-ref`, `gh attestation verify` accepts

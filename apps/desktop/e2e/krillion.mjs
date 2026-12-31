@@ -7,6 +7,7 @@ import { after, before } from 'node:test'
 import { describe, test } from './shard.mjs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { noTouching } from './touching.mjs'
 import { createServer } from 'vite'
 import { makeAppFile } from '../../../scripts/app-file.mjs'
 
@@ -16,7 +17,7 @@ before(async () => {
   krillion = makeAppFile(folder, generateKeyPairSync('ed25519').privateKey).file
   vite = await createServer({ server: { port: 0, strictPort: false }, logLevel: 'error' })
   await vite.listen()
-  browser = await chromium.launch()
+  browser = noTouching(await chromium.launch())
 })
 after(async () => {
   await browser?.close()

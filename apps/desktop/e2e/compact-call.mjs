@@ -5,6 +5,7 @@ import { checkServerAccess } from './server-access.mjs'
 import { checkSyncServers } from './sync-servers.mjs'
 import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
+import { checkMemberAccess } from './member-access.mjs'
 import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
@@ -42,6 +43,7 @@ import assert from 'node:assert/strict'
 import { after, before } from 'node:test'
 import { test } from './shard.mjs'
 import { chromium } from 'playwright'
+import { noTouching } from './touching.mjs'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import {
@@ -93,7 +95,7 @@ const draft = 'I can bring the recorder.\nMeet you by the north entrance.'
 let browser, server
 before(async () => {
   server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
-  browser = await chromium.launch()
+  browser = noTouching(await chromium.launch())
 })
 after(async () => {
   try {
@@ -102,6 +104,17 @@ after(async () => {
     await server?.close()
   }
 })
+
+for (const viewport of [
+  { width: 380, height: 680 },
+  { width: 1440, height: 900 },
+])
+  test(`administrators remove a device and an account at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkMemberAccess(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
 
 for (const viewport of [
   { width: 760, height: 600 },
@@ -918,11 +931,20 @@ test('Sound switches save independently of previews, desktop alerts and channel 
     window.holdPreview = true
   })
   await page.keyboard.press('Enter')
-  await panel.getByText('Playing', { exact: true }).waitFor()
+  const width = () =>
+    page.locator('#sound-directMessage').evaluate((el) => el.previousElementSibling.offsetWidth)
+  const stop = button('Stop Direct messages')
+  await stop.waitFor()
+  const playing = await width()
+  assert.ok(await stop.evaluate((el) => el === document.activeElement))
   assert.equal(await page.evaluate(() => window.previewedSound), 'directMessage')
   assert.equal(await page.evaluate(() => window.savedNotifications), undefined)
-  await page.evaluate(() => window.finishPreview())
-  await page.locator('.sound-preview[aria-busy=true]').waitFor({ state: 'detached' })
+  await page.keyboard.press('Enter')
+  await listen.waitFor()
+  assert.equal(await width(), playing)
+  await page.evaluate(() => {
+    window.holdPreview = false
+  })
   assert.ok(await listen.evaluate((el) => el === document.activeElement))
   await save.click()
   await page.getByText('Changes saved').waitFor()
@@ -973,6 +995,117 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   await page.getByText(name + ' is removed.').waitFor()
   const install = button('Install a sound pack')
   assert.ok(await install.evaluate((el) => el === document.activeElement))
+  assert.deepEqual(errors, [])
+})
+
+test('A sound pack is made from files, down to a small window', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 820 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+  await page.addInitScript(() => {
+    window.soundLengths = { 'friday-stream.mp3': 21600, 'fanfare.mp3': 14.2 }
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await (await openDock(page)).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const button = (name) => settings.getByRole('button', { name, exact: true })
+  await button('Notifications').click()
+  await button('Make your own').click()
+  const title = settings.getByRole('heading', { name: 'Make a sound pack', exact: true })
+  await title.waitFor()
+  assert.ok(await title.evaluate((el) => el === document.activeElement))
+
+  const files = settings.getByLabel('Audio files')
+  const audio = (name) => ({ name, mimeType: 'audio/mpeg', buffer: Buffer.from('sound') })
+  await files.setInputFiles([audio('kicked.mp3'), audio('airhorn.mp3'), audio('old.wma')])
+  await settings.getByText('2 files need a look').waitFor()
+  assert.equal((await page.evaluate(() => window.soundPiece)).size, 4)
+  await button('Dismiss old.wma').click()
+  await settings.getByLabel('Use airhorn.mp3 for').selectOption({ label: 'Mentions' })
+  await settings.getByText('airhorn.mp3 · 0.8 s').waitFor()
+
+  // Drag the end of the box, then the box itself.
+  await button('Choose a file for Joined voice').click()
+  await files.setInputFiles([audio('fanfare.mp3')])
+  const wave = settings.locator('.wave').last()
+  await wave.scrollIntoViewIfNeeded()
+  const box = await wave.boundingBox()
+  const drag = async (from, to) => {
+    const at = (time) => box.x + (time / 14.2) * box.width
+    await page.mouse.move(at(from), box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(at(to), box.y + box.height / 2, { steps: 4 })
+    await page.mouse.up()
+  }
+  const near = async (start, end) => {
+    await page.waitForFunction(
+      ([start, end]) =>
+        window.cutSound.cue === 'join' &&
+        Math.abs(window.cutSound.start - start) < 0.15 &&
+        Math.abs(window.cutSound.end - end) < 0.15,
+      [start, end],
+    )
+  }
+  await near(0, 5)
+  await drag(5, 3)
+  await near(0, 3)
+  await drag(1.5, 7.5)
+  await near(6, 9)
+
+  // A file of hours has a close-up, also in the smallest window.
+  await button('Choose a file for Left voice').click()
+  await files.setInputFiles([audio('friday-stream.mp3')])
+  await button('Edit Left voice').click()
+  await page.setViewportSize({ width: 380, height: 600 })
+  await settings.getByText('Close-up, 20 seconds').waitFor()
+  await settings.getByLabel('Start', { exact: true }).fill('2:23:07.6')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => Math.abs(window.cutSound.start - 8587.6) < 0.01)
+  await button('Listen').scrollIntoViewIfNeeded()
+  await assertReachable(button('Listen'))
+  await button('Done').scrollIntoViewIfNeeded()
+  await assertReachable(button('Done'))
+  await assertReachable(button('Save and use'))
+  assert.ok(
+    await page
+      .locator('.sound-maker')
+      .evaluate((el) =>
+        [...el.querySelectorAll('.notification-body, fieldset, footer')].every(
+          (part) =>
+            part.scrollWidth <= part.clientWidth &&
+            part.getBoundingClientRect().right <=
+              el.closest('.settings-content').getBoundingClientRect().right,
+        ),
+      ),
+  )
+
+  await settings.getByLabel('Name', { exact: true }).fill('Basement Radio')
+  // The button to stop is as wide as the one to listen, at every size.
+  const same = async (listen, stop) => {
+    const { width } = await button(listen).boundingBox()
+    await button(listen).click()
+    assert.equal((await button(stop).boundingBox()).width, width)
+    await button(stop).click()
+    await button(listen).waitFor()
+  }
+  await page.evaluate(() => {
+    window.holdPreview = true
+  })
+  for (const width of [380, 1100]) {
+    await page.setViewportSize({ width, height: 600 })
+    await same('Preview Mentions', 'Stop Mentions')
+    await same('Listen', 'Stop')
+  }
+  await button('Share as file').click()
+  await settings.getByText('Saved. Send the file to anyone.').waitFor()
+  await button('Save and use').click()
+  await settings.getByText('Basement Radio is saved and in use.').waitFor()
+  assert.ok(await settings.getByRole('radio', { name: /^Basement Radio/ }).isChecked())
+  await page.waitForFunction(() => document.activeElement?.id === 'make-sound-pack')
+  await button('Change Basement Radio').waitFor()
   assert.deepEqual(errors, [])
 })
 

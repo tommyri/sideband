@@ -49,7 +49,7 @@ afterEach(cleanup)
 
 it('shows why the server removed this session, per server', () => {
   render(<ServerHome />)
-  emit('a', { kind: 'removed', banned: true, reason: 'Spamming the lobby' })
+  emit('a', { kind: 'removed', banned: true, reason: 'Spamming the lobby', byAdmin: null })
   emit('a', { kind: 'connection', status: { kind: 'disconnected' } })
   expect(screen.getByRole('alert')).toHaveTextContent(
     'You were banned from this server: Spamming the lobby',
@@ -60,6 +60,15 @@ it('shows why the server removed this session, per server', () => {
   act(() => useAppStore.getState().selectServer('a'))
   emit('a', { kind: 'connection', status: { kind: 'connected' } })
   expect(screen.queryByText(/banned/)).toBeNull()
+})
+
+it.each([
+  ['device', 'An administrator removed this device from your account on this server.'],
+  ['account', 'Your account on this server was deleted by an administrator.'],
+] as const)('says that an administrator removed the %s', (byAdmin, text) => {
+  render(<ServerHome />)
+  emit('a', { kind: 'removed', banned: false, reason: '', byAdmin })
+  expect(screen.getByRole('alert')).toHaveTextContent(text)
 })
 
 it('shows client notices such as a failed voice rejoin', () => {

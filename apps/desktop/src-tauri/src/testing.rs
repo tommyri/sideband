@@ -140,7 +140,7 @@ pub(crate) const REPORT_DIALOG: FileDialog = FileDialog {
     title: "Save problem report",
     filter: "Sideband report",
     extensions: &["zip"],
-    save_as: Some("Sideband report.zip"),
+    save_as: Some(std::borrow::Cow::Borrowed("Sideband report.zip")),
 };
 
 fn save_report(path: &Path, files: &[ExportFile]) -> Result<(), ApiError> {

@@ -36,6 +36,7 @@ mod search;
 mod second_start;
 mod server_apps;
 mod server_settings;
+mod sound_maker;
 mod sound_packs;
 mod state;
 mod stats;
@@ -109,6 +110,7 @@ pub fn run() {
         .manage(stream::Sharing::default())
         .manage(attachments::Downloads::default())
         .manage(file_dialog::Chosen::default())
+        .manage(sound_maker::Jobs::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -210,9 +212,22 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         notifications::save_notification_preferences,
         notifications::test_notification,
         notifications::preview_notification_sound,
+        notifications::stop_sound_preview,
         sound_packs::sound_packs,
         sound_packs::install_sound_pack,
         sound_packs::remove_sound_pack,
+        sound_maker::sound_file_piece,
+        sound_maker::stop_sound_file,
+        sound_maker::read_sound_file,
+        sound_maker::play_sound_file,
+        sound_maker::sound_draft,
+        sound_maker::name_sound_draft,
+        sound_maker::cut_sound,
+        sound_maker::clear_sound,
+        sound_maker::play_draft_sound,
+        sound_maker::discard_sound_draft,
+        sound_maker::save_sound_draft,
+        sound_maker::share_sound_draft,
         diagnostics::diagnostics_snapshot,
         diagnostics::diagnostics_history,
         diagnostics::diagnostics_selection,
@@ -275,6 +290,9 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         chat::open_chat_link,
         admin::invite_page,
         moderation_admin::get_moderation_page,
+        moderation_admin::get_member_devices,
+        moderation_admin::remove_member_device,
+        moderation_admin::delete_member,
         moderation_admin::moderate_member,
         moderation_admin::get_posting_status,
         server_settings::welcome_page,

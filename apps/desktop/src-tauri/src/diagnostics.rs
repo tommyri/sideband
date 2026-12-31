@@ -553,6 +553,7 @@ mod tests {
         d.observe(&ClientEvent::Removed {
             banned: false,
             signed_out: false,
+            cause: ss_client_core::v1::SignOutCause::Unspecified,
             reason: "private reason".into(),
         });
         let events = d.history.latest_events(d.started_ms, LOG_LIMIT);

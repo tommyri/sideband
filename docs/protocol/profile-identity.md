@@ -84,13 +84,18 @@ Only a profile session whose device is enrolled and not revoked may call
 these routes. Bot tokens and disabled or banned accounts get `401`. Every enrolled device of a
 membership is equally trusted, so any of them can remove any other.
 
+An administrator can list another member's active devices and remove one with
+[`RemoveMemberDevice`](../plan/02-protocol.md), except the only one: that would
+cancel every recovery grant and lock the account for good. The list has the
+times a device was added and last used. The server has no name for it.
+
 An operator can list the account's enrolled devices with
 `ss-server user devices --username NAME list` and revoke one with
 `ss-server user devices --username NAME revoke --id ID`. Supply
 `--data-dir PATH` before `list` or `revoke` when using a custom data
 directory. Live connections close within the 30-second session sweep.
 
-Either kind of revocation invalidates that device's sessions and keeps a
+Every kind of revocation invalidates that device's sessions and keeps a
 record of its revoked credential, so that key can never enroll again. The
 removal also advances the membership's
 [grant generation](#recovery-grant-generations). The membership and its

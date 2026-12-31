@@ -35,6 +35,10 @@ pub struct ModerationMember {
     pub can_kick: bool,
     /// Permission and hierarchy allow banning.
     pub can_ban: bool,
+    /// The caller may remove this member's devices and delete the account.
+    pub can_manage_account: bool,
+    /// Holds the administrator permission, which protects the account from deletion.
+    pub administrator: bool,
 }
 /// An active ban; expired and lifted entries are omitted.
 #[derive(Deserialize, Serialize, TS)]
@@ -125,6 +129,87 @@ pub async fn get_moderation_page(
     // Both DTOs deliberately share the same bounded public wire representation.
     serde_json::from_value(serde_json::to_value(page).map_err(|_| invalid("Invalid page"))?)
         .map_err(|_| invalid("Invalid page"))
+}
+/// One device that can sign in to a member's account. The server knows no name.
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+#[serde(rename_all = "camelCase")]
+pub struct ModerationDevice {
+    /// Device ULID.
+    pub id: String,
+    /// Decimal Unix milliseconds.
+    pub added_at: String,
+    /// Decimal Unix milliseconds; none when it is signed out.
+    pub last_used_at: Option<String>,
+    /// It is connected now.
+    pub connected: bool,
+}
+fn member_id(value: &str) -> Result<Id, ApiError> {
+    value.parse().map_err(|_| invalid("Invalid member"))
+}
+/// Lists the devices of another member, for an administrator.
+#[tauri::command]
+pub async fn get_member_devices(
+    state: State<'_, AppState>,
+    server_id: String,
+    user_id: String,
+) -> Result<Vec<ModerationDevice>, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let user = member_id(&user_id)?;
+    let devices = state
+        .client(&server)
+        .ok_or_else(|| invalid("Server is disconnected"))?
+        .member_devices(user)
+        .await
+        .map_err(api_error)?;
+    Ok(devices
+        .into_iter()
+        .map(|device| ModerationDevice {
+            id: device.id,
+            added_at: device.added_at,
+            last_used_at: device.last_used_at,
+            connected: device.connected,
+        })
+        .collect())
+}
+/// Removes a lost device from another member's account.
+#[tauri::command]
+pub async fn remove_member_device(
+    state: State<'_, AppState>,
+    server_id: String,
+    user_id: String,
+    device_id: String,
+) -> Result<(), ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let user = member_id(&user_id)?;
+    let device: Id = device_id.parse().map_err(|_| invalid("Invalid device"))?;
+    state
+        .client(&server)
+        .ok_or_else(|| invalid("Server is disconnected"))?
+        .remove_member_device(v1::RemoveMemberDevice {
+            user_id: user.as_bytes().to_vec().into(),
+            device_id: device.as_bytes().to_vec().into(),
+        })
+        .await
+        .map_err(api_error)
+}
+/// Deletes another member's account for good.
+#[tauri::command]
+pub async fn delete_member(
+    state: State<'_, AppState>,
+    server_id: String,
+    user_id: String,
+) -> Result<(), ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let user = member_id(&user_id)?;
+    state
+        .client(&server)
+        .ok_or_else(|| invalid("Server is disconnected"))?
+        .delete_member(v1::DeleteMember {
+            user_id: user.as_bytes().to_vec().into(),
+        })
+        .await
+        .map_err(api_error)
 }
 #[tauri::command]
 pub async fn moderate_member(

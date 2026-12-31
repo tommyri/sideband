@@ -15,14 +15,14 @@ sudo sideband-admin user list
 
 ## Someone lost their computer
 
-**They have another computer or a backup file of their profile:** they sign in with that, and remove the lost device in their own settings. You can also do it:
+**They have another computer or a backup file of their profile:** they sign in with that, and remove the lost device in their own settings. An administrator can also do it in the app: open **Server administration → Members**, choose **⋯** beside the person and then **Devices…**. The app never removes someone's only computer, because no backup would work after that. In the terminal:
 
 ```sh
 sudo sideband-admin user devices --username mika list
 sudo sideband-admin user devices --username mika revoke --id DEVICE
 ```
 
-**They have nothing left:** nobody can restore the account. Delete it and send them a new invitation. They can take the same name again.
+**They have nothing left:** nobody can restore the account. Delete it and send them a new invitation. They can take the same name again. In the app, choose **⋯ → Delete account…** in **Members**. In the terminal:
 
 ```sh
 sudo sideband-admin user delete --username mika
@@ -30,16 +30,19 @@ sudo sideband-admin user delete --username mika
 
 Deleting an account:
 
-- signs it out everywhere within 30 seconds, and removes its roles and room invitations,
+- signs it out everywhere, at once from the app and within 30 seconds from the terminal, and removes its roles and room invitations,
 - revokes the invitations it made,
 - **keeps its messages and files**, shown as "Deleted member",
-- deletes group conversations where nobody else is left.
+- deletes group conversations where nobody else is left,
+- ends its ban, so ban someone you want to keep out, and keep the account.
+
+The app doesn't delete an administrator's account until the role is taken away. The terminal does.
 
 The new account is a new member. It doesn't get the old one's roles or direct messages. If their app still has the server saved, they choose **Remove server** and join again.
 
 ## Someone may have stolen access
 
-End every session of the account, and remove the device that was stolen:
+Remove the stolen device in **Members → ⋯ → Devices…**. That also ends its sessions. To end every session of the account as well, use the terminal:
 
 ```sh
 sudo sideband-admin user sessions list --username mika
@@ -48,7 +51,7 @@ sudo sideband-admin user devices --username mika list
 sudo sideband-admin user devices --username mika revoke --id DEVICE
 ```
 
-**Do both.** Ending the sessions alone doesn't stop a device that still has the key: it signs in again. Connections close within 30 seconds.
+**Always remove the device.** Ending the sessions alone doesn't stop a device that still has the key: it signs in again. Connections close within 30 seconds.
 
 ## Kick, time out and ban
 

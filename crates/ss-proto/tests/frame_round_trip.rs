@@ -428,11 +428,20 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 64;
+    let which = selector % 66;
     if which == 0 {
         return None;
     }
-    let msg = if which == 63 {
+    let msg = if which == 65 {
+        client_envelope::Msg::DeleteMember(ss_proto::v1::DeleteMember {
+            user_id: sample.blob.clone(),
+        })
+    } else if which == 64 {
+        client_envelope::Msg::RemoveMemberDevice(ss_proto::v1::RemoveMemberDevice {
+            user_id: sample.blob.clone(),
+            device_id: sample.blob.clone(),
+        })
+    } else if which == 63 {
         client_envelope::Msg::UnpinMessage(ss_proto::v1::UnpinMessage {
             message_id: sample.blob.clone(),
         })

@@ -262,4 +262,16 @@ message SessionList {
 message SessionRevoked {
   // Human-readable reason. Not a stable token.
   string reason = 1;
+  // What ended the session, when an administrator did it on purpose.
+  SignOutCause cause = 2;
+}
+
+// Why the server ended a session, for the text the member sees.
+enum SignOutCause {
+  // A logout, an expiry or the operator.
+  SIGN_OUT_CAUSE_UNSPECIFIED = 0;
+  // An administrator removed this device from the account.
+  SIGN_OUT_CAUSE_DEVICE_REMOVED = 1;
+  // An administrator deleted the account.
+  SIGN_OUT_CAUSE_ACCOUNT_DELETED = 2;
 }

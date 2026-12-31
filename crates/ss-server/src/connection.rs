@@ -209,7 +209,7 @@ impl Server {
             pool: Arc::clone(&pool),
             auth,
             bots: Arc::clone(&bots),
-            sessions,
+            sessions: Arc::clone(&sessions),
             roles: Roles::new(Arc::clone(&perms)),
             dms: DirectMessages::new(Arc::clone(&perms), bus.clone()),
             channels: Channels::new(Arc::clone(&perms)),
@@ -236,6 +236,7 @@ impl Server {
                 Arc::clone(&perms),
                 Arc::clone(&registry),
                 Arc::clone(&voice),
+                Arc::clone(&sessions),
                 bots,
             ),
             files,
@@ -847,6 +848,7 @@ impl Server {
             Ok((None, false)) => Kick {
                 notice: event_frame(server_envelope::Msg::SessionRevoked(v1::SessionRevoked {
                     reason: "signed out: this session was ended".into(),
+                    ..Default::default()
                 })),
                 code: auth::CLOSE_SIGNED_OUT,
                 reason: b"signed out",
@@ -2130,7 +2132,7 @@ async fn handle(
         return Some(result);
     }
     if let Some(result) = server.moderation.dispatch(user, cause, msg).await {
-        if let Msg::BanUser(_) | Msg::UnbanUser(_) = msg
+        if let Msg::BanUser(_) | Msg::UnbanUser(_) | Msg::DeleteMember(_) = msg
             && result.is_ok()
         {
             server.apps.members_changed().await;

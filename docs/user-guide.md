@@ -443,7 +443,7 @@ While you share your screen, Sideband holds back its own alerts and message prev
 
 ### Sounds
 
-Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. Their volume is **Cue volume** in **Audio**.
+Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. **Stop** ends it early. Their volume is **Cue volume** in **Audio**.
 
 ### Change the sounds
 
@@ -455,7 +455,7 @@ Sideband comes with sounds called **Wood**. To hear others, install a sound pack
 
 Where a pack has no sound, you hear Wood. To go back, choose **Wood** and save. The bin beside a pack removes it.
 
-No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or [make your own](sound-packs.md).
+No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or choose **Make your own** and drop in some audio files. See [Make a sound pack](sound-packs.md).
 
 ## Apps
 
@@ -622,7 +622,7 @@ Select the server’s name above Channels and choose **Server administration**. 
 | **Server settings** | Name, icon, [who can join](#who-can-join) and limits on reactions | Manage server |
 | **Welcome page** | [What members see when they connect](#customize-welcome) | Manage server |
 | **Invites** | Make invitations and revoke them | Create invites |
-| **Members** | Kick, ban and unban | Kick members or Ban members |
+| **Members** | Kick, ban and unban, [remove a lost computer or delete an account](#remove-someones-computer-or-account) | Kick members or Ban members |
 | **Roles and permissions** | [Who can do what](#roles-and-moderation) | Manage roles or Manage channels |
 | **Manage channels** | [Create and arrange channels](#channels-and-rooms) | Manage channels |
 | **Emoji** | [Remove emoji and set limits](#manage-emoji) | Manage emoji |
@@ -731,6 +731,16 @@ In **Roles and permissions → Channels**, choose the channel and a role. Set ea
 ### Kick or ban someone
 
 Open the person’s profile and choose **Kick** or **Ban**. Someone who was kicked can come back. A ban lasts for a time you choose, or for good. **Server mute** turns off their microphone for everyone.
+
+### Remove someone’s computer or account
+
+Only administrators can do this, and never to themselves. Open **Server administration → Members** and choose **⋯** beside the person.
+
+**They lost a computer:** choose **Devices…** and **Remove** beside the lost one. It’s signed out straight away and can’t sign in to that account again. The server doesn’t know what the computers are called, so ask the person to connect with one they still have. That one shows **Connected now**.
+
+**It was their only computer:** you can’t remove it, because then not even a backup could open the account. If they have a backup, ask them to restore it on another computer and connect, and then remove the lost one. If they don’t, delete the account and invite them again.
+
+**Delete account…** can’t be undone. The person is signed out everywhere. Their messages and files stay, shown as from **Deleted member**. They can join again as a new member with the same username. To keep someone out, ban them instead, because deleting an account also ends its ban. Before you can delete an administrator’s account, take away their role.
 
 ### Time out someone
 

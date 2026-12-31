@@ -1,0 +1,289 @@
+.sound-maker strong,
+.maker-name {
+  font-weight: 600;
+}
+.sound-maker small {
+  display: block;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.sound-maker small[role='alert'] {
+  color: var(--alert);
+}
+.sound-maker,
+.sound-maker fieldset {
+  min-width: 0;
+}
+.sound-maker.settings-form h3 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 16px 0 4px;
+  color: var(--secondary);
+  font: inherit;
+  font-weight: 600;
+}
+.sound-maker.settings-form h3::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.maker-top,
+.maker-ask,
+.maker-row,
+.maker-edit-actions,
+.part-times,
+.part-times label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.maker-top {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.maker-names {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.maker-names label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 600;
+}
+.sound-maker :is(.maker-names, .part-times) input,
+.maker-row select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.maker-drop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--muted);
+  border-radius: 8px;
+}
+.maker-drop > svg {
+  flex: none;
+}
+.maker-drop > div,
+.maker-name {
+  flex: 1;
+  min-width: 0;
+}
+.maker-drop[data-over],
+.maker-sound[data-over] {
+  border-color: var(--mint);
+  background: var(--voice-tint);
+}
+.maker-sound {
+  border-radius: 8px;
+}
+.maker-waiting {
+  margin-top: 10px;
+  padding: 10px 12px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.maker-row {
+  min-height: 50px;
+}
+.maker-name {
+  overflow-wrap: anywhere;
+}
+.maker-sound .maker-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sound-maker .maker-row .button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.sound-maker .icon-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.sound-maker .maker-row .maker-play {
+  min-width: 108px;
+}
+.sound-maker .maker-listen {
+  min-width: 102px;
+}
+.sound-maker .button[data-playing],
+.sound-maker .icon-button[data-playing] {
+  color: var(--mint);
+  background: var(--voice-tint);
+  border-color: var(--mint);
+}
+.maker-row select {
+  flex: none;
+  width: 160px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.maker-edit {
+  margin: 2px 0 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.maker-edit-actions > :last-child {
+  margin-left: auto;
+}
+.wave {
+  position: relative;
+  height: 64px;
+  margin: 10px 0 8px;
+}
+.wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.wave-on {
+  fill: var(--mint);
+}
+.wave-off {
+  fill: var(--muted);
+}
+.wave-unread {
+  fill: var(--border);
+}
+.wave-part {
+  position: absolute;
+  inset-block: 0;
+  border: 2px solid var(--mint);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mint) 10%, transparent);
+  cursor: grab;
+  touch-action: none;
+}
+/* Wider than it looks, so that it is easy to grab. */
+.wave-edge {
+  position: absolute;
+  inset-block: 0;
+  left: -11px;
+  width: 20px;
+  border-radius: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.wave-edge + .wave-edge {
+  right: -11px;
+  left: auto;
+}
+.wave-edge::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 7px;
+  width: 6px;
+  height: 24px;
+  border-radius: 3px;
+  background: var(--mint);
+}
+.wave-whole {
+  height: 32px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+.wave-spot {
+  position: absolute;
+  inset-block: -3px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 3px;
+  background: var(--mint);
+  outline: 2px solid var(--canvas);
+}
+.wave-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.wave-ends progress {
+  width: 90px;
+  height: 6px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border);
+  appearance: none;
+}
+.wave-ends progress::-webkit-progress-bar {
+  background: none;
+}
+.wave-ends progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--mint);
+}
+.part-times {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.part-times label {
+  font-weight: 600;
+}
+.sound-maker .part-times input {
+  width: 72px;
+  height: 36px;
+  padding: 0 10px;
+}
+.sound-maker .part-times input[data-long] {
+  width: 96px;
+}
+.part-times input[aria-invalid] {
+  border-color: var(--alert);
+}
+.part-times > span {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.part-times > .maker-listen {
+  margin-left: auto;
+}
+@media (max-width: 560px) {
+  .maker-play > span,
+  .maker-drop :is(svg, small) {
+    display: none;
+  }
+  .sound-maker .maker-row .maker-play {
+    min-width: 0;
+    gap: 0;
+  }
+  .maker-drop {
+    padding: 10px 12px;
+  }
+  .maker-row select {
+    width: 118px;
+  }
+  .sound-maker .part-times input[data-long] {
+    width: 88px;
+  }
+}

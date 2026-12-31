@@ -258,7 +258,7 @@ async fn pick(window: &tauri::Window, save: bool) -> Result<Option<PathBuf>, Api
         },
         filter: "Sideband profile backup",
         extensions: &["sideband-backup"],
-        save_as: save.then_some("My profile.sideband-backup"),
+        save_as: save.then_some("My profile.sideband-backup".into()),
     }
     .pick(window)
     .await

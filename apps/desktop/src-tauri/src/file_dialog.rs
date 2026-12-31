@@ -2,6 +2,7 @@
 use crate::{state::lock, types::ApiError};
 use ss_client_core::attachments::MAX_FILE_BYTES;
 use std::{
+    borrow::Cow,
     io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -11,12 +12,11 @@ use tauri::{State, ipc::Response};
 #[cfg(target_os = "linux")]
 mod linux;
 
-#[derive(Clone, Copy)]
 pub(crate) struct FileDialog {
     pub title: &'static str,
     pub filter: &'static str,
     pub extensions: &'static [&'static str],
-    pub save_as: Option<&'static str>,
+    pub save_as: Option<Cow<'static, str>>,
 }
 
 impl FileDialog {
@@ -27,7 +27,7 @@ impl FileDialog {
             .set_title(self.title)
             .add_filter(self.filter, self.extensions);
         let file = if let Some(name) = self.save_as {
-            dialog.set_file_name(name).save_file().await
+            dialog.set_file_name(name.into_owned()).save_file().await
         } else {
             dialog.pick_file().await
         };

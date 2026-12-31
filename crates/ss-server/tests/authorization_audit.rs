@@ -407,6 +407,23 @@ const COMMANDS: &[(&str, Command)] = &[
         )]),
     ),
     (
+        "RemoveMemberDevice",
+        Command::Handled(&[(
+            "handlers/moderation.rs",
+            perms_and(&["ADMINISTRATOR"], &["can_act_on(", "seen_devices("]),
+        )]),
+    ),
+    (
+        "DeleteMember",
+        Command::Handled(&[(
+            "handlers/moderation.rs",
+            perms_and(
+                &["ADMINISTRATOR"],
+                &["can_act_on(", "is_administrator(target)"],
+            ),
+        )]),
+    ),
+    (
         "MoveUser",
         Command::Handled(&[(
             "handlers/moderation.rs",
@@ -799,6 +816,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/moderation/bans",
         perms_and(&["BAN_MEMBERS"], &["caller("]),
+    ),
+    (
+        "http/moderation_admin.rs",
+        "get",
+        "/api/v1/moderation/devices",
+        perms_and(&["ADMINISTRATOR"], &["caller("]),
     ),
     (
         "http/search.rs",

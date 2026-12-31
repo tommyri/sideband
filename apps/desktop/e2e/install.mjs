@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { after, before } from 'node:test'
 import { describe, test } from './shard.mjs'
 import { chromium } from 'playwright'
+import { noTouching } from './touching.mjs'
 import { createServer } from 'vite'
 import { chooseTool } from './administration.mjs'
 import { openDock } from './dock.mjs'
@@ -13,7 +14,7 @@ let browser, vite
 before(async () => {
   vite = await createServer({ server: { port: 0, strictPort: false }, logLevel: 'error' })
   await vite.listen()
-  browser = await chromium.launch()
+  browser = noTouching(await chromium.launch())
 })
 after(async () => {
   await browser?.close()

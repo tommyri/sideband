@@ -298,6 +298,17 @@ Run MR1–MR8 for [roles and permissions #208](https://github.com/tommyri/sideba
 | MR7 · Preview one channel | In **Channels**, choose a visible text channel and Mod, then allow Send messages. Check a member’s access before and after saving. Try Inherit and Deny. | The explanation identifies the decisive role. Only Save changes affects the connected member. Other channels keep their previous rules. |
 | MR8 · Concurrent edits | Change the same assignment or rule from two admin accounts. Save one, then try the other. Repeat with different targets. | The stale edit stays visible and cannot overwrite the newer change. Reload asks before discarding. Independent edits can save. |
 
+## Mac and Windows · remove a device and an account
+
+Use a test server where you are an administrator, and a test member on two computers.
+
+| Step | Do | Expect |
+|---|---|---|
+| MA1 · Remove a device | Open **Server administration → Members → ⋯ → Devices…** for the member. Close Sideband on one of the member’s computers and wait 10 seconds. Remove that device, then open Sideband there again. | The list shows which computer is connected. The removed computer can’t sign in to that account. The other one stays connected. |
+| MA2 · Remove a connected device | Pair the computer again and remove it while it’s connected. | It’s signed out at once and says that an administrator removed it. |
+| MA3 · The only device | Choose **Remove** for the last device. | Nothing is removed. The dialog explains how to use a backup and offers to delete the account. |
+| MA4 · Delete the account | Delete the member’s account while they’re connected and have written messages. | They’re told that an administrator deleted it. Everyone sees **Deleted member** on the old messages at once. A new invite lets them join with the same username. |
+
 ## Mac and Windows · adjust a friend’s voice
 
 For [live voice volume #193](https://github.com/tommyri/sideband/issues/193), have two friends talk while one shares sound. Repeat from a voice tile and from **Members** at 760 × 600 and desktop size.
@@ -669,6 +680,7 @@ Start on a Windows gaming PC. Use two accounts on separate computers with matchi
 | WS5 · Resize | Repeat at 760 × 600 and 1440 × 900, with 125% interface size and reduced motion. Move between monitors with different scales if available. | Channels stays beside the chat at 760 × 600. **Join voice**, Send, mute, pause and stop remain reachable. Video stays within its bounds as panels and alerts change. |
 | WS6 · Scrollbars and panel edges | On Windows and Mac, in dark and light, scroll a long chat, channel list and settings page. Hover and drag each scrollbar. Then hover the edge of Channels and Members, drag it, and reach it with Tab. | Scrollbars are slim pills without a track and grow a little under the pointer. Panel handles stay hidden until hover or focus. Dragging the channel list's scrollbar never resizes the panel. |
 | WS8 · Sound packs | Under **Settings → Notifications → Sounds**, install a TeamSpeak 3 pack and a Sideband pack. Preview, save and restart. In voice, mute, leave and have a moderator move, kick and ban a test account. Repeat a kick while in voice on another server. Remove the pack in use. | The file window shows both kinds of file. Every sound plays at about the volume of Wood, also after the restart. Kicked and banned play once each, and joining a room never waits for a sound. Removing goes back to Wood. |
+| WS9 · Sound pack maker | On Windows and Mac, choose **Make your own** under **Sounds**. Drop in an MP3, an M4A and a file that isn't audio. Drag the part to play and type its times. Add a recording of several hours while in voice, and use the part that is read. Close the app, open the draft again, share it as a file and install that on another computer. Save and use the pack, then change it. | Files land on the sound they're named after, and the wrong file says why it can't be used. The part you hear is the part in the box. Voice and the app stay smooth while the long file is read. The draft is still there. The shared file sounds the same on the other computer. |
 | WS7 · Pinned messages | On the Mac, pin a message in a text channel and one in a voice room’s chat, without joining voice. Keep the list open on Windows as a member without Manage messages. Edit one pinned message, delete the other, and restart the server. Jump to an old pinned message with an unsent draft. | Windows shows each change at once and offers no way to unpin. The edit shows, and the deleted message is gone. Pins are still there after the restart. The draft and voice stay as they were. |
 
 ## Run record

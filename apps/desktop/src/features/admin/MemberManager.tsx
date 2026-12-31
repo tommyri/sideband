@@ -1,12 +1,24 @@
 import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ModerationPage } from '../../lib/generated/ModerationPage'
 import { moderateMember, moderationPage } from './moderation'
 import { errorText } from '../chat/api'
 import { interrupted, interruption, useRetry, useWaiting, useWrite } from './useWrite'
 import './admin.css'
-type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
+import { Ellipsis } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { ActionMenu } from '../../components/ActionMenu'
+import { DeleteAccount, MemberDevices, type Person } from './MemberAccess'
+import '../profile/device-list.css'
+type Props = {
+  server: string
+  serverName: string
+  connected: boolean
+  permitted: boolean
+  openRoles: () => void
+  close: () => void
+}
 type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string; banned?: boolean }
 const done = {
   kick: (name: string) => `${name} was disconnected.`,
@@ -27,7 +39,7 @@ async function outcome(serverId: string, { kind, id, username, banned }: Target)
 export function MemberManager(props: Props) {
   return <MemberPanel key={`${props.server}:${props.permitted}`} {...props} />
 }
-function MemberPanel({ server, connected, permitted, close }: Props) {
+function MemberPanel({ server, serverName, connected, permitted, openRoles, close }: Props) {
   const { dateTime } = useTime()
   const date = (value: string | null) => {
     const ms = value === null ? NaN : Number(value)
@@ -47,6 +59,8 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [notice, setNotice] = useState('')
   const [target, setTarget] = useState<Target | null>(null)
   const [reason, setReason] = useState('')
+  const [devices, setDevices] = useState<Person>()
+  const [deleting, setDeleting] = useState<Person>()
   const [duration, setDuration] = useState('86400')
   const [confirmation, setConfirmation] = useState('')
   const [revision, setRevision] = useState(0)
@@ -161,6 +175,26 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       if (alive.current) setError(errorText(e))
     }
   }
+  const person = (m: ModerationPage['members'][number]): Person => ({
+    id: m.id,
+    name: m.name,
+    username: m.username,
+    banned: m.banned,
+    administrator: m.administrator,
+  })
+  // Back in the list, focus the menu that was used, or the news of what happened.
+  const said = useRef<HTMLParagraphElement>(null)
+  const opened = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    if (devices || deleting || !opened.current) return
+    document.getElementById(opened.current)?.focus({ preventScroll: true })
+    opened.current = undefined
+  }, [devices, deleting])
+  const open = (member: Person, show: (member: Person) => void) => {
+    opened.current = `member-actions-${member.id}`
+    setNotice('')
+    show(member)
+  }
   const blocked = loading || busy || paused || !permitted
   return (
     <AdminSurface
@@ -174,6 +208,18 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
     >
       {!permitted ? (
         <p role="alert">Connect with moderator permissions to manage members.</p>
+      ) : devices ? (
+        <MemberDevices
+          person={devices}
+          server={server}
+          serverName={serverName}
+          connected={connected}
+          back={() => setDevices(undefined)}
+          deleteAccount={() => {
+            setDeleting(devices)
+            setDevices(undefined)
+          }}
+        />
       ) : (
         <>
           <p>
@@ -251,7 +297,11 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
               </p>
             )
           )}
-          {notice && <p role="status">{notice}</p>}
+          {notice && (
+            <p role="status" ref={said} tabIndex={-1}>
+              {notice}
+            </p>
+          )}
           {connected && loading && <p role="status">Loading…</p>}
           {(!loading || !connected) && page && (
             <>
@@ -300,31 +350,50 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                           <td>{date(member.joinedAt)}</td>
                           <td>{date(member.lastSessionAt)}</td>
                           <td>
-                            <div className="channel-tools">
-                              <button
-                                className="button secondary"
-                                disabled={blocked || !!target || !member.canKick}
-                                onClick={() =>
-                                  select({ kind: 'kick', id: member.id, username: member.username })
-                                }
+                            {(member.canKick || member.canBan || member.canManageAccount) && (
+                              <ActionMenu
+                                triggerId={`member-actions-${member.id}`}
+                                label={`Actions for ${member.name}`}
+                                className="button secondary member-more"
+                                disabled={blocked || !!target}
+                                actions={[
+                                  {
+                                    label: 'Kick…',
+                                    hidden: !member.canKick,
+                                    onSelect: () =>
+                                      select({
+                                        kind: 'kick',
+                                        id: member.id,
+                                        username: member.username,
+                                      }),
+                                  },
+                                  {
+                                    label: 'Ban…',
+                                    hidden: !member.canBan,
+                                    onSelect: () =>
+                                      select({
+                                        kind: 'ban',
+                                        id: member.id,
+                                        username: member.username,
+                                        banned: member.banned,
+                                      }),
+                                  },
+                                  {
+                                    label: 'Devices…',
+                                    hidden: !member.canManageAccount,
+                                    divider: member.canKick || member.canBan,
+                                    onSelect: () => open(person(member), setDevices),
+                                  },
+                                  {
+                                    label: 'Delete account…',
+                                    hidden: !member.canManageAccount,
+                                    onSelect: () => open(person(member), setDeleting),
+                                  },
+                                ]}
                               >
-                                Kick
-                              </button>
-                              <button
-                                className="button primary danger"
-                                disabled={blocked || !!target || !member.canBan}
-                                onClick={() =>
-                                  select({
-                                    kind: 'ban',
-                                    id: member.id,
-                                    username: member.username,
-                                    banned: member.banned,
-                                  })
-                                }
-                              >
-                                Ban
-                              </button>
-                            </div>
+                                <Ellipsis size={18} aria-hidden />
+                              </ActionMenu>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -475,6 +544,27 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
             </form>
           )}
         </>
+      )}
+      {deleting && (
+        <DeleteAccount
+          person={deleting}
+          server={server}
+          connected={connected}
+          keep={() => setDeleting(undefined)}
+          openRoles={() => {
+            setDeleting(undefined)
+            openRoles()
+          }}
+          done={() => {
+            opened.current = undefined
+            flushSync(() => {
+              setNotice(`${deleting.name}’s account was deleted.`)
+              setDeleting(undefined)
+              reload()
+            })
+            said.current?.focus({ preventScroll: true })
+          }}
+        />
       )}
     </AdminSurface>
   )

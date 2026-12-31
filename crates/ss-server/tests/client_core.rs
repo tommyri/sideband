@@ -5066,3 +5066,6 @@ async fn text_stats_count_real_messages_replies_and_reactions() {
     assert!(owner.text_stats(0..33 * day).await.is_err());
     task.abort();
 }
+
+#[path = "client_core/accounts.rs"]
+mod accounts;

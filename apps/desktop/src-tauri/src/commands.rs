@@ -4,7 +4,7 @@ use crate::{
     profile::Chosen,
     state::AppState,
     types::{
-        ApiError, AppEvent, AppSnapshot, ApproveFingerprintInput, BridgeMessage,
+        AdminRemoval, ApiError, AppEvent, AppSnapshot, ApproveFingerprintInput, BridgeMessage,
         ClientEventPayload, ConnectInput, ConnectResult, ConnectionStatus, CreateChannelInput,
         DeviceRoutePayload, HistoryRequest, MicrophoneModePayload, SendMessageInput, ServerSummary,
         SpeakerStatsPayload, VoiceDevicePayload, VoiceStatsPayload,
@@ -12,7 +12,7 @@ use crate::{
 };
 use ss_client_core::{
     Client, ClientEvent, ConnectionState, Credentials, DeviceRoute, Error as ClientError,
-    VoiceDeviceState, VoiceStats,
+    VoiceDeviceState, VoiceStats, v1,
 };
 use ss_net::{
     Error as NetworkError,
@@ -167,9 +167,20 @@ fn event(event: ClientEvent) -> ClientEventPayload {
             status: status(&value),
         },
         ClientEvent::Notice(message) => ClientEventPayload::Notice { message },
-        ClientEvent::Removed { banned, reason, .. } => {
-            ClientEventPayload::Removed { banned, reason }
-        }
+        ClientEvent::Removed {
+            banned,
+            cause,
+            reason,
+            ..
+        } => ClientEventPayload::Removed {
+            banned,
+            by_admin: match cause {
+                v1::SignOutCause::DeviceRemoved => Some(AdminRemoval::Device),
+                v1::SignOutCause::AccountDeleted => Some(AdminRemoval::Account),
+                v1::SignOutCause::Unspecified => None,
+            },
+            reason,
+        },
         ClientEvent::KeyframeRequested { track, .. } => {
             ClientEventPayload::KeyframeRequested { track }
         }

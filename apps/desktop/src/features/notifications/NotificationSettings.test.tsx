@@ -99,11 +99,13 @@ it('previews every sound independently, including disabled sounds, without savin
     fireEvent.click(control)
     expect(control).not.toBeChecked()
     fireEvent.click(preview(label))
-    expect(invokeBridge).toHaveBeenLastCalledWith('preview_notification_sound', {
-      cue: key,
-      pack: null,
-    })
-    await waitFor(() => expect(preview(label)).toHaveAttribute('aria-busy', 'false'))
+    await waitFor(() =>
+      expect(invokeBridge).toHaveBeenLastCalledWith('preview_notification_sound', {
+        cue: key,
+        pack: null,
+      }),
+    )
+    await waitFor(() => expect(preview(label)).not.toHaveAttribute('data-playing'))
     expect(control).not.toBeChecked()
   }
   expect(invokeBridge).toHaveBeenCalledTimes(15)
@@ -116,6 +118,32 @@ it('previews every sound independently, including disabled sounds, without savin
       disabledSounds: sounds.map(([key]) => key).filter((key) => key !== 'mute'),
     },
   })
+})
+
+it('stops a preview, and lets another one take over', async () => {
+  const { unmount } = render(<NotificationSettings close={() => {}} />)
+  await waitFor(() => expect(toggle('Do not disturb')).toBeEnabled())
+  const calls: string[] = []
+  const finish: (() => void)[] = []
+  vi.mocked(invokeBridge).mockImplementation((command: string, args?: Record<string, unknown>) => {
+    calls.push(String(args?.cue ?? command))
+    if (command === 'stop_sound_preview') finish.pop()?.()
+    return command === 'preview_notification_sound'
+      ? new Promise<void>((resolve) => finish.push(resolve))
+      : Promise.resolve()
+  })
+  const stop = (label: string) => screen.getByRole('button', { name: 'Stop ' + label })
+  fireEvent.click(preview('Mentions'))
+  await waitFor(() => expect(calls).toEqual(['mention']))
+  fireEvent.click(preview('Mute'))
+  expect(preview('Mentions')).toBeEnabled()
+  await waitFor(() => expect(calls).toEqual(['mention', 'stop_sound_preview', 'mute']))
+  fireEvent.click(stop('Mute'))
+  expect(preview('Mute')).toHaveTextContent('Preview')
+  fireEvent.click(preview('Mute'))
+  await waitFor(() => expect(calls.slice(3)).toEqual(['stop_sound_preview', 'mute']))
+  unmount()
+  expect(calls.at(-1)).toBe('stop_sound_preview')
 })
 
 it('keeps previews quiet until Do not disturb is cleared and saved', async () => {
@@ -183,10 +211,12 @@ it('installs a pack at once, plays it in previews and uses it after saving', asy
   screen.getByText('Radio is installed. Listen below, then save to use it.')
   expect(screen.getAllByText('Plays the Wood sound')).toHaveLength(11)
   fireEvent.click(preview('Joined voice'))
-  expect(invokeBridge).toHaveBeenLastCalledWith('preview_notification_sound', {
-    cue: 'join',
-    pack: 'radio',
-  })
+  await waitFor(() =>
+    expect(invokeBridge).toHaveBeenLastCalledWith('preview_notification_sound', {
+      cue: 'join',
+      pack: 'radio',
+    }),
+  )
   fireEvent.click(saveButton())
   await screen.findByText('Changes saved')
   expect(invokeBridge).toHaveBeenLastCalledWith('save_notification_preferences', {

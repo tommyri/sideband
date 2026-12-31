@@ -271,6 +271,20 @@ impl MessageCache {
             message.pinned = pinned;
         }
     }
+    /// Replaces the author of every cached message by `user`, whose account
+    /// was deleted.
+    pub(super) fn author_deleted(&mut self, user: &v1::User) {
+        for message in [&mut self.recent, &mut self.history, &mut self.deleted]
+            .into_iter()
+            .flat_map(BTreeMap::values_mut)
+        {
+            if let Some(author) = &mut message.author
+                && author.id == user.id
+            {
+                author.clone_from(user);
+            }
+        }
+    }
     /// How many reaction events message `key` has had since it was cached
     /// (see [`MessageCache`]); 0 for none.
     pub fn reaction_revision(&self, key: Id) -> u32 {

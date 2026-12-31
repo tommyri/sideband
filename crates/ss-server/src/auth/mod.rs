@@ -11,10 +11,12 @@ pub(crate) mod server_password;
 mod token;
 
 pub use live::{CLOSE_SIGNED_OUT, Sessions, list_sessions, revoke_sessions};
+pub(crate) use live::{SIGNED_OUT, account_deleted_notice};
 pub use profile::{
     DeviceRemoval, MemberDevice, ProfileDevice, list_profile_devices, member_devices,
     remove_member_device, revoke_profile_device,
 };
+pub(crate) use profile::{revoke_device, seen_devices};
 
 /// The connection a session command arrived on. `bot` when `user` is a bot
 /// account, whose `session` is a bot token row.

@@ -25,6 +25,7 @@ bytes.workspace = true
 flate2.workspace = true
 parking_lot.workspace = true
 rtrb.workspace = true
+symphonia.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

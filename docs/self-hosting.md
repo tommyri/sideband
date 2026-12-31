@@ -204,6 +204,12 @@ no backup of their profile cannot sign in to their account again. Delete the
 account, then send them a new invite: they join with a new profile, and can
 take the same username.
 
+Administrators can do this in the app, in **Server administration → Members**:
+open **⋯** beside the member and choose **Delete account…**. The same menu has
+**Devices…**, which removes one lost computer and keeps the account. In the
+app, everyone who is connected sees the change at once. The command does the
+same from the server, also for an administrator's account:
+
 ```sh
 ss-server user delete --username mika --data-dir /var/lib/sideband
 ```
@@ -232,8 +238,8 @@ app keeps the old membership and the server declines it. They choose
 desktop app shows a deleted account's name on its old messages and leaves it
 out of the member list, mention suggestions and member pickers.
 
-Clients that are connected keep the old name in their member list until they
-reconnect. Restart the server to apply the change everywhere at once.
+After the command, clients that are connected keep the old name in their
+member list until they reconnect. Restart the server to apply the change everywhere at once.
 
 Bots are not deleted this way; revoke the token with `ss-server bot revoke`.
 

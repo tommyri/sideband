@@ -36,6 +36,7 @@ pub struct Moderation {
     perms: Arc<PermissionService>,
     registry: Arc<ConnectionRegistry>,
     voice: Arc<Voice>,
+    sessions: Arc<auth::Sessions>,
     /// A kick or ban ends a bot's event streams with its connections.
     bots: Arc<super::Bots>,
 }
@@ -48,12 +49,14 @@ impl Moderation {
         perms: Arc<PermissionService>,
         registry: Arc<ConnectionRegistry>,
         voice: Arc<Voice>,
+        sessions: Arc<auth::Sessions>,
         bots: Arc<super::Bots>,
     ) -> Self {
         Self {
             perms,
             registry,
             voice,
+            sessions,
             bots,
         }
     }
@@ -88,6 +91,12 @@ impl Moderation {
             v1::client_envelope::Msg::KickUser(command) => Some(self.kick(actor, command).await),
             v1::client_envelope::Msg::BanUser(command) => Some(self.ban(actor, command).await),
             v1::client_envelope::Msg::UnbanUser(command) => Some(self.unban(actor, command).await),
+            v1::client_envelope::Msg::RemoveMemberDevice(command) => {
+                Some(self.remove_device(actor, command).await)
+            }
+            v1::client_envelope::Msg::DeleteMember(command) => {
+                Some(self.delete_member(actor, command).await)
+            }
             v1::client_envelope::Msg::MoveUser(command) => {
                 Some(self.move_user(actor, cause, command).await)
             }
@@ -359,6 +368,97 @@ impl Moderation {
         Ok(empty())
     }
 
+    async fn remove_device(
+        &self,
+        actor: Id,
+        command: &v1::RemoveMemberDevice,
+    ) -> Result<CommandReply, Error> {
+        let device = required_id(&command.device_id, "device id must be 16 bytes")?;
+        let ended = {
+            // Roles change under this lock too, so the checks still hold at
+            // the commit.
+            let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::ADMINISTRATOR, "missing administrator")?;
+            let target = self.member(actor, &command.user_id).await?;
+            let mut tx = guard.begin().await.map_err(db::Error::from)?;
+            let devices = auth::seen_devices(&mut tx, target).await?;
+            if !devices.iter().any(|seen| seen.id == device) {
+                return Err(Error::NotFound("unknown device"));
+            }
+            if devices.len() == 1 {
+                return Err(Error::Invalid("this is the member's only device"));
+            }
+            let ended = auth::revoke_device(&mut tx, target, device)
+                .await
+                .map_err(|error| match error {
+                    auth::Error::Database(error) => Error::Database(error),
+                    _ => Error::NotFound("unknown device"),
+                })?;
+            audit(
+                &mut tx,
+                actor,
+                "user.device.remove",
+                "user",
+                Some(target),
+                "{}",
+            )
+            .await?;
+            tx.commit().await.map_err(db::Error::from)?;
+            ended
+        };
+        for session in ended {
+            self.sessions.end_removed_device(session);
+        }
+        Ok(empty())
+    }
+
+    async fn delete_member(
+        &self,
+        actor: Id,
+        command: &v1::DeleteMember,
+    ) -> Result<CommandReply, Error> {
+        let (target, removed, member) = {
+            let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::ADMINISTRATOR, "missing administrator")?;
+            let target = self.member(actor, &command.user_id).await?;
+            if self.perms.is_administrator(target) {
+                return Err(Error::Forbidden(
+                    "take away the administrator role before deleting this account",
+                ));
+            }
+            let mut tx = guard.begin().await.map_err(db::Error::from)?;
+            let user = users::get(&mut tx, target)
+                .await?
+                .ok_or(Error::NotFound("unknown user"))?;
+            let removed = delete_user(&mut tx, Some(actor), user).await?;
+            let member =
+                super::profile::member(&mut tx, &removed.user, self.registry.presence(target))
+                    .await?;
+            tx.commit().await.map_err(db::Error::from)?;
+            self.perms.reload().await?;
+            (target, removed, member)
+        };
+        tracing::info!(%actor, %target, "account deleted");
+        self.disconnect(
+            target,
+            &auth::account_deleted_notice(),
+            auth::CLOSE_SIGNED_OUT,
+            auth::SIGNED_OUT,
+        );
+        let mut events = vec![server_envelope::Msg::MemberUpdated(v1::MemberUpdated {
+            member: Some(member),
+        })];
+        events.extend(removed.invites.iter().map(|invite| {
+            server_envelope::Msg::InviteRevoked(v1::InviteRevoked {
+                invite: Some(wire_invite(invite, None)),
+            })
+        }));
+        Ok(CommandReply {
+            ack: ack::Result::Empty(v1::Empty {}),
+            events,
+        })
+    }
+
     fn may_move(&self, actor: Id, target: Id) -> Result<(), Error> {
         self.require(actor, Permissions::MOVE_MEMBERS, "missing move members")?;
         // Moving yourself is joining: clients send JoinVoice, which checks
@@ -591,6 +691,31 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
     let user = users::get_by_username(&mut tx, username)
         .await?
         .ok_or(Error::NotFound("unknown user"))?;
+    let removed = delete_user(&mut tx, None, user).await?;
+    tx.commit().await.map_err(db::Error::from)?;
+    Ok(DeletedAccount {
+        id: removed.user.id,
+        sessions: removed.sessions,
+        invites: removed.invites.len(),
+        groups: removed.groups,
+    })
+}
+
+struct Removed {
+    /// The tombstone.
+    user: db::User,
+    sessions: u64,
+    invites: Vec<db::Invite>,
+    groups: usize,
+}
+
+/// [`delete_account`] inside the caller's transaction. `actor` is the
+/// administrator who asked, or `None` for the operator.
+async fn delete_user(
+    tx: &mut sqlx::SqliteConnection,
+    actor: Option<Id>,
+    user: db::User,
+) -> Result<Removed, Error> {
     if user.deleted_at.is_some() {
         return Err(Error::Invalid("account is already deleted"));
     }
@@ -601,7 +726,7 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
     }
     let now = Timestamp::now();
     // Sessions reference profile devices, so they go before the membership.
-    let sessions = db::sessions::delete_for_user(&mut tx, user.id).await?;
+    let sessions = db::sessions::delete_for_user(tx, user.id).await?;
     for statement in [
         // Cascades to profile_devices, profile_sync_copies and profile_stats_parts.
         "DELETE FROM profile_memberships WHERE user_id = ?",
@@ -619,23 +744,28 @@ pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAc
             .await
             .map_err(db::Error::from)?;
     }
-    crate::apps::change::forget_member(&mut tx, user.id).await?;
-    let invites = invites::revoke_by_creator(&mut tx, user.id, now)
-        .await?
-        .len();
-    users::tombstone(&mut tx, user.id, now).await?;
+    crate::apps::change::forget_member(tx, user.id).await?;
+    let invites = invites::revoke_by_creator(tx, user.id, now).await?;
+    let gone = users::tombstone(tx, user.id, now).await?;
     // After the tombstone, which is what stops this account from counting.
-    let groups = channels::delete_empty_groups_of(&mut tx, user.id, now).await?;
-    system_audit(
-        &mut tx,
-        "user.delete",
-        Some(user.id),
-        &serde_json::json!({ "username": user.username }).to_string(),
-    )
-    .await?;
-    tx.commit().await.map_err(db::Error::from)?;
-    Ok(DeletedAccount {
-        id: user.id,
+    let groups = channels::delete_empty_groups_of(tx, user.id, now).await?;
+    let details = serde_json::json!({ "username": user.username }).to_string();
+    match actor {
+        None => system_audit(tx, "user.delete", Some(user.id), &details).await?,
+        Some(actor) => {
+            audit(
+                &mut *tx,
+                actor,
+                "user.delete",
+                "user",
+                Some(user.id),
+                &details,
+            )
+            .await?;
+        }
+    }
+    Ok(Removed {
+        user: gone,
         sessions,
         invites,
         groups,

@@ -106,6 +106,8 @@ message ClientEnvelope {
     DeleteApp delete_app = 75;
     PinMessage pin_message = 76;
     UnpinMessage unpin_message = 77;
+    RemoveMemberDevice remove_member_device = 78;
+    DeleteMember delete_member = 79;
   }
 }
 

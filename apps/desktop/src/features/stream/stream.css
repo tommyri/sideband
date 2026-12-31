@@ -91,7 +91,7 @@
   margin: 10px 0 16px;
 }
 .stream-tabs {
-  margin-top: 5px;
+  margin-top: 8px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 4px;
 }
@@ -320,10 +320,7 @@
     display: none;
   }
   .stream-picker .stream-preview {
-    height: clamp(52px, calc(100dvh - 428px), 80px);
-  }
-  .stream-picker .stream-tabs {
-    margin-top: 0;
+    height: clamp(52px, calc(100dvh - 436px), 80px);
   }
 }
 .stream-picker footer input[type='checkbox'] {
