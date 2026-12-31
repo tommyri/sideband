@@ -2,7 +2,7 @@ import { unreadBadge } from '../dm/model'
 import { unreadText } from './unread'
 
 /**
- * The dot and mention count inside a button. A button with its own label never
+ * The mention count, or a dot for other new messages, inside a button. A button with its own label never
  * reads its contents out, so name `id` in its `aria-describedby`.
  */
 export function UnreadMark({
@@ -16,7 +16,7 @@ export function UnreadMark({
 }) {
   return (
     <>
-      {unread && <span className="unread-marker" aria-hidden="true" />}
+      {unread && !mentions && <span className="unread-marker" aria-hidden="true" />}
       {mentions > 0 && (
         <span className="unread-count" aria-hidden="true">
           {unreadBadge(mentions)}

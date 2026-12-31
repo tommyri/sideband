@@ -23,7 +23,9 @@ import { hasUploadDraft } from '../chat/useUploads'
 import { RoomPreview } from './RoomPreview'
 import { MemberAccess } from './memberAccess'
 import { UnreadMark } from './UnreadMark'
-import { unreadIn } from './unread'
+import { marked, unreadIn } from './unread'
+import { usePreferences } from '../notifications/api'
+import { isMuted } from '../notifications/model'
 import { PanelButtons, WorkspacePanel, type PanelKind } from './WorkspacePanel'
 import { PanelDivider } from './PanelDivider'
 import { readPanelWidth } from './panelWidth'
@@ -82,6 +84,7 @@ import { ServerNotices } from '../onboarding/ServerNotices'
 export function ChannelWorkspace({ server }: { server: string }) {
   useStreamPolling(server)
   const view = useVoiceStore((s) => s.views[server])
+  const preferences = usePreferences()
   const selected = useVoiceStore((s) => s.selected[server])
   const select = useVoiceStore((s) => s.select)
   const busy = useVoiceStore((s) => s.busy)
@@ -528,7 +531,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
       ? () => administer('invites')
       : undefined
   // The folded list still says that something in it is new.
-  const waiting = !channelsOpen && (unread !== 0 || view.channels.some((c) => c.unread))
+  const rows = marked(view.channels, (channel) => isMuted(preferences, server, channel))
+  const waiting = !channelsOpen && (unread !== 0 || rows.some((c) => c.unread || c.mentions))
   const channelToggle = (drawer || isCollapsed) && (
     <button
       ref={channelsButton}
@@ -738,11 +742,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
               <h3 className="channels-label">Channels</h3>
               {/* The native view supplies the visible tree in server order.
                 Categories are top-level and cannot contain other categories. */}
-              {view.channels.map((channel) => {
+              {rows.map((channel) => {
                 if (channel.parentId && collapsed.has(channel.parentId)) return null
                 const participants = participantsByRoom.get(channel.id) ?? []
                 // A folded category speaks for the channels it hides.
-                const folded = collapsed.has(channel.id) && unreadIn(view.channels, channel.id)
+                const folded = collapsed.has(channel.id) && unreadIn(rows, channel.id)
                 const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
                 return (
                   <div
@@ -1014,7 +1018,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                   resumeDraft={
                     chatBeside && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))
                   }
-                  unread={current?.unread}
+                  unread={rows.find((c) => c.id === current?.id)?.unread}
                   mentions={current?.mentions}
                 >
                   {current?.canManageRoom && !currentDm && (

@@ -62,12 +62,15 @@
   color: var(--secondary);
   font-weight: 500;
 }
-.live-workspace .live-channel:is(.selected, :has(.unread-marker)) {
+.live-workspace .live-channel:is(.selected, :has(.unread-marker, .unread-count)) {
   color: var(--text);
 }
-:is(.live-channel, .live-category) .unread-marker,
-.live-category .unread-count:first-of-type {
+:is(.live-channel, .live-category) :is(.unread-marker, .unread-count) {
   margin-left: auto;
+}
+/* In line with the markers of the channels. */
+.live-category :is(.unread-marker, .unread-count) {
+  margin-right: 6px;
 }
 .live-workspace .live-channel .room-speaker {
   color: inherit;

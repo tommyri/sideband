@@ -7,6 +7,13 @@ import { DefaultProfileDialog } from '../features/onboarding/ServerProfiles'
 import { serverName } from '../lib/serverName'
 import { stopLaunch } from '../features/startup/launch'
 import { ServerMark } from './ServerIdentity'
+import { unreadBadge } from '../features/dm/model'
+import type { ServerSummary } from '../lib/generated/ServerSummary'
+
+function railText(server: ServerSummary) {
+  if (!server.unread) return server.otherUnread ? 'Unread messages' : ''
+  return `${server.unread} ${server.unread === 1 ? 'message' : 'messages'} for you`
+}
 
 export function ServerRail() {
   const servers = useAppStore((state) => state.servers)
@@ -58,16 +65,15 @@ export function ServerRail() {
               }
             />
             <span className={`status-dot ${server.status.kind}`} />
-            {server.unread > 0 && (
+            {server.unread > 0 ? (
               <span className="rail-unread" aria-hidden="true">
-                {server.unread}
+                {unreadBadge(server.unread)}
               </span>
+            ) : (
+              server.otherUnread && <span className="unread-marker" aria-hidden="true" />
             )}
             <span id={'server-state-' + server.id} hidden>
-              {server.status.kind +
-                (server.unread > 0
-                  ? `, ${server.unread} unread ${server.unread === 1 ? 'conversation' : 'conversations'}`
-                  : '')}
+              {[server.status.kind, railText(server)].filter(Boolean).join(', ')}
             </span>
           </ActionMenu>
         ))}

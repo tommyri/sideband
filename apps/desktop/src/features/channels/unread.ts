@@ -7,6 +7,13 @@ export function unreadText(unread: boolean, mentions: number) {
   return parts.join(', ')
 }
 
+/** The channels as they are marked: a muted one shows only its mentions. */
+export function marked(channels: ChannelView[], muted: (channel: string) => boolean) {
+  return channels.map((channel) =>
+    channel.unread && muted(channel.id) ? { ...channel, unread: false } : channel,
+  )
+}
+
 /** The unread state of every channel in a category. */
 export function unreadIn(channels: ChannelView[], category: string) {
   const inside = channels.filter((channel) => channel.parentId === category)

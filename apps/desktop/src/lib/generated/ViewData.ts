@@ -10,4 +10,12 @@ import type { ParticipantView } from "./ParticipantView";
 import type { ServerAppearance } from "./ServerAppearance";
 import type { ServerRights } from "./ServerRights";
 
-export type ViewData = { "kind": "permissions", rights: ServerRights, } | { "kind": "status", status: ConnectionStatus, appearance?: ServerAppearance, } | { "kind": "unread", total: number, badges: Array<ConversationBadge>, appChats: Array<ConversationBadge>, } | { "kind": "channels", channels: Array<ChannelView>, dms: Array<DmView>, more: boolean, olderDmUnread?: number, } | { "kind": "members", members: Array<MemberView>, identity: ConnectedIdentity | null, } | { "kind": "call", participants: Array<ParticipantView>, active: ActiveVoiceView | null, };
+export type ViewData = { "kind": "permissions", rights: ServerRights, } | { "kind": "status", status: ConnectionStatus, appearance?: ServerAppearance, } | { "kind": "unread", 
+/**
+ * Mentions and direct messages, as on the server's icon.
+ */
+total: number, 
+/**
+ * Other new messages, outside muted channels.
+ */
+other: boolean, badges: Array<ConversationBadge>, appChats: Array<ConversationBadge>, } | { "kind": "channels", channels: Array<ChannelView>, dms: Array<DmView>, more: boolean, olderDmUnread?: number, } | { "kind": "members", members: Array<MemberView>, identity: ConnectedIdentity | null, } | { "kind": "call", participants: Array<ParticipantView>, active: ActiveVoiceView | null, };

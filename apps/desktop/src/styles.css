@@ -1210,10 +1210,11 @@ textarea:focus-visible {
 }
 .rail-unread {
   position: absolute;
-  bottom: -3px;
-  right: -3px;
+  top: -4px;
+  right: -4px;
   background: var(--unread);
   color: var(--on-unread);
+  box-shadow: 0 0 0 2px var(--rail);
   font-size: 10px;
   /* A circle for one or two digits; it only widens from three. */
   min-width: 18px;
@@ -1222,6 +1223,14 @@ textarea:focus-visible {
   line-height: 18px;
   text-align: center;
   border-radius: 9px;
+}
+.server-button > .unread-marker {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--rail);
 }
 .status-dot.disconnected,
 .status-dot.failed {

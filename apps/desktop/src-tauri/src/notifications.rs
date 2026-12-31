@@ -216,6 +216,17 @@ fn update_badge(app: &AppHandle, server: &str, store: &StateStore) {
     }
 }
 
+/// What the icon of `server` shows, with the member's muted channels quiet.
+pub(crate) fn server_mark(
+    state: &ss_client_core::State,
+    server: &ss_net::pins::ServerId,
+    prefs: &Preferences,
+) -> ss_client_core::unread::ServerMark {
+    ss_client_core::unread::server_mark(state, |channel| {
+        prefs.muted(server.as_str(), &channel.to_string())
+    })
+}
+
 /// The picture for a badge on the Windows taskbar: its number, or "9+".
 #[cfg(any(windows, test))]
 fn taskbar_icon(badge: Option<i64>) -> Option<tauri::image::Image<'static>> {
