@@ -28,8 +28,10 @@ for (const [system, endings] of [['windows-x64', ['-setup.exe', '.msi']], ['maco
     const bytes = download(name)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     if (info.artifacts.find((item) => item.file === name)?.sha256 !== sha256) throw new Error(`Wrong checksum: ${name}`)
-    // Only the files that the app updates itself with have a signature.
-    const signature = info.updater.find((item) => item.file.endsWith(ending))?.signature
+    // Alpha.10 has no .minisig files, and its .dmg isn't signed. Later versions must have them all.
+    const signature = version === '0.1.4-alpha.10'
+      ? info.updater.find((item) => item.file.endsWith(ending))?.signature
+      : download(`${name}.minisig`).toString('base64')
     if (signature) verifyUpdaterSignature({ bytes, signature, publicKey, version })
     files.push({ name, size: bytes.length, sha256, signature: signature && Buffer.from(signature, 'base64').toString() })
   }

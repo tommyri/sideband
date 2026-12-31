@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -235,6 +235,36 @@ test('assets have stable platform-specific names and reject corrupt or mismatche
   await assert.rejects(prepareAssets(input, output, '0.0.2', commit), /identity/)
   await writeFile(path.join(pkg, 'installer.exe'), 'corrupt')
   await assert.rejects(prepareAssets(input, output, '0.0.1', commit), /checksum/)
+})
+
+test('a Mac DMG is signed with the updater files, and every signature is published for minisign', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'sideband-dmg-test-'))
+  const input = path.join(root, 'input'), pkg = path.join(input, 'mac'), output = path.join(root, 'output')
+  await mkdir(pkg, { recursive: true })
+  const names = ['a.app.tar.gz', 'a.app.zip', 'a.dmg'], artifacts = []
+  for (const file of names) {
+    await writeFile(path.join(pkg, file), file)
+    artifacts.push({ file, bytes: file.length, sha256: createHash('sha256').update(file).digest('hex') })
+  }
+  await writeFile(path.join(pkg, 'INSTALL.md'), 'Instructions')
+  await writeFile(path.join(pkg, 'build-info.json'), JSON.stringify({ version: '0.0.1', commit, target: 'aarch64-apple-darwin', dirty: false, profile: 'release', origin: 'github-actions', artifacts, updater: [{ file: 'a.app.tar.gz' }] }))
+  const key = signer(), dmg = path.join(pkg, 'a.dmg')
+  const run = async (command, args) => writeFile(args.at(-1) + '.sig', key.sign(await readFile(args.at(-1)), '0.0.1'))
+  const env = { TAURI_SIGNING_PRIVATE_KEY: 'private', TAURI_UPDATER_PUBLIC_KEY: key.publicKey }
+  assert.equal(await signUpdaters({ input, version: '0.0.1', env, cli: '/cli/tauri.js', run }), 2)
+  const stage = () => prepareAssets(input, output, '0.0.1', commit, 'owner/repo', undefined, key.publicKey)
+  const files = await stage()
+  const name = 'Sideband-0.0.1-macos-arm64'
+  assert.deepEqual(files.map((file) => path.basename(file)).filter((file) => file.endsWith('.minisig')).sort(), [`${name}.app.tar.gz.minisig`, `${name}.dmg.minisig`])
+  const signature = await readFile(path.join(output, `${name}.dmg.minisig`))
+  verifyUpdaterSignature({ bytes: await readFile(path.join(output, `${name}.dmg`)), signature: signature.toString('base64'), publicKey: key.publicKey, version: '0.0.1' })
+  const feed = JSON.parse(await readFile(path.join(output, 'aarch64-apple-darwin.json'), 'utf8'))
+  assert.deepEqual(Object.keys(feed.platforms), ['darwin-aarch64'])
+  assert.match(feed.platforms['darwin-aarch64'].url, /\.app\.tar\.gz$/)
+  await writeFile(dmg + '.sig', key.sign('another file', '0.0.1'))
+  await assert.rejects(stage(), /does not verify/)
+  await rm(dmg + '.sig')
+  await assert.rejects(stage(), /Missing signature for a\.dmg/)
 })
 
 test('same-version publication moves the tag, edits the prerelease and clobbers only supplied assets', () => {

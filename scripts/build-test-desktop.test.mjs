@@ -549,7 +549,7 @@ test('alpha builds run before one protected job publishes the image, installers 
   assert.match(desktop, /!inputs\.alpha/)
   assert.doesNotMatch(desktop, /packages: write/)
   const steps = desktop.split('steps: &publish-steps')[1]
-  const order = ['Sign updater payloads', 'Verify and name release assets', 'Publish versioned alpha image', 'Attest image', 'Publish installers and update feeds']
+  const order = ['Sign updater payloads and DMG', 'Verify and name release assets', 'Publish versioned alpha image', 'Attest image', 'Publish installers and update feeds']
   const indices = order.map(name => steps.indexOf(`name: ${name}\n`))
   assert(indices.every((n, i) => n >= 0 && (i === 0 || n > indices[i - 1])))
 })
