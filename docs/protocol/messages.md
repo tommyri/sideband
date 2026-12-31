@@ -21,7 +21,7 @@ connection lifecycle, limits and REST are in the
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`RemoveMemberDevice`](#removememberdevice), [`DeleteMember`](#deletemember), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
-- [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
+- [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`PlaybackSample`](#playbacksample), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
 ## apps.proto
 
@@ -2441,6 +2441,7 @@ Subscribe to a video or screen track. Audio is auto-subscribed.
 | `max_height` | 3 | `uint32` |  | Apply the viewer's limit before routing the first group on resume. Zero leaves that dimension unrestricted, as in SetPreferredQuality. |
 | `max_fps` | 4 | `uint32` |  |  |
 | `prefer_full` | 5 | `bool` |  | Delay automatic reduction until repeated congestion. |
+| `tile` | 6 | `bool` |  | Preserve the initial tile priority even when limits are unrestricted. |
 
 ### `UnsubscribeTrack`
 
@@ -2469,6 +2470,25 @@ Preferred quality for adaptation by the publisher; the server never transcodes.
 | `max_height` | 2 | `uint32` |  | Maximum frame height in pixels. |
 | `max_fps` | 3 | `uint32` |  | Maximum frames per second. |
 | `prefer_full` | 4 | `bool` |  | Delay automatic reduction until repeated congestion. |
+| `tile` | 5 | `bool` |  | A thumbnail or grid tile competes below a focused view. |
+| `sample` | 6 | [`PlaybackSample`](#playbacksample) |  | Optional one-second sample. A report alone never changes quality limits. |
+
+### `PlaybackSample`
+
+Local deltas only. No wall clock, mute state or audio settings.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `media_id` | 1 | `uint32` |  |  |
+| `sequence` | 2 | `uint64` |  |  |
+| `received_bytes` | 3 | `uint32` |  |  |
+| `decoded` | 4 | `uint32` |  |  |
+| `submitted` | 5 | `uint32` |  |  |
+| `late_drops` | 6 | `uint32` |  |  |
+| `queued` | 7 | `uint32` |  |  |
+| `groups` | 8 | `uint32` |  |  |
+| `interval_ms` | 9 | `uint32` |  |  |
+| `visible` | 10 | `bool` |  |  |
 
 ### `StartStream`
 
@@ -2531,6 +2551,9 @@ whenever a rendition gains its first subscriber or loses its last.
 |---|---|---|---|---|
 | `track_id` | 1 | `uint32` |  | Published video or screen track. |
 | `renditions` | 2 | [`RenditionStats`](#renditionstats) | `repeated` | One entry per announced rendition, full first. |
+| `media_id` | 3 | `uint32` |  | Retired routes cannot wake a replacement publisher. |
+| `revision` | 4 | `uint64` |  |  |
+| `full_probes` | 5 | `uint32` |  | Includes reserved probes awaiting their first full group. |
 
 ### `RenditionStats`
 

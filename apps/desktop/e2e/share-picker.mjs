@@ -20,6 +20,9 @@ export async function openPicker(page, images = []) {
     window.startedShares = []
     window.placements = {}
     let share = null
+    window.setShareMetrics = (viewers, fps, bitrate) => {
+      Object.assign(share, { viewers, fps, bitrate })
+    }
     window.minimizeSource = () => {
       if (share.state === 'sharing') {
         share.id += '+'
@@ -278,6 +281,17 @@ export async function checkLiveQuality(page, url) {
   await page.getByText('2 watching').waitFor()
   const panel = page.getByRole('dialog', { name: 'Share details' })
   const row = panel.locator('.share-actions')
+  const changeSource = panel.getByRole('button', { name: 'Change source' })
+  await changeSource.focus()
+  await page.evaluate(() => window.setShareMetrics(0, 30, 7800000))
+  await panel.getByText('Idle', { exact: true }).waitFor()
+  await panel.getByText('LIVE · 0 watching').waitFor()
+  assert.equal(await panel.getByText(/Mb\/s/).count(), 0)
+  await page.evaluate(() => window.setShareMetrics(1, 0, 0))
+  await panel.getByText('Measuring…', { exact: true }).waitFor()
+  await page.evaluate(() => window.setShareMetrics(2, 30, 7800000))
+  await panel.getByText('30 FPS · 7.8 Mb/s').waitFor()
+  assert.ok(await changeSource.evaluate((el) => el === document.activeElement))
   const liveActions = await row.getByRole('button').evaluateAll((buttons) =>
     buttons.map((b) => ({
       ...b.getBoundingClientRect().toJSON(),

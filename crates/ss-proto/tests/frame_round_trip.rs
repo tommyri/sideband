@@ -618,6 +618,7 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             avatar_attachment_id: opt_blob(sample),
         }),
         29 => client_envelope::Msg::SubscribeTrack(SubscribeTrack {
+            tile: false,
             track_id: sample.pick,
             renditions: sample.flag,
             max_height: sample.extra,
@@ -737,6 +738,8 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
         }),
         48 => client_envelope::Msg::GetConnectionStats(ss_proto::v1::GetConnectionStats {}),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
+            tile: sample.flag,
+            sample: Some(playback_sample(sample)),
             track_id: sample.pick,
             max_height: sample.extra,
             max_fps: sample.pick,
@@ -1056,6 +1059,9 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
             expires_at: sample.flag.then_some(sample.time),
         }),
         28 => server_envelope::Msg::SubscriberStats(ss_proto::v1::SubscriberStats {
+            media_id: sample.extra,
+            revision: sample.bits,
+            full_probes: sample.pick,
             track_id: sample.pick,
             renditions: (0..=u32::from(sample.flag))
                 .map(|index| ss_proto::v1::RenditionStats {
@@ -1283,5 +1289,15 @@ proptest! {
         prop_assert_eq!(server_decoded, server);
         prop_assert!(client_frame.len() <= ss_proto::MAX_FRAME_LEN + ss_proto::HEADER_LEN);
         prop_assert!(server_frame.len() <= ss_proto::MAX_FRAME_LEN + ss_proto::HEADER_LEN);
+    }
+}
+
+fn playback_sample(sample: &Sample) -> ss_proto::v1::PlaybackSample {
+    ss_proto::v1::PlaybackSample {
+        media_id: sample.pick,
+        sequence: sample.bits,
+        received_bytes: sample.extra,
+        visible: sample.flag,
+        ..Default::default()
     }
 }

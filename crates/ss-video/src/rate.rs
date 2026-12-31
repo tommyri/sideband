@@ -7,7 +7,7 @@
 //!
 //! The full rendition is lowered only when the sender's own uplink is short,
 //! or when no viewer can be moved to a low rendition instead: with one
-//! rendition, any congested viewer counts; with two, only every full-rendition
+//! rendition, all viewers must be congested; with two, only every full-rendition
 //! viewer at once, which points at the uplink or the server rather than at
 //! one slow viewer.
 
@@ -56,7 +56,7 @@ impl ViewerReport {
         if self.low_available {
             self.full_subscribers >= 2 && self.full_congested >= self.full_subscribers
         } else {
-            self.full_congested >= 1
+            self.full_subscribers > 0 && self.full_congested >= self.full_subscribers
         }
     }
 }
@@ -88,6 +88,7 @@ pub struct RateController {
     rtts: VecDeque<Duration>,
     viewers: bool,
     reason: RateReason,
+    cadence: u8,
 }
 
 impl RateController {
@@ -105,7 +106,14 @@ impl RateController {
             rtts: VecDeque::with_capacity(RTT_WINDOW),
             viewers: false,
             reason: RateReason::Preset,
+            cadence: 1,
         }
+    }
+
+    /// Effective cadence is reduced only after reaching the bitrate floor.
+    #[must_use]
+    pub const fn cadence_divisor(&self) -> u8 {
+        self.cadence
     }
 
     /// Current target in bits per second.
@@ -135,6 +143,9 @@ impl RateController {
             self.bad += 1;
             if self.bad >= BAD_TICKS {
                 self.bad = 0;
+                if uplink && self.target == self.min {
+                    self.cadence = (self.cadence * 2).min(4);
+                }
                 self.target = (self.target * 3 / 4).max(self.min);
                 self.hold_until = Some(now + HOLD);
                 self.reason = if uplink {
@@ -152,6 +163,11 @@ impl RateController {
             {
                 self.good = 0;
                 self.target = (self.target + self.max / 20).min(self.max);
+                if self.target >= self.max / 3 {
+                    self.cadence = 1;
+                } else if self.target >= self.max / 4 {
+                    self.cadence = self.cadence.min(2);
+                }
                 self.reason = if self.target == self.max {
                     RateReason::Preset
                 } else {
@@ -208,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn without_a_low_rendition_a_slow_viewer_lowers_it_and_recovery_is_gradual() {
+    fn without_a_low_rendition_all_viewers_must_struggle_and_recovery_is_gradual() {
         let mut rate = RateController::new(4_000_000);
         let start = Instant::now();
         rate.report(ViewerReport {
@@ -216,7 +232,15 @@ mod tests {
             full_congested: 1,
             low_available: false,
         });
-        let mut at = start;
+        for n in 0..5 {
+            assert_eq!(rate.update(start + RATE_TICK * n, healthy(n.into())), None);
+        }
+        rate.report(ViewerReport {
+            full_subscribers: 2,
+            full_congested: 2,
+            low_available: false,
+        });
+        let mut at = start + RATE_TICK * 5;
         let mut n = 0;
         let mut step = |rate: &mut RateController| {
             n += 1;
@@ -240,6 +264,25 @@ mod tests {
         }
         assert!(ups.windows(2).all(|w| w[1] == w[0] + 200_000), "{ups:?}");
         assert!(!ups.is_empty() && ups[0] == 700_000);
+    }
+
+    #[test]
+    fn only_persistent_uplink_pressure_cuts_cadence_and_it_recovers() {
+        let mut rate = RateController::new(8_000_000);
+        let start = Instant::now();
+        for n in 0..30 {
+            let mut sample = healthy(n.into());
+            sample.delivered /= 3;
+            rate.update(start + RATE_TICK * n, sample);
+            if rate.target() > 1_000_000 {
+                assert_eq!(rate.cadence_divisor(), 1);
+            }
+        }
+        assert_eq!(rate.cadence_divisor(), 4);
+        for n in 30..70 {
+            rate.update(start + RATE_TICK * n, healthy(n.into()));
+        }
+        assert_eq!(rate.cadence_divisor(), 1);
     }
 
     #[test]

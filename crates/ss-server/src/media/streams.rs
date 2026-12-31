@@ -51,6 +51,16 @@ pub struct Stats {
     pub switches_down: u64,
     /// Subscribers moved back to a higher rendition.
     pub switches_up: u64,
+    /// Payload offered during full probes.
+    pub probe_bytes: u64,
+    /// Maximum age of a queued chunk when dequeued, milliseconds.
+    pub queue_ms: u64,
+    /// Groups dropped on a downstream deadline.
+    pub expired: u64,
+    /// Queue overflows or active group evictions on a subscriber.
+    pub overflow: u64,
+    /// Transfers explicitly cancelled by the source or subscription.
+    pub cancelled: u64,
 }
 #[derive(Default)]
 struct Counters {
@@ -60,6 +70,11 @@ struct Counters {
     rejected: AtomicU64,
     down: AtomicU64,
     up: AtomicU64,
+    expired: AtomicU64,
+    overflow: AtomicU64,
+    cancelled: AtomicU64,
+    queue_ms: AtomicU64,
+    probe_bytes: AtomicU64,
 }
 #[derive(Clone)]
 struct Cancel(tokio::sync::watch::Sender<bool>);
@@ -106,6 +121,9 @@ struct Subscriber {
     height: u32,
     fps: u32,
     link: Arc<Link>,
+    failed: Arc<AtomicBool>,
+    feedback: adapt::Feedback,
+    tile: bool,
     /// Rendition choice; always rendition 0 for a viewer that did not opt in.
     select: Selection,
     groups: [VecDeque<Group>; MAX_RENDITIONS],
@@ -127,13 +145,20 @@ struct Track {
     /// from here, so a healthy viewer's tail is not reset at a boundary.
     groups: [VecDeque<Group>; MAX_RENDITIONS],
     last_keyframe: [Option<Instant>; MAX_RENDITIONS],
+    pending_keyframes: [bool; MAX_RENDITIONS],
     counters: Arc<RenditionCounters>,
-    /// Low-rendition subscriber count last reported to the publisher.
-    reported_low: u32,
+    reported: [u32; 3],
+    revision: u64,
 }
 impl Track {
     fn renditions(&self) -> usize {
         self.wire.renditions.len().max(1)
+    }
+    fn demand(&self) -> [u32; 3] {
+        let low = self.low_subscribers();
+        let full = u32::try_from(self.viewers.len()).unwrap_or(u32::MAX) - low;
+        let probes = self.viewers.values().filter(|s| s.select.probing()).count();
+        [full, low, u32::try_from(probes).unwrap_or(u32::MAX)]
     }
     fn low_subscribers(&self) -> u32 {
         let count = self
@@ -195,7 +220,7 @@ impl State {
             if let Some(sub) = track.viewers.remove(&conn) {
                 sub.cancel();
                 hint(&self.registry, track);
-                report_low_change(&self.registry, track);
+                report_demand(&self.registry, track);
             }
         }
         self.links.remove(&conn);
@@ -253,7 +278,7 @@ impl State {
             }
             if changed {
                 hint(&self.registry, track);
-                report_low_change(&self.registry, track);
+                report_demand(&self.registry, track);
             }
         }
         events
@@ -312,15 +337,9 @@ fn hint(registry: &ConnectionRegistry, track: &Track) {
     );
 }
 
-/// Send `SubscriberStats` at once when the low rendition gains its first
-/// subscriber or loses its last, so the publisher starts or stops its low
-/// encoder without waiting for the next report.
-fn report_low_change(registry: &ConnectionRegistry, track: &mut Track) {
-    if track.renditions() < 2 {
-        return;
-    }
-    let low = track.low_subscribers();
-    if (low == 0) != (track.reported_low == 0) {
+/// Start and stop each encoder without waiting for the periodic repair report.
+fn report_demand(registry: &ConnectionRegistry, track: &mut Track) {
+    if track.wire.media_id != 0 && track.demand() != track.reported {
         registry.enqueue(track.owner, stats_envelope(track, false));
     }
 }
@@ -363,10 +382,14 @@ fn stats_envelope(track: &mut Track, drain: bool) -> v1::ServerEnvelope {
             }
         })
         .collect();
-    track.reported_low = track.low_subscribers();
+    track.reported = track.demand();
+    track.revision += 1;
     v1::ServerEnvelope {
         request_id: 0,
         msg: Some(Event::SubscriberStats(v1::SubscriberStats {
+            revision: track.revision,
+            media_id: track.wire.media_id,
+            full_probes: track.reported[2],
             track_id: track.wire.track_id,
             renditions,
         })),
@@ -407,6 +430,11 @@ impl Streams {
             rejected: self.counters.rejected.load(Ordering::Relaxed),
             switches_down: self.counters.down.load(Ordering::Relaxed),
             switches_up: self.counters.up.load(Ordering::Relaxed),
+            expired: self.counters.expired.load(Ordering::Relaxed),
+            overflow: self.counters.overflow.load(Ordering::Relaxed),
+            cancelled: self.counters.cancelled.load(Ordering::Relaxed),
+            queue_ms: self.counters.queue_ms.load(Ordering::Relaxed),
+            probe_bytes: self.counters.probe_bytes.load(Ordering::Relaxed),
         }
     }
     pub(crate) fn dispatch(
@@ -460,13 +488,7 @@ impl Streams {
         if let Msg::StartStream(start) = command {
             return start_track(rooms, &self.perms, conn, user, channel, start);
         }
-        let id = match command {
-            Msg::SubscribeTrack(c) => c.track_id,
-            Msg::UnsubscribeTrack(c) => c.track_id,
-            Msg::SetPreferredQuality(c) => c.track_id,
-            Msg::RequestKeyframe(c) => c.track_id,
-            _ => return Err(Error::Invalid("unsupported video command")),
-        };
+        let id = target_track(command)?;
         let subscribed = rooms
             .video
             .tracks
@@ -506,20 +528,31 @@ impl Streams {
                         height: subscribe.max_height,
                         fps: subscribe.max_fps,
                         link,
+                        failed: Arc::default(),
+                        feedback: adapt::Feedback::default(),
+                        tile: subscribe.tile,
                         select,
                         groups: Default::default(),
                     });
                     apply_preference(&registry, track, effect);
+                    if effect != adapt::Cap::Down {
+                        request_keyframe(&registry, track, 0);
+                    }
                 }
             }
             Msg::UnsubscribeTrack(_) => {
                 if let Some(sub) = track.viewers.remove(&conn) {
                     sub.cancel();
                     hint(&registry, track);
-                    report_low_change(&registry, track);
+                    report_demand(&registry, track);
                 }
             }
-            Msg::SetPreferredQuality(quality) => prefer(&registry, track, conn, quality)?,
+            Msg::SetPreferredQuality(quality) => {
+                prefer(&registry, track, conn, quality)?;
+                if quality.sample.is_none() {
+                    adapt::schedule_probe(&mut rooms.video, conn, Instant::now());
+                }
+            }
             Msg::RequestKeyframe(_) => {
                 let rendition = track
                     .viewers
@@ -533,6 +566,16 @@ impl Streams {
         }
         Ok(outcome)
     }
+}
+
+fn target_track(command: &Msg) -> Result<u32, Error> {
+    Ok(match command {
+        Msg::SubscribeTrack(c) => c.track_id,
+        Msg::UnsubscribeTrack(c) => c.track_id,
+        Msg::SetPreferredQuality(c) => c.track_id,
+        Msg::RequestKeyframe(c) => c.track_id,
+        _ => return Err(Error::Invalid("unsupported video command")),
+    })
 }
 
 fn quality_cap(track: &Track, height: u32, fps: u32) -> Result<u8, Error> {
@@ -554,6 +597,13 @@ fn prefer(
         .viewers
         .get_mut(&conn)
         .ok_or(Error::Forbidden("subscribe before setting quality"))?;
+    if let Some(sample) = quality.sample {
+        if sample.media_id == track.wire.media_id && sample.media_id != 0 {
+            sub.feedback.record(sample, Instant::now());
+        }
+        return Ok(());
+    }
+    sub.tile = quality.tile;
     sub.select.prefer_full(quality.prefer_full);
     sub.height = quality.max_height;
     sub.fps = quality.max_fps;
@@ -568,9 +618,8 @@ fn prefer(
 
 fn apply_preference(registry: &ConnectionRegistry, track: &mut Track, effect: adapt::Cap) {
     hint(registry, track);
+    report_demand(registry, track);
     if effect == adapt::Cap::Down {
-        // Start the capped viewer on the low rendition's next group.
-        report_low_change(registry, track);
         request_keyframe(registry, track, 1);
     }
 }
@@ -643,8 +692,10 @@ fn start_track(
             viewers: HashMap::new(),
             groups: Default::default(),
             last_keyframe: [None; MAX_RENDITIONS],
+            pending_keyframes: [false; MAX_RENDITIONS],
             counters: Arc::default(),
-            reported_low: 0,
+            reported: [0; 3],
+            revision: 0,
         },
     );
     Ok(outcome)
@@ -670,6 +721,7 @@ fn pause_track(state: &mut State, conn: Id, channel: Id, id: u32) -> Result<Outc
         .ok_or(Error::Forbidden("not your screen share"))?;
     state.routes.remove(&track.wire.media_id);
     track.wire.media_id = 0;
+    track.pending_keyframes.fill(false);
     for groups in &mut track.groups {
         cancel_all(std::mem::take(groups));
     }
@@ -719,15 +771,17 @@ fn resume_track(
     track.wire.renditions.clone_from(&start.renditions);
     track.last_keyframe = [None; MAX_RENDITIONS];
     track.counters = Arc::default();
-    track.reported_low = 0;
+    track.reported = [0; 3];
     let now = Instant::now();
     for sub in track.viewers.values_mut() {
+        sub.feedback = adapt::Feedback::default();
+        sub.failed = Arc::default();
         sub.select
             .restart(adapt::cap(&start.renditions, sub.height, sub.fps), now);
     }
     state.routes.insert(media, id);
     hint(&state.registry, track);
-    report_low_change(&state.registry, track);
+    report_demand(&state.registry, track);
     Ok(Outcome {
         ack: v1::ack::Result::TrackId(id),
         events: vec![added(&track.wire)],
@@ -773,8 +827,8 @@ fn update_track(
             adapt::Cap::Unchanged => {}
         }
     }
+    report_demand(registry, track);
     if needs_low {
-        report_low_change(registry, track);
         request_keyframe(registry, track, 1);
     }
     Ok(Outcome {
@@ -804,9 +858,14 @@ fn valid_renditions(renditions: &[v1::Rendition]) -> bool {
 
 /// Relay a keyframe request for one rendition, at most once per 500 ms each.
 fn request_keyframe(registry: &ConnectionRegistry, track: &mut Track, rendition: u8) {
+    if track.wire.media_id == 0 {
+        return;
+    }
     let index = usize::from(rendition).min(MAX_RENDITIONS - 1);
     let now = Instant::now();
+    track.pending_keyframes[index] = true;
     if track.last_keyframe[index].is_none_or(|last| now.duration_since(last) >= KEYFRAME_INTERVAL) {
+        track.pending_keyframes[index] = false;
         track.last_keyframe[index] = Some(now);
         registry.enqueue(
             track.owner,

@@ -1006,3 +1006,126 @@ async fn app_audio_yields_to_voice_on_both_quic_send_queues() {
         assert!(connection.datagram_send_buffer_space() <= before - voice.len());
     }
 }
+
+fn group_prefix(id: u32) -> BytesMut {
+    let mut bytes = BytesMut::new();
+    ss_net::media::StreamHeader {
+        media: DatagramHeader {
+            version: 0,
+            kind: 1,
+            flags: 0,
+            track_id: id,
+            seq: 0,
+            timestamp: 0,
+        },
+        group_id: 1,
+    }
+    .encode_into(&mut bytes)
+    .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn a_complete_group_overtakes_a_missing_or_partial_header() {
+    use ss_net::media::stream::IncomingGroups;
+    let mut server = Server::new().await;
+    let (viewer, _control, relay, _peer_control) = server.pair().await;
+    let mut groups = IncomingGroups::default();
+    for split in [0, 1] {
+        let prefix = group_prefix(1);
+        let mut a = relay.quic().open_uni().await.unwrap();
+        if split != 0 {
+            a.write_all(&prefix[..split]).await.unwrap();
+        }
+        let mut b = relay.quic().open_uni().await.unwrap();
+        b.write_all(&group_prefix(2)).await.unwrap();
+        let (_, ready) = within(groups.next(viewer.quic())).await.unwrap();
+        assert_eq!(ready.header.media.track_id, 2);
+        assert_eq!(groups.stats(), (2, 0));
+        // A is released only after B was delivered. Timing cannot make a
+        // serialized reader pass by simply dropping the earlier stream.
+        a.write_all(&prefix[split..]).await.unwrap();
+        let (_, slow) = within(groups.next(viewer.quic())).await.unwrap();
+        assert_eq!(slow.header.media.track_id, 1);
+    }
+}
+
+#[tokio::test]
+async fn saturated_header_pool_releases_stalled_reads() {
+    use ss_net::media::stream::IncomingGroups;
+    let mut server = Server::new().await;
+    let (viewer, _control, relay, _peer_control) = server.pair().await;
+    let mut stalled = Vec::new();
+    for _ in 0..IncomingGroups::LIMIT {
+        let mut stream = relay.quic().open_uni().await.unwrap();
+        stream.write_all(&group_prefix(1)[..1]).await.unwrap();
+        stalled.push(stream);
+    }
+    let mut next = relay.quic().open_uni().await.unwrap();
+    next.write_all(&group_prefix(2)).await.unwrap();
+    let mut groups = IncomingGroups::default();
+    let (_, ready) = within(groups.next(viewer.quic())).await.unwrap();
+    assert_eq!(ready.header.media.track_id, 2);
+    assert_eq!(groups.stats().0, IncomingGroups::LIMIT);
+    assert!(groups.stats().1 > 0);
+}
+
+#[tokio::test]
+#[ignore = "timing experiment, run on an unloaded host with --nocapture"]
+async fn measure_overtaking_a_delayed_header() {
+    use ss_net::media::stream::IncomingGroups;
+    let mut server = Server::new().await;
+    let (viewer, _control, relay, _peer_control) = server.pair().await;
+    let mut groups = IncomingGroups::default();
+    for concurrent in [false, true] {
+        let mut times = Vec::new();
+        for marker in 0..30u8 {
+            let mut a = relay.quic().open_uni().await.unwrap();
+            let mut b = relay.quic().open_uni().await.unwrap();
+            let packet = |track: u32| {
+                let mut bytes = group_prefix(track);
+                bytes.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 1, 1, marker]);
+                bytes
+            };
+            let split = usize::from(marker % 2);
+            a.write_all(&packet(1)[..split]).await.unwrap();
+            let began = std::time::Instant::now();
+            b.write_all(&packet(2)).await.unwrap();
+            b.finish().unwrap();
+            let slow = async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                a.write_all(&packet(1)[split..]).await.unwrap();
+                a.finish().unwrap();
+            };
+            let read = async {
+                let mut elapsed = 0;
+                for expected in if concurrent { [2, 1] } else { [1, 2] } {
+                    let mut group = if concurrent {
+                        groups.next(viewer.quic()).await.unwrap().1
+                    } else {
+                        ss_net::media::stream::GroupReader::accept(viewer.quic())
+                            .await
+                            .unwrap()
+                    };
+                    assert_eq!(group.header.media.track_id, expected);
+                    assert_eq!(
+                        group.next_frame().await.unwrap().unwrap().payload[0],
+                        marker
+                    );
+                    if expected == 2 {
+                        elapsed = began.elapsed().as_micros();
+                    }
+                }
+                elapsed
+            };
+            let ((), elapsed) = tokio::join!(slow, read);
+            times.push(elapsed);
+        }
+        times.sort_unstable();
+        println!(
+            "concurrent={concurrent} 30 QUIC samples (us) p50={} p95={} {times:?}",
+            u128::midpoint(times[14], times[15]),
+            times[28]
+        );
+    }
+}

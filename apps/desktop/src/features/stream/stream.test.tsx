@@ -140,6 +140,30 @@ function publish(patch: Partial<api.Share> = {}) {
     },
   })
 }
+it('keeps live details and focus as viewers arrive and leave', () => {
+  publish({ viewers: 0, fps: 0, bitrate: 0 })
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: 'Share details for Display' }))
+  const panel = within(screen.getByRole('dialog'))
+  expect(panel.getByRole('status')).toHaveTextContent('LIVE · 0 watching')
+  expect(panel.getByText('Idle')).toBeVisible()
+  const change = panel.getByRole('button', { name: 'Change source' })
+  change.focus()
+
+  act(() => publish({ viewers: 1, fps: 0, bitrate: 0 }))
+  expect(panel.getByText('Measuring…')).toBeVisible()
+  act(() => publish())
+  expect(panel.getByText('30 FPS · 3.8 Mb/s')).toBeVisible()
+  act(() => publish({ viewers: 1 }))
+  expect(panel.getByText('30 FPS · 3.8 Mb/s')).toBeVisible()
+
+  // A stale sample must not linger after the last viewer leaves.
+  act(() => publish({ viewers: 0 }))
+  expect(panel.getByText('Idle')).toBeVisible()
+  expect(panel.queryByText(/Mb\/s/)).toBeNull()
+  expect(change).toHaveFocus()
+  expect(panel.getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
+})
 it('gates Share screen and exposes aggregate viewer count and Stop', () => {
   useStreams.setState({
     views: { server: { canShare: false, tracks: [], share: null, watching: [] } },

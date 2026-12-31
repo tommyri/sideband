@@ -147,6 +147,8 @@ message SubscribeTrack {
   uint32 max_fps = 4;
   // Delay automatic reduction until repeated congestion.
   bool prefer_full = 5;
+  // Preserve the initial tile priority even when limits are unrestricted.
+  bool tile = 6;
 }
 
 // Stop receiving a video or screen track.
@@ -174,6 +176,24 @@ message SetPreferredQuality {
   uint32 max_fps = 3;
   // Delay automatic reduction until repeated congestion.
   bool prefer_full = 4;
+  // A thumbnail or grid tile competes below a focused view.
+  bool tile = 5;
+  // Optional one-second sample. A report alone never changes quality limits.
+  PlaybackSample sample = 6;
+}
+
+// Local deltas only. No wall clock, mute state or audio settings.
+message PlaybackSample {
+  uint32 media_id = 1;
+  uint64 sequence = 2;
+  uint32 received_bytes = 3;
+  uint32 decoded = 4;
+  uint32 submitted = 5;
+  uint32 late_drops = 6;
+  uint32 queued = 7;
+  uint32 groups = 8;
+  uint32 interval_ms = 9;
+  bool visible = 10;
 }
 
 // Publish one screen/video track in the current voice channel.
@@ -230,6 +250,11 @@ message SubscriberStats {
   uint32 track_id = 1;
   // One entry per announced rendition, full first.
   repeated RenditionStats renditions = 2;
+  // Retired routes cannot wake a replacement publisher.
+  uint32 media_id = 3;
+  uint64 revision = 4;
+  // Includes reserved probes awaiting their first full group.
+  uint32 full_probes = 5;
 }
 
 // Delivery of one rendition to its subscribers since the previous report.

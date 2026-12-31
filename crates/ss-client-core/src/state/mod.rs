@@ -1011,6 +1011,9 @@ impl State {
             Msg::SubscriberStats(event) => E::SubscriberStats {
                 track: event.track_id,
                 renditions: event.renditions,
+                media_id: event.media_id,
+                revision: event.revision,
+                full_probes: event.full_probes,
             },
             Msg::SubscriberHint(event) => E::SubscriberHint {
                 track: event.track_id,

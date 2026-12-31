@@ -41,6 +41,8 @@ fn main() {
                         let mut gpu = viewer_gpu::Gpu::new(window, instance, surface)
                             .await
                             .unwrap();
+                        gpu.draw(None, None).unwrap();
+                        let mut presents = 0u64;
                         let mut config = moq_video::encode::Config::new(
                             320,
                             180,
@@ -82,17 +84,23 @@ fn main() {
                                     )
                                     .unwrap()
                                 {
-                                    gpu.draw(
-                                        Some(&decoded),
-                                        Some("Native H.264 viewer: aspect-fit / GPU / overlay"),
-                                    )
-                                    .unwrap();
+                                    let text =
+                                        Some("Native H.264 viewer: aspect-fit / GPU / overlay");
+                                    if gpu.draw_changed(count, Some(&decoded), text).unwrap()
+                                        == Some(true)
+                                    {
+                                        presents += 1;
+                                        assert_eq!(
+                                            gpu.draw_changed(count, Some(&decoded), text).unwrap(),
+                                            None
+                                        );
+                                    }
                                 }
                             }
                             count += 1;
                             tokio::time::sleep(Duration::from_millis(33)).await;
                         }
-                        assert!(count > 10);
+                        assert!(count > 10 && presents > 10);
                         println!(
                             "Native viewer smoke passed: {count} frames, {}",
                             decoder.backend()

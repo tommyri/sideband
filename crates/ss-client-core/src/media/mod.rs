@@ -147,16 +147,18 @@ impl RenditionWriter {
 /// Do not create competing receivers per track: uni streams share one accept queue.
 pub struct VideoTrackReceiver {
     connection: quinn::Connection,
+    groups: stream::IncomingGroups,
 }
 impl VideoTrackReceiver {
     /// Construct for an authenticated connection after subscribing to tracks.
     pub fn new(connection: &ss_net::Connection) -> Self {
         Self {
             connection: connection.quic().clone(),
+            groups: stream::IncomingGroups::default(),
         }
     }
     /// Accept the next group. A group reset means skip to the next keyframe.
     pub async fn next_group(&mut self) -> Result<GroupReader, Error> {
-        GroupReader::accept(&self.connection).await
+        Ok(self.groups.next(&self.connection).await?.1)
     }
 }

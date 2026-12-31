@@ -45,8 +45,14 @@ with `ss-server <command> --help`.
   | Screen-like: typing, scrolling, a moving window | 1.8 Mb/s | 0.3 Mb/s |
   | Full-frame motion (games, video) | 4.0 Mb/s | 0.3 Mb/s |
 
-  A viewer gets the low rendition only while its own link cannot carry the
-  full one, or when it asked for 360p. To size the server, budget the
+  Small tiles, a playback limit, congestion or sustained viewer overload
+  can select the low rendition. Each connection can briefly receive one
+  extra full stream during an upgrade. Allow for this overlap, room voice,
+  game sound (up to 128 kb/s per subscription), overhead and retries.
+  An idle share retains its capture grant and local preview. The desktop
+  stops outgoing share media after the relay reports zero viewers. When
+  only low viewers remain, full video runs only during upgrades.
+  To size the server, budget the
   preset's bitrate for each viewer: 4 Mb/s at 1080p30, 8 Mb/s at 1080p60,
   2 Mb/s at 720p30. Ten viewers of a full-motion 1080p30 share need about
   40 Mb/s of upload. The sharer uploads each rendition to the server once,

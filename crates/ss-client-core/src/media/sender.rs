@@ -5,6 +5,7 @@ mod capture;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub use capture::{AppAudioControl, AppAudioTarget};
 
+mod output;
 use crate::{
     ConnectionState, StateStore,
     connection::{Command, MediaLink},
@@ -16,7 +17,7 @@ use super::{Frame, RenditionWriter, VideoTrackSender};
 use crate::{Client, ClientEvent};
 use ss_video::rate::{LinkSample, RATE_TICK, RateController, ViewerReport};
 use std::{
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -40,6 +41,33 @@ pub enum ScreenShareError {
     Reconnected,
 }
 
+#[derive(Default)]
+struct Demand {
+    route: u32,
+    revision: u64,
+    wanted: [bool; 2],
+}
+
+impl Demand {
+    fn accept(
+        &mut self,
+        route: u32,
+        revision: u64,
+        probes: u32,
+        stats: &[v1::RenditionStats],
+    ) -> bool {
+        if route != self.route || route == 0 || revision <= self.revision || stats.is_empty() {
+            return false;
+        }
+        self.revision = revision;
+        self.wanted = [
+            stats[0].subscribers > 0 || probes > 0,
+            stats.get(1).is_some_and(|s| s.subscribers > 0),
+        ];
+        true
+    }
+}
+
 /// One live screen share: capture, native encoders, and QUIC group writer.
 ///
 /// The host repeatedly calls [`publish_next`](Self::publish_next). This is
@@ -50,7 +78,9 @@ pub struct ScreenShareSession {
     sound: capture::Sound,
     client: ScreenShareHandle,
     publisher: ss_video::Publisher,
-    writer: RenditionWriter,
+    lanes: [output::Lane; 2],
+    demand: Demand,
+    listeners: Arc<std::sync::atomic::AtomicU64>,
     connection: quinn::Connection,
     events: broadcast::Receiver<ClientEvent>,
     track: u32,
@@ -92,16 +122,14 @@ impl ScreenShareSession {
         resume: Option<u32>,
         permitted: impl Fn() -> bool,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
-        let staged = if resume.is_some() {
+        if resume.is_some() {
             tokio::time::timeout(Duration::from_secs(5), async {
                 let picture = publisher.read().await?;
                 publisher.encoders().verified(picture).await
             })
             .await
-            .map_err(|_| ScreenShareError::ChangeTimeout)??
-        } else {
-            Vec::new()
-        };
+            .map_err(|_| ScreenShareError::ChangeTimeout)??;
+        }
         // A picker choice may have disappeared during the OS prompt or codec probe.
         if !permitted() {
             return Err(ss_video::Error::SourceEnded.into());
@@ -132,13 +160,25 @@ impl ScreenShareSession {
             .ok_or(ScreenShareError::Reconnected)?
             .media_id;
         let sender = VideoTrackSender::from_quinn(connection.clone(), media_id)?;
+        publisher.encoders().set_full_wanted(false);
         let mut session = Self {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             sound: capture::Sound::Off,
             events,
             client,
             publisher,
-            writer: RenditionWriter::new(sender),
+            lanes: [
+                output::Lane::new(sender, 0),
+                output::Lane::new(
+                    VideoTrackSender::from_quinn(connection.clone(), media_id)?,
+                    1,
+                ),
+            ],
+            listeners: Arc::default(),
+            demand: Demand {
+                route: media_id,
+                ..Demand::default()
+            },
             connection,
             track,
             hint: ss_video::SubscriberHint::default(),
@@ -152,7 +192,8 @@ impl ScreenShareSession {
         if !permitted() {
             return Err(ss_video::Error::SourceEnded.into());
         }
-        session.send_frames(staged).await?;
+        // Validation frames predate admission. Only send fresh pictures.
+        session.drain_events()?;
         Ok((session, codec))
     }
 
@@ -164,7 +205,24 @@ impl ScreenShareSession {
 
     /// Cancel-safe part of publishing. The host may service a command instead.
     pub async fn read_picture(&mut self) -> Result<Arc<ss_video::Frame>, ScreenShareError> {
-        Ok(self.publisher.read().await?)
+        loop {
+            tokio::select! {
+                event = self.events.recv() => match event {
+                    Ok(event) => self.event(event)?,
+                    Err(broadcast::error::RecvError::Lagged(_)) => self.drain_events()?,
+                    Err(broadcast::error::RecvError::Closed) => return Err(ScreenShareError::Reconnected),
+                },
+                picture = self.publisher.latest() => {
+                    let picture = picture?;
+                    if self.clock_offset.is_none() && let Some(clock) = self.screen_time()
+                        && let Ok(micros) = picture.timestamp.as_micros() {
+                        let ticks = (micros * 48 / 1000) % (1_u128 << 32);
+                        self.clock_offset = Some(clock.wrapping_sub(u32::try_from(ticks).unwrap_or_default()));
+                    }
+                    return Ok(picture);
+                }
+            }
+        }
     }
 
     /// Complete a picture before starting another command.
@@ -173,9 +231,17 @@ impl ScreenShareSession {
         picture: Arc<ss_video::Frame>,
     ) -> Result<(), ScreenShareError> {
         self.drain_events()?;
+        if !self.demand.wanted.contains(&true) {
+            return Ok(());
+        }
+        for index in [0u8, 1] {
+            if self.lanes[usize::from(index)].needs_repair() {
+                self.publisher.encoders().request_keyframe(index);
+            }
+        }
         self.adapt_rate().await?;
         let frames = self.publisher.encoders().encode(picture).await?;
-        self.send_frames(frames).await
+        self.send_frames(frames)
     }
 
     /// Reason for the current bitrate, including recovery from a reduction.
@@ -219,16 +285,14 @@ impl ScreenShareSession {
         if self.client.start_stream(request).await? != self.track {
             return Err(ScreenShareError::Reconnected);
         }
+        self.drain_events()?;
         let frames = self.publisher.install(replacement);
         self.rate = RateController::new(preset.bitrate());
         self.next_rate = Instant::now() + RATE_TICK;
-        self.send_frames(frames).await
+        self.send_frames(frames)
     }
 
-    async fn send_frames(
-        &mut self,
-        frames: Vec<ss_video::EncodedFrame>,
-    ) -> Result<(), ScreenShareError> {
+    fn send_frames(&mut self, frames: Vec<ss_video::EncodedFrame>) -> Result<(), ScreenShareError> {
         for frame in frames {
             // Capture backends have independent epochs. Anchor video to the voice
             // capture clock once, then retain capture cadence through wraps.
@@ -236,16 +300,14 @@ impl ScreenShareSession {
                 self.clock_offset = self.screen_time().map(|t| t.wrapping_sub(frame.timestamp));
             }
             let timestamp = frame.timestamp.wrapping_add(self.clock_offset.unwrap_or(0));
-            self.writer
-                .write(
-                    frame.rendition,
-                    &Frame {
-                        timestamp,
-                        keyframe: frame.keyframe,
-                        payload: frame.payload,
-                    },
-                )
-                .await?;
+            let lane = usize::from(frame.rendition);
+            if self.demand.wanted[lane] {
+                self.lanes[lane].push(Frame {
+                    timestamp,
+                    keyframe: frame.keyframe,
+                    payload: frame.payload,
+                })?;
+            }
         }
         Ok(())
     }
@@ -290,7 +352,9 @@ impl ScreenShareSession {
     pub async fn stop(mut self) -> Result<(), ScreenShareError> {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         self.stop_app_audio();
-        let finish = self.writer.finish_all();
+        let [full, low] = &mut self.lanes;
+        let (a, b) = tokio::join!(full.finish(), low.finish());
+        let finish = a.and(b);
         let stop = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
         finish?;
         stop?;
@@ -300,13 +364,13 @@ impl ScreenShareSession {
     /// Feed the sender-wide controller and retune the full rendition.
     async fn adapt_rate(&mut self) -> Result<(), ScreenShareError> {
         let now = Instant::now();
-        if now < self.next_rate {
+        if now < self.next_rate || !self.demand.wanted[0] {
             return Ok(());
         }
         self.next_rate = now + RATE_TICK;
         let stats = self.connection.stats();
         let sample = LinkSample {
-            written: self.writer.written(),
+            written: self.lanes.iter().map(output::Lane::written).sum(),
             delivered: stats.udp_tx.bytes.saturating_sub(stats.path.lost_bytes),
             rtt: self.connection.rtt(),
         };
@@ -314,6 +378,9 @@ impl ScreenShareSession {
             tracing::debug!(target, reason = ?self.rate.reason(), "screen-share bitrate");
             self.publisher.encoders().set_bitrate(target).await?;
         }
+        self.publisher
+            .encoders()
+            .set_cadence_divisor(self.rate.cadence_divisor());
         Ok(())
     }
 
@@ -323,50 +390,80 @@ impl ScreenShareSession {
         }
         loop {
             match self.events.try_recv() {
-                Ok(ClientEvent::KeyframeRequested { track, rendition }) if track == self.track => {
-                    self.publisher
-                        .encoders()
-                        .request_keyframe(u8::try_from(rendition.min(1)).unwrap_or(0));
-                }
-                Ok(ClientEvent::SubscriberHint {
-                    track,
-                    max_height,
-                    max_fps,
-                    viewer_count,
-                }) if track == self.track => {
-                    self.hint = ss_video::SubscriberHint {
-                        max_height,
-                        max_fps,
-                        viewer_count,
-                    };
-                }
-                Ok(ClientEvent::SubscriberStats { track, renditions }) if track == self.track => {
-                    self.subscriber_stats(&renditions)?;
-                }
-                Ok(ClientEvent::Resynced | ClientEvent::Connection(_))
-                | Err(broadcast::error::TryRecvError::Closed) => {
+                Ok(event) => self.event(event)?,
+                Err(broadcast::error::TryRecvError::Closed) => {
                     return Err(ScreenShareError::Reconnected);
                 }
-                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {}
                 Err(broadcast::error::TryRecvError::Empty) => return Ok(()),
             }
         }
     }
+    fn event(&mut self, event: ClientEvent) -> Result<(), ScreenShareError> {
+        match event {
+            ClientEvent::KeyframeRequested { track, rendition } if track == self.track => {
+                self.publisher
+                    .encoders()
+                    .request_keyframe(u8::try_from(rendition.min(1)).unwrap_or(0));
+            }
+            ClientEvent::SubscriberHint {
+                track,
+                max_height,
+                max_fps,
+                viewer_count,
+            } if track == self.track => {
+                self.hint = ss_video::SubscriberHint {
+                    max_height,
+                    max_fps,
+                    viewer_count,
+                };
+            }
+            ClientEvent::SubscriberStats {
+                track,
+                media_id,
+                revision,
+                full_probes,
+                renditions,
+            } if track == self.track => {
+                let before = self.demand.wanted;
+                if self
+                    .demand
+                    .accept(media_id, revision, full_probes, &renditions)
+                {
+                    if !before.contains(&true) && self.demand.wanted.contains(&true) {
+                        self.publisher.validate_source()?;
+                        self.clock_offset = None;
+                    }
+                    for (i, was) in before.into_iter().enumerate() {
+                        if was && !self.demand.wanted[i] {
+                            self.lanes[i].idle();
+                        }
+                    }
+                    self.subscriber_stats(&renditions);
+                }
+            }
+            ClientEvent::Resynced | ClientEvent::Connection(_) => {
+                return Err(ScreenShareError::Reconnected);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
 
-    fn subscriber_stats(
-        &mut self,
-        renditions: &[v1::RenditionStats],
-    ) -> Result<(), ScreenShareError> {
+    fn subscriber_stats(&mut self, renditions: &[v1::RenditionStats]) {
         let report = viewer_report(renditions, self.publisher.encoders().renditions().len());
         self.rate.report(report);
         self.low_viewers = renditions.get(1).map_or(0, |low| low.subscribers);
-        let wanted = self.low_viewers > 0;
-        self.publisher.encoders().set_low_wanted(wanted);
-        if !wanted {
-            // The low rendition stops between groups, not inside one.
-            self.writer.finish(1)?;
+        let [full, low] = self.demand.wanted;
+        self.publisher.encoders().set_full_wanted(full);
+        self.publisher.encoders().set_low_wanted(low);
+        // Odd epochs mean active. Preserve a rapid idle/wake edge even if
+        // it occurs entirely between two audio worker ticks.
+        let epoch = self.listeners.load(Ordering::Relaxed);
+        if (epoch % 2 == 1) != (full || low) {
+            self.listeners
+                .store(epoch.wrapping_add(1), Ordering::Release);
         }
-        Ok(())
     }
 }
 
@@ -680,5 +777,32 @@ mod tests {
             Err(crate::Error::Disconnected)
         ));
         assert!(receive.try_recv().is_err());
+    }
+}
+
+#[cfg(test)]
+mod demand_tests {
+    use super::*;
+    #[test]
+    fn only_newer_demand_for_the_current_route_can_wake_either_lane() {
+        let mut demand = Demand {
+            route: 7,
+            ..Demand::default()
+        };
+        let mut stats = [v1::RenditionStats::default(); 2];
+        stats[1].subscribers = 1;
+        assert!(demand.accept(7, 2, 0, &stats));
+        assert_eq!(demand.wanted, [false, true]);
+        assert!(!demand.accept(7, 1, 1, &stats));
+        assert!(!demand.accept(6, 99, 1, &stats));
+        assert_eq!(demand.wanted, [false, true]);
+        assert!(demand.accept(7, 4, 1, &stats));
+        assert_eq!(demand.wanted, [true, true]);
+        stats[1].subscribers = 0;
+        assert!(demand.accept(7, 5, 0, &stats));
+        assert_eq!(demand.wanted, [false, false]);
+        stats[0].subscribers = 1;
+        assert!(demand.accept(7, 6, 0, &stats[..1]));
+        assert_eq!(demand.wanted, [true, false]);
     }
 }

@@ -3,7 +3,7 @@
 use super::{
     Cancel, Counters, GROUP_BUDGET, Group, Id, Ordering, RenditionCounters, Streams,
     adapt::{self, Estimator, Forward, Link, PROBE_PRIORITY, TICK},
-    report_low_change,
+    report_demand,
 };
 use bytes::{Bytes, BytesMut};
 use ss_net::media::stream::{RESET_GROUP, read_header};
@@ -24,7 +24,8 @@ const LIFETIME: Duration = Duration::from_secs(30);
 /// finishing while the next starts, plus forced keyframes.
 const INCOMING_GROUPS: usize = 8;
 struct Sink {
-    tx: mpsc::Sender<Bytes>,
+    tx: mpsc::Sender<(Instant, Bytes)>,
+    failed: Arc<super::AtomicBool>,
     cancel: Cancel,
     link: Arc<Link>,
 }
@@ -54,6 +55,8 @@ struct Downstream {
     source: Cancel,
     viewer: Group,
     priority: i32,
+    failed: Arc<super::AtomicBool>,
+    probe_bytes: Arc<super::AtomicU64>,
     rendition: usize,
     counters: Arc<Counters>,
     track: Arc<RenditionCounters>,
@@ -148,18 +151,31 @@ impl Streams {
                 old.cancel.stop();
             }
             track.groups[index].push_back(source.clone());
+            track.pending_keyframes[index] = false;
             let renditions = track.renditions();
             let counters = Arc::clone(&track.counters);
             let now = Instant::now();
             let mut moved = false;
             let mut targets = Vec::new();
             for sub in track.viewers.values_mut() {
-                let decision =
-                    sub.select
-                        .on_group(rendition, renditions, sub.link.congested(), now);
+                if rendition == 0 && sub.select.receives_low() && !sub.select.probing() {
+                    continue;
+                }
+                let decision = sub.select.on_group(
+                    rendition,
+                    renditions,
+                    sub.link.congested() || sub.failed.load(Ordering::Relaxed),
+                    now,
+                );
                 let priority = match decision {
                     Forward::Skip => continue,
-                    Forward::Normal => 0,
+                    Forward::Normal => {
+                        if sub.tile {
+                            -1
+                        } else {
+                            0
+                        }
+                    }
                     Forward::Probe => PROBE_PRIORITY,
                     Forward::Up => {
                         tracing::info!(
@@ -173,6 +189,8 @@ impl Streams {
                 };
                 let viewer = Group::new();
                 if retain(&mut sub.groups[index], viewer.clone()) {
+                    self.counters.overflow.fetch_add(1, Ordering::Relaxed);
+                    sub.failed.store(true, Ordering::Relaxed);
                     sub.link.resets.fetch_add(1, Ordering::Relaxed);
                     counters.resets[index].fetch_add(1, Ordering::Relaxed);
                 }
@@ -181,33 +199,40 @@ impl Streams {
                     viewer,
                     priority,
                     Arc::clone(&sub.link),
+                    sub.failed.clone(),
+                    sub.select.probe_bytes.clone(),
                 ));
             }
             if moved {
-                report_low_change(&state.registry, track);
+                report_demand(&state.registry, track);
             }
             targets
                 .into_iter()
-                .map(|(connection, viewer, priority, link)| {
-                    let (tx, rx) = mpsc::channel(QUEUE_CHUNKS);
-                    let sink = Sink {
-                        tx,
-                        cancel: viewer.cancel.clone(),
-                        link: Arc::clone(&link),
-                    };
-                    let downstream = Downstream {
-                        connection,
-                        prefix: prefix.clone(),
-                        source: cancel.clone(),
-                        viewer,
-                        priority,
-                        rendition: index,
-                        counters: Arc::clone(&self.counters),
-                        track: Arc::clone(&counters),
-                        link,
-                    };
-                    (sink, rx, downstream)
-                })
+                .map(
+                    |(connection, viewer, priority, link, failed, probe_bytes)| {
+                        let (tx, rx) = mpsc::channel(QUEUE_CHUNKS);
+                        let sink = Sink {
+                            tx,
+                            failed: failed.clone(),
+                            cancel: viewer.cancel.clone(),
+                            link: Arc::clone(&link),
+                        };
+                        let downstream = Downstream {
+                            connection,
+                            prefix: prefix.clone(),
+                            source: cancel.clone(),
+                            viewer,
+                            priority,
+                            failed,
+                            probe_bytes,
+                            rendition: index,
+                            counters: Arc::clone(&self.counters),
+                            track: Arc::clone(&counters),
+                            link,
+                        };
+                        (sink, rx, downstream)
+                    },
+                )
                 .collect::<Vec<_>>()
         };
         let mut sinks = Vec::with_capacity(targets.len());
@@ -232,11 +257,17 @@ impl Streams {
                         return;
                     }
                     sinks.retain(|sink| {
-                        if sink.tx.try_send(chunk.bytes.clone()).is_ok() {
+                        if sink
+                            .tx
+                            .try_send((Instant::now(), chunk.bytes.clone()))
+                            .is_ok()
+                        {
                             true
                         } else {
                             // This viewer fell behind: reset its group, count it.
                             if !sink.tx.is_closed() {
+                                self.counters.overflow.fetch_add(1, Ordering::Relaxed);
+                                sink.failed.store(true, Ordering::Relaxed);
                                 sink.link.resets.fetch_add(1, Ordering::Relaxed);
                                 if let Some(track) = &track_counters {
                                     track.resets[index].fetch_add(1, Ordering::Relaxed);
@@ -263,13 +294,15 @@ impl Streams {
 }
 
 impl Downstream {
-    async fn run(self, mut chunks: mpsc::Receiver<Bytes>) {
+    async fn run(self, mut chunks: mpsc::Receiver<(Instant, Bytes)>) {
         let Self {
             connection,
             prefix,
             source,
             viewer,
             priority,
+            failed,
+            probe_bytes,
             rendition,
             counters,
             track,
@@ -277,6 +310,7 @@ impl Downstream {
         } = self;
         let cancelled = async {
             tokio::select! { () = source.cancelled() => {}, () = viewer.cancel.cancelled() => {} }
+            counters.cancelled.fetch_add(1, Ordering::Relaxed);
         };
         let count = |bytes: usize| {
             let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
@@ -285,15 +319,49 @@ impl Downstream {
             track.bytes[rendition].fetch_add(bytes, Ordering::Relaxed);
             link.written.fetch_add(bytes, Ordering::Relaxed);
         };
+        let overdue = || {
+            failed.store(true, Ordering::Relaxed);
+            link.resets.fetch_add(1, Ordering::Relaxed);
+            track.resets[rendition].fetch_add(1, Ordering::Relaxed);
+            counters.expired.fetch_add(1, Ordering::Relaxed);
+        };
+        let limit = Duration::from_millis(350);
         let transfer = async {
-            let mut send = Output(connection.open_uni().await.map_err(|_| ())?);
-            if priority != 0 {
-                let _ = send.0.set_priority(priority);
-            }
-            send.0.write_all(&prefix).await.map_err(|_| ())?;
+            let mut send = Output(
+                timeout(limit, connection.open_uni())
+                    .await
+                    .map_err(|_| overdue())?
+                    .map_err(|_| ())?,
+            );
+            // Default priority remains available to the control stream.
+            let _ = send.0.set_priority(priority - 1);
+            timeout(limit, send.0.write_all(&prefix))
+                .await
+                .map_err(|_| overdue())?
+                .map_err(|_| ())?;
             count(prefix.len());
-            while let Some(chunk) = chunks.recv().await {
-                send.0.write_all(&chunk).await.map_err(|_| ())?;
+            while let Some((at, chunk)) = chunks.recv().await {
+                let age = at.elapsed();
+                counters.queue_ms.fetch_max(
+                    u64::try_from(age.as_millis()).unwrap_or(u64::MAX),
+                    Ordering::Relaxed,
+                );
+                if priority == PROBE_PRIORITY {
+                    let len = chunk.len() as u64;
+                    if probe_bytes.fetch_add(len, Ordering::Relaxed) + len > adapt::PROBE_BYTES {
+                        failed.store(true, Ordering::Relaxed);
+                        return Err(());
+                    }
+                    counters.probe_bytes.fetch_add(len, Ordering::Relaxed);
+                }
+                if age >= limit {
+                    overdue();
+                    return Err(());
+                }
+                timeout(limit.saturating_sub(age), send.0.write_all(&chunk))
+                    .await
+                    .map_err(|_| overdue())?
+                    .map_err(|_| ())?;
                 count(chunk.len());
             }
             send.0.finish().map_err(|_| ())?;

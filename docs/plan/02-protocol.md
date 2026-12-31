@@ -240,9 +240,9 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetPresence` | `status`, `activity`, `game_seconds?` | Online, idle, or do-not-disturb. Offline is the last disconnect. `status` belongs to the user, `activity` to this connection: it ends with the connection and never comes back by itself. Members see the newest activity in the user's own words, else the newest game. `game_seconds` marks a game and says how long it has been open |
 | `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id`, `resume` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes quality or resumes a paused screen (section 5). |
 | `PauseStream` | `track_id` | Owner only. Retire picture and sound together while preserving subscriptions. |
-| `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions`, `max_height`, `max_fps`, `prefer_full` / `track_id` | Video (phase 5). Voice is auto-subscribed. `renditions` says the viewer decodes every rendition. The initial limits apply before the first group. |
+| `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions`, `max_height`, `max_fps`, `prefer_full`, `tile` / `track_id` | Video (phase 5). Voice is auto-subscribed. `renditions` says the viewer decodes every rendition. The initial limits apply before the first group. |
 | `RequestKeyframe` | `track_id` | Video (phase 5); the server asks for the rendition this viewer receives |
-| `SetPreferredQuality` | `track_id`, `max_height`, `max_fps`, `prefer_full` | Video (phase 5) |
+| `SetPreferredQuality` | `track_id`, `max_height`, `max_fps`, `prefer_full`, `tile`, `sample?` | Update limits or report local playback for this subscription. |
 | `Logout` | — | Ends this connection's session (section 1.1). The `Ack` is the last frame; the server then closes with code 6 and closes the session's other connections with `SessionRevoked` |
 | `ListSessions` | — | The caller's own live sessions; `Ack.sessions` lists `SessionInfo{id, device_name, created_at, last_seen_at, expires_at, current}`. Never tokens or hashes |
 | `RevokeSession` | `session_id` | Ends one of the caller's own sessions and closes its connections. Another account's id is `NOT_FOUND`; the current session behaves as `Logout` |
@@ -292,7 +292,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `Kicked` / `Banned` | `reason`, `expires_at?` | sent then connection closed |
 | `RequestKeyframe` | `track_id`, `rendition` | Private relay to publisher, at most once per 500 ms per track and rendition |
 | `SubscriberHint` | `track_id`, `max_height`, `max_fps`, `viewer_count` | Private aggregate to publisher; server never transcodes |
-| `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
+| `SubscriberStats` | `track_id`, `media_id`, `revision`, `full_probes`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, once per second and immediately when demand changes (tag 33) |
 | `MemberTimeoutChanged` | `user_id` | The affected member and authorized moderators refetch the status. Clients also check after reconnect and calculate expiry from server time. |
 | `ServerNotice` | `text` | shutdown warnings etc. |
 | `SessionRevoked` | `reason`, `cause` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. `cause` says when an administrator removed the device or deleted the account. Do not reconnect with the token |
@@ -623,7 +623,7 @@ streams. A subscriber starts with the next group and may request a keyframe;
 there is no GOP replay buffer. StopStream is idempotent cleanup, including after
 permission loss.
 
-The server accepts at most four incoming group tasks per connection, allows
+The server accepts at most eight incoming group tasks per connection, allows
 five seconds for a header/idle read and thirty seconds total per group. Senders
 should open a new group at each keyframe and reset superseded unfinished groups.
 `SubscribeTrack` sets initial limits and `SetPreferredQuality` updates an
@@ -632,6 +632,24 @@ Zero means unspecified. Both commands can set `prefer_full` to tolerate a
 single persistent queue or reset. A second signal within two seconds moves
 that viewer down. An explicit cap still applies immediately. The usual
 quiet interval and probe apply to both automatic modes.
+
+Admission requests a keyframe on the selected lane. Requests within 500 ms
+coalesce. A new group satisfies the pending request, otherwise the relay
+tries again after the cooldown if that lane is still needed. One receiver
+owns the QUIC accept queue and reads up to 16 headers concurrently, with
+one second per header. It checks connection generation, active route,
+watch start and wrapping lane-local group order before delivery.
+
+A `tile` has lower forwarding priority than a focused view. A
+`SetPreferredQuality` containing a `PlaybackSample` only reports the last
+local interval. It cannot change limits, priority, permissions or subscription
+state. The viewer reports received bytes, groups, decoded pictures, successful
+distinct submissions, late drops, queued frames and surface availability.
+Audio settings stay local. The relay rejects samples from another route,
+out-of-order sequences, unreasonable counts and intervals outside 0.5–2.5 s.
+Feedback expires after three seconds. Two consecutive visible samples with
+substantial decoding or scheduling pressure can reduce this subscription.
+Reports do not represent physical display times.
 
 Hints use the highest requested value per dimension,
 or zero when any viewer leaves it unspecified, and include the viewer count.
@@ -653,24 +671,39 @@ accept bits 0–1 on video headers, so the wire stays version 0.
 The server forwards one rendition to each subscriber that set
 `SubscribeTrack.renditions`; others get rendition 0 only. It switches a
 subscriber only when a new group of the target rendition begins, so the first
-frame it forwards after a switch is a keyframe. It moves a subscriber down
-when that connection's link falls behind (the video written to it exceeds
-what QUIC delivered and did not lose by half again over half a second, or its
-round-trip time rises 60 ms over its ten-second minimum, either for 300 ms) or
-when one of its groups is reset because it fell behind: its rendition-0
-groups are cancelled and the next rendition-1 group goes to it, after a
-keyframe request or, for the first such viewer, the publisher starting its
-low encoder. After a quiet period (4 s, doubling after each failed attempt up
-to 16 s) the server probes up: it forwards the next rendition-0 group at a
-lower QUIC stream priority while rendition 1 keeps flowing, cancels it if the
-link falls behind, and otherwise moves the subscriber up at the following
-rendition-0 group at least a second later, cancelling its rendition-1 group.
+frame it forwards after a switch is a keyframe. Persistent link pressure
+(300 ms of excess writes or a 60 ms RTT rise) sheds one allocation per
+half-second, starting with probes and tiles. An individual queue failure
+targets only that subscription. While a queue persists, the relay estimates
+the connection's available video bitrate from delivered UDP bytes, reserving
+20% or at least 160 kb/s for audio, control and overhead. The estimate gates
+new probes for up to four seconds. Healthy, static content cannot permanently
+lower the estimate. The relay limits queued writes to 350 ms
+from enqueue. Reliable controls retain higher priority than video.
+
+After a quiet period (4 s, doubling on failure to 16 s), or when lifting a
+cap, the relay reserves one upgrade per receiving connection. A reservation
+counts towards `full_probes` before the first full group arrives. It has a
+four-second lifetime and an 8 MiB payload budget. The relay keeps low video
+flowing and promotes at a subsequent full group at least one second later.
+Failure cancels the probe and requests a new low keyframe.
 When the full rendition exceeds a viewer's height or frame-rate limit,
 the relay keeps that viewer on the low rendition. A hidden player can
 unsubscribe and retain the choice locally. It includes the limits in
 `SubscribeTrack` on resume so even the first group respects them. The per-subscriber
-two-group budget applies per rendition. A publisher should encode
-rendition 1 only while `SubscriberStats` reports a subscriber on it.
+two-group budget applies per rendition.
+
+A publisher accepts increasing `SubscriberStats.revision` values for its
+current nonzero `media_id`. A probing viewer still counts as a low subscriber.
+Encode full while full subscribers or probes exist, low while low subscribers
+exist, and opted-in app sound while there is an audience. Demand never
+overrides a privacy pause. Keep capture and source validation live while idle.
+Start each returning lane with a keyframe and drop pre-wake sound. Each lane
+has its own writer limited to six queued frames and 4 MiB including the frame
+being written. Expiry at 200 ms or overflow resets that group and suppresses
+dependent frames until an IDR. A single-encoder publication reduces bitrate
+for sustained uplink pressure or when all full viewers are congested. Sustained
+uplink pressure at the floor also reduces full cadence with gradual recovery.
 
 ## 6. REST (HTTPS, `Authorization: Bearer <session_token>`)
 
