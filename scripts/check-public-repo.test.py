@@ -35,6 +35,10 @@ class Violation(unittest.TestCase):
         self.assertFlagged("docs/plan/notes/run-3/capture.WAV")
         self.assertFlagged("deploy/out/evidence.zip")
 
+    def test_only_the_example_sound_pack_may_be_a_zip(self) -> None:
+        self.assertAllowed("examples/sound-packs/radio-operator.zip")
+        self.assertFlagged("examples/sound-packs/recordings.zip")
+
     def test_test_fixtures_may_carry_audio(self) -> None:
         self.assertAllowed("crates/ss-audio/tests/fixtures/vad/speech-keyboard.wav")
         self.assertFlagged("crates/ss-audio/tests/fixtures/evidence.zip")

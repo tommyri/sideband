@@ -1,4 +1,7 @@
-"""Makes radio-operator.sideband-sounds from plain tones.
+"""Makes the example sound pack from plain tones.
+
+It writes the same file under two names: radio-operator.sideband-sounds to
+install, and radio-operator.zip to open and change.
 
 Run `python3 make.py`. For a pack of your own, change ABOUT and SOUNDS.
 Each sound is a list of (pitch in Hz, length in ms). Pitch 0 is a pause.
@@ -43,8 +46,8 @@ def wav(tones):
     return b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + form + b"data" + struct.pack("<I", len(data)) + data
 
 
-target = Path(__file__).with_name("radio-operator.sideband-sounds")
-with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
+install = Path(__file__).with_name("radio-operator.sideband-sounds")
+with zipfile.ZipFile(install, "w", zipfile.ZIP_DEFLATED) as pack:
     files = {"pack.json": json.dumps(ABOUT, indent=2).encode()}
     files |= {f"{name}.wav": wav(tones) for name, tones in SOUNDS.items()}
     for name, content in files.items():
@@ -52,4 +55,5 @@ with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
         entry = zipfile.ZipInfo(name, (2027, 1, 1, 0, 0, 0))
         entry.compress_type = zipfile.ZIP_DEFLATED
         pack.writestr(entry, content)
-print(f"Wrote {target.name} with {len(SOUNDS)} sounds")
+install.with_suffix(".zip").write_bytes(install.read_bytes())
+print(f"Wrote {install.name} and its .zip with {len(SOUNDS)} sounds")

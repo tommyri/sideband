@@ -20,8 +20,8 @@ else made, see [Change the sounds](user-guide.md#change-the-sounds).
 
 This is the quickest way. The example has all 13 sounds with the right names.
 
-1. Download **[radio-operator.sideband-sounds](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds)**.
-2. Change the end of its name from `.sideband-sounds` to `.zip`, and unpack it.
+1. Download **[radio-operator.zip](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.zip)**.
+2. Unpack it. Safari on a Mac already did that for you.
 3. Replace the WAV files with yours. Keep the file names. Delete the ones you don't want to change.
 4. Open `pack.json` in a text editor. Put in your own name for the pack, and yours as the author.
 5. [Zip the files](#zip-it) and [install the pack](#try-it-and-share-it).
@@ -69,8 +69,11 @@ Night Shift
 - **Mac:** Control-click the folder and choose **Compress**.
 - **Linux:** run `zip -r night-shift.zip "Night Shift"`.
 
-It works whether you zip the folder or the files in it. You can install the `.zip` as it is. If you share the
-pack, change `.zip` to `.sideband-sounds`, so that people see what it is.
+It works whether you zip the folder or the files in it. The `.zip` is your
+finished sound pack, and you can install and share it as it is.
+
+If your friends use Safari, end the name with `.sideband-sounds` instead of
+`.zip`. Safari unpacks zip files that it downloads.
 
 ## All sounds
 
