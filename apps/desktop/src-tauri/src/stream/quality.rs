@@ -221,13 +221,16 @@ fn meets_deadline(samples: &std::collections::VecDeque<Duration>, fps: u32) -> b
             <= samples.len()
 }
 
-/// Use recent full-lane output. Lifetime averages hide a sudden reduction.
+/// Display recent output from the full lane, or low when it is the only
+/// one producing video. Only full-lane work informs future preset choices.
 pub(super) struct Meter {
     at: Instant,
     since: Instant,
     work: Duration,
     samples: std::collections::VecDeque<Duration>,
     measured: u64,
+    idle: bool,
+    low: Option<ss_video::RenditionCounters>,
     base: u64,
     frames: u64,
     bytes: u64,
@@ -240,6 +243,8 @@ impl Meter {
             work: Duration::ZERO,
             samples: std::collections::VecDeque::new(),
             measured: 0,
+            idle: false,
+            low: None,
             base: 0,
             frames: 0,
             bytes: 0,
@@ -251,6 +256,24 @@ impl Meter {
         reason: RateReason,
         performance: &Performance,
     ) {
+        let encoder = &status.encoder;
+        if status.viewers == 0 {
+            self.idle = true;
+            status.fps = 0.;
+            status.bitrate = 0.;
+            status.limit = None;
+            return;
+        }
+        if self.idle {
+            // Do not average over idle time or reuse a previous audience's sample.
+            *self = Self::new();
+            self.frames = encoder.frames;
+            self.bytes = encoder.bytes;
+            self.base = encoder.frames;
+            self.measured = encoder.frames;
+        }
+        let low = encoder.renditions[1];
+        let previous_low = self.low.get_or_insert(low);
         if status.encoder.frames > self.measured {
             self.measured = status.encoder.frames;
             self.work += status.encoder.encode_time;
@@ -263,12 +286,22 @@ impl Meter {
         if elapsed < 1.0 {
             return;
         }
-        let encoder = &status.encoder;
+        let (frames, bytes) = if encoder.frames == self.frames && low.frames > previous_low.frames {
+            (
+                low.frames - previous_low.frames,
+                low.bytes.saturating_sub(previous_low.bytes),
+            )
+        } else {
+            (
+                encoder.frames.saturating_sub(self.frames),
+                encoder.bytes.saturating_sub(self.bytes),
+            )
+        };
+        *previous_low = low;
         #[allow(clippy::cast_precision_loss)]
         {
-            status.fps = (encoder.frames.saturating_sub(self.frames) as f64 / elapsed).round();
-            status.bitrate =
-                (encoder.bytes.saturating_sub(self.bytes) as f64 * 8.0 / elapsed).round();
+            status.fps = (frames as f64 / elapsed).round();
+            status.bitrate = (bytes as f64 * 8.0 / elapsed).round();
         }
         let duration = self.since.elapsed();
         if duration >= Duration::from_secs(10) {
@@ -468,10 +501,44 @@ mod tests {
     }
 
     #[test]
+    fn a_new_audience_waits_for_fresh_metrics_even_if_only_low_is_active() {
+        let history = Performance::default();
+        let mut status = ShareView {
+            preset: "1080p30",
+            viewers: 0,
+            fps: 30.,
+            bitrate: 4_000_000.,
+            limit: Some("viewers"),
+            ..ShareView::default()
+        };
+        status.encoder.frames = 600;
+        status.encoder.bytes = 10_000_000;
+        status.encoder.renditions[1].frames = 200;
+        status.encoder.renditions[1].bytes = 500_000;
+        let mut meter = Meter::new();
+        meter.sample(&mut status, RateReason::Viewers, &history);
+        assert_eq!(status.fps.to_bits(), 0_f64.to_bits());
+        assert_eq!(status.bitrate.to_bits(), 0_f64.to_bits());
+        assert_eq!(status.limit, None);
+        meter.at -= Duration::from_secs(60);
+        status.viewers = 1;
+        meter.sample(&mut status, RateReason::Preset, &history);
+        assert_eq!(status.fps.to_bits(), 0_f64.to_bits());
+        meter.at -= Duration::from_secs(1);
+        status.encoder.renditions[1].frames += 15;
+        status.encoder.renditions[1].bytes += 37_500;
+        meter.sample(&mut status, RateReason::Preset, &history);
+        assert_eq!(status.fps.to_bits(), 15_f64.to_bits());
+        assert!((290_000.0..=300_000.0).contains(&status.bitrate));
+        assert!(lock(&history.0).is_empty());
+    }
+
+    #[test]
     fn in_process_measurements_inform_future_picks_and_ignore_idle_content() {
         let history = Performance::default();
         let mut status = ShareView {
             preset: "1440p60",
+            viewers: 1,
             ..ShareView::default()
         };
         let mut meter = Meter::new();

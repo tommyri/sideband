@@ -9,6 +9,12 @@ function resolution(preset: api.Preset) {
   return preset.split('p')[0] + 'p'
 }
 
+function liveMetrics(share: api.Share) {
+  if (share.viewers === 0) return 'Idle'
+  if (!share.fps) return 'Measuring…'
+  return share.fps + ' FPS · ' + Number((share.bitrate / 1e6).toFixed(1)) + ' Mb/s'
+}
+
 function qualityFailure(requested: api.Preset, current: api.Preset) {
   const describe =
     resolution(requested) === resolution(current)
@@ -289,11 +295,7 @@ export function LiveShare({
               </div>
               <div className="share-health" title={status}>
                 <span>{resolution(share.preset)}</span>
-                <span>
-                  {share.fps
-                    ? share.fps + ' FPS · ' + Number((share.bitrate / 1e6).toFixed(1)) + ' Mb/s'
-                    : 'Measuring…'}
-                </span>
+                <span>{liveMetrics(share)}</span>
                 <span title={audible ? scope : undefined}>{audible ? scope : 'Sound off'}</span>
               </div>
               {share.limit && !failure && (

@@ -214,6 +214,8 @@ If the first try fails, choose **Try again**. **Reconnecting** means that a pict
 
 ### Sound and quality
 
+While sharing, select **LIVE** to see how many people are watching and how the video is performing. **Idle** means nobody is watching. Your share stays live. When someone joins, **Measuring…** changes to the current frame rate and bitrate once a fresh sample is available.
+
 Choose the speaker on a picture to change how loud the share is. It starts at 50%. **Lower sound during conversation** turns it down when people talk. You hear one share at a time unless you unmute another.
 
 If a picture is blurry, open **Playback quality** and choose **Prefer full quality**. **Data saver** does the opposite. You only see this menu when the sender offers two versions.
