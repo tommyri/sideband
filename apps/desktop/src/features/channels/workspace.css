@@ -71,7 +71,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--mint);
+  background: var(--unread);
 }
 .live-workspace .live-channel .room-speaker {
   color: inherit;

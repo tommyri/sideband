@@ -259,7 +259,7 @@
   justify-self: end;
   margin-left: auto;
   background: var(--mint);
-  color: #11161c;
+  color: var(--bg);
   font-size: 12px;
   font-weight: 600;
   min-width: 28px;
