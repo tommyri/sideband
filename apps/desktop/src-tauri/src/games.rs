@@ -1,6 +1,6 @@
 //! Finds the game being played: a program with a window, in the folder of a
-//! game that Steam or Epic installed. Only the store's name for the game
-//! leaves this module. Programs outside those folders are never named.
+//! game that Steam or Epic installed, or Minecraft: Java Edition. Only the
+//! game's name leaves this module. Other programs are never named.
 #![cfg_attr(
     not(windows),
     allow(dead_code, reason = "only Windows looks for games so far")
@@ -24,6 +24,8 @@ const FRESH: Duration = Duration::from_secs(120);
 /// Things that Steam installs beside games: shared files, `SteamVR` and
 /// Wallpaper Engine, which run without anyone playing.
 const NOT_GAMES: [&str; 3] = ["228980", "250820", "431960"];
+
+const MINECRAFT: &str = "Minecraft";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Game {
@@ -102,6 +104,7 @@ fn playing(
                     .is_some_and(|rest| rest.starts_with('/'))
             })
             .map(|game| game.name.as_str())
+            .or_else(|| is_minecraft(&program).then_some(MINECRAFT))
             .filter(|name| !hidden.contains(*name))
     };
     if let Some(front) = windows.front.as_ref().and_then(name) {
@@ -111,6 +114,16 @@ fn playing(
     last.filter(|last| open.contains(last))
         .or_else(|| open.first().copied())
         .map(str::to_owned)
+}
+
+/// Minecraft: Java Edition runs in the Java that its launcher downloads, in a
+/// folder such as `runtime/java-runtime-delta/windows-x64`. The launcher and
+/// other Java programs are elsewhere. `program` is `comparable`.
+fn is_minecraft(program: &str) -> bool {
+    program.ends_with("/bin/javaw.exe")
+        && ["java-runtime-", "jre-legacy/"]
+            .iter()
+            .any(|java| program.contains(&format!("/runtime/{java}")))
 }
 
 /// Windows ignores case and takes both slashes.
@@ -234,6 +247,28 @@ mod tests {
         assert_eq!(name(open(&[HADES], None)).as_deref(), Some("Hades II"));
         assert_eq!(name(open(&[OTHER], Some(OTHER))), None);
         assert_eq!(name(open(&[], None)), None);
+    }
+
+    #[test]
+    fn minecraft_is_known_by_the_java_of_its_launcher() {
+        let hidden = BTreeSet::from([MINECRAFT.to_owned()]);
+        let name = |program: &str, hidden: &BTreeSet<String>| {
+            playing(&library(), &open(&[program], None), hidden, None)
+        };
+        for program in [
+            r"C:\Program Files (x86)\Minecraft Launcher\runtime\java-runtime-delta\windows-x64\java-runtime-delta\bin\javaw.exe",
+            r"C:\Users\Mina\AppData\Local\Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime\jre-legacy\windows-x64\jre-legacy\bin\javaw.exe",
+        ] {
+            assert_eq!(name(program, &BTreeSet::new()).as_deref(), Some(MINECRAFT));
+            assert_eq!(name(program, &hidden), None);
+        }
+        for other in [
+            r"C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe",
+            r"C:\Program Files\Java\jdk-25\bin\javaw.exe",
+            r"C:\Tools\runtime\bin\javaw.exe",
+        ] {
+            assert_eq!(name(other, &BTreeSet::new()), None, "{other}");
+        }
     }
 
     #[test]

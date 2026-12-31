@@ -97,7 +97,7 @@ export function ActivitySettings() {
         </label>
         <p id="activity-games">
           {view.findsGames
-            ? 'Sideband looks for games from Steam and Epic while they run. It does this on this computer and only sends the game’s name. An activity you set yourself is shown instead of the game.'
+            ? 'Sideband looks for Minecraft and games from Steam and Epic while they run. It does this on this computer and only sends the game’s name. An activity you set yourself is shown instead of the game.'
             : 'This works on Windows so far. You can still set an activity yourself: select your name at the bottom left.'}
         </p>
       </section>

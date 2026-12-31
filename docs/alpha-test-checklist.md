@@ -643,13 +643,13 @@ Test local server names at **760 × 600** and **1440 × 900**. Use a Mac and a W
 
 ## Windows · Activity and games
 
-Use a Windows PC with one Steam and one Epic game, and a friend on the same server. Matching client and server revisions are required.
+Use a Windows PC with one Steam game, one Epic game and Minecraft: Java Edition, and a friend on the same server. Matching client and server revisions are required.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
 | ACT1 · Off by default | On a fresh installation, start a game before opening **Settings → Activity**. | The friend sees no activity. **Share the game I’m playing** is off. |
-| ACT2 · Share a game | Turn on the server and **Share the game I’m playing**. Start the Steam game, then close it. Repeat with the Epic game. | Settings previews the exact name. The friend sees it with a game icon and the time played. It goes away within about ten seconds of closing. |
-| ACT3 · Nothing else | Close both games. Open a browser, a launcher and a game installed outside Steam and Epic. | The friend sees no activity. |
+| ACT2 · Share a game | Turn on the server and **Share the game I’m playing**. Start the Steam game, then close it. Repeat with the Epic game and with Minecraft, started from its own launcher. | Settings previews the exact name. The friend sees it with a game icon and the time played. It goes away within about ten seconds of closing. |
+| ACT3 · Nothing else | Close the games. Open a browser, the Minecraft launcher without starting the game, and a game installed outside Steam and Epic. | The friend sees no activity. |
 | ACT4 · Hide and stop | With a game running, choose **Hide this game**, then show it again. Then turn sharing off. | The name disappears and returns, then stops at once. |
 | ACT5 · Own words | With a game running, set `Up for a game` for 30 minutes. Clear it. Set it again and wait. | Your words replace the game. Clearing them, or their time running out, brings the game back. |
 | ACT6 · Connection | With an activity set, disconnect the network, reconnect, then quit Sideband. | The activity returns after reconnecting without a restart of its time. It’s gone for the friend once you’re offline. |
