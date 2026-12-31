@@ -70,6 +70,8 @@
   --avatar-sage: #afcec4;
   --voice-tint: #1d3937;
   --alert: #ffaba5;
+  --unread: #ff766d;
+  --on-unread: #17191e;
   --rose-tint: #432a30;
   --scroll-thumb: color-mix(in srgb, var(--muted) 55%, transparent);
 }
@@ -95,6 +97,8 @@
   --voice-canvas: #f7f7f5;
   --voice-tint: #d8eee8;
   --alert: #862c34;
+  --unread: #d43a34;
+  --on-unread: #fff;
   --rose-tint: #f7e1e1;
   --scroll-thumb: color-mix(in srgb, var(--muted) 70%, transparent);
 }
@@ -453,9 +457,9 @@ textarea:focus-visible {
   flex: none;
   min-width: 18px;
   padding-inline: 2px;
-  color: var(--on-coral);
+  color: var(--on-unread);
   text-align: center;
-  background: var(--coral);
+  background: var(--unread);
   border-radius: 9px;
   font-size: 10px;
   line-height: 18px;
@@ -1194,8 +1198,8 @@ textarea:focus-visible {
   position: absolute;
   bottom: -3px;
   right: -3px;
-  background: var(--coral);
-  color: var(--on-coral);
+  background: var(--unread);
+  color: var(--on-unread);
   font-size: 10px;
   /* A circle for one or two digits; it only widens from three. */
   min-width: 18px;
