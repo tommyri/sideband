@@ -13,7 +13,15 @@ export type Person = {
 }
 type Device = { id: string; addedAt: number; lastUsedAt: number | null; connected: boolean }
 
-function Dialog({ title, keep, children }: { title: string; keep: () => void; children: ReactNode }) {
+function Dialog({
+  title,
+  keep,
+  children,
+}: {
+  title: string
+  keep: () => void
+  children: ReactNode
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const id = useId()
   useLayoutEffect(() => {
@@ -84,7 +92,9 @@ export function MemberDevices({
           <li key={d.id} className="device-row">
             <span>
               <strong>Added {shortDay.format(d.addedAt)}</strong>
-              <small className={d.connected ? 'member-device-connected' : undefined}>{used(d)}</small>
+              <small className={d.connected ? 'member-device-connected' : undefined}>
+                {used(d)}
+              </small>
             </span>
             <button
               type="button"
@@ -102,7 +112,10 @@ export function MemberDevices({
         devices. Most computers have a name there.
       </p>
       {target && !only && (
-        <Dialog title={`Remove this device from ${person.name}’s account?`} keep={() => setTarget(undefined)}>
+        <Dialog
+          title={`Remove this device from ${person.name}’s account?`}
+          keep={() => setTarget(undefined)}
+        >
           <p className="device-offline">
             Added {shortDay.format(target.addedAt)} · {used(target)}
           </p>
@@ -145,8 +158,8 @@ export function MemberDevices({
             and connect. Both devices then show here, and you can remove the lost one.
           </p>
           <p>
-            <strong>No backup:</strong> delete the account and invite {person.name} again. They start
-            over as a new member.
+            <strong>No backup:</strong> delete the account and invite {person.name} again. They
+            start over as a new member.
           </p>
           <div className="device-remove-actions">
             <button type="button" className="button secondary" onClick={() => setTarget(undefined)}>
@@ -207,8 +220,8 @@ export function DeleteAccount({
         </p>
       ) : (
         <p>
-          {name} can join again as a new member, also with the name @{username}. To keep someone out,
-          ban them instead.
+          {name} can join again as a new member, also with the name @{username}. To keep someone
+          out, ban them instead.
         </p>
       )}
       <label>

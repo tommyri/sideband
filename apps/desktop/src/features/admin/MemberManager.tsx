@@ -28,6 +28,12 @@ async function outcome(serverId: string, { kind, id, username, banned }: Target)
     return page.bans.some(({ userId }) => userId === id) ? false : page.nextCursor ? null : true
   return page.members.find((member) => member.id === id)?.banned ?? null
 }
+declare global {
+  interface Window {
+    /** Prototype only: the server will say this. */
+    __administrator?: boolean
+  }
+}
 export function MemberManager(props: Props) {
   return <MemberPanel key={`${props.server}:${props.permitted}`} {...props} />
 }
@@ -323,47 +329,51 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                           <td>{date(member.joinedAt)}</td>
                           <td>{date(member.lastSessionAt)}</td>
                           <td>
-                            <div className="member-actions">
-                              {member.username !== 'tommy' && (
-                                <ActionMenu
-                                  label={`More for ${member.name}`}
-                                  className="button secondary member-more"
-                                  actions={[
-                                    { label: 'Devices…', onSelect: () => setDevices(person(member)) },
-                                    {
-                                      label: 'Delete account…',
-                                      divider: true,
-                                      onSelect: () => setDeleting(person(member)),
-                                    },
-                                  ]}
-                                >
-                                  <Ellipsis size={18} aria-hidden />
-                                </ActionMenu>
-                              )}
-                              <button
-                                className="button secondary"
-                                disabled={blocked || !!target || !member.canKick}
-                                onClick={() =>
-                                  select({ kind: 'kick', id: member.id, username: member.username })
-                                }
+                            {(member.canKick ||
+                              member.canBan ||
+                              (window.__administrator && member.username !== 'tommy')) && (
+                              <ActionMenu
+                                label={`Actions for ${member.name}`}
+                                className="button secondary member-more"
+                                disabled={blocked || !!target}
+                                actions={[
+                                  {
+                                    label: 'Kick…',
+                                    hidden: !member.canKick,
+                                    onSelect: () =>
+                                      select({
+                                        kind: 'kick',
+                                        id: member.id,
+                                        username: member.username,
+                                      }),
+                                  },
+                                  {
+                                    label: 'Ban…',
+                                    hidden: !member.canBan,
+                                    onSelect: () =>
+                                      select({
+                                        kind: 'ban',
+                                        id: member.id,
+                                        username: member.username,
+                                        banned: member.banned,
+                                      }),
+                                  },
+                                  {
+                                    label: 'Devices…',
+                                    hidden: !window.__administrator,
+                                    divider: member.canKick || member.canBan,
+                                    onSelect: () => setDevices(person(member)),
+                                  },
+                                  {
+                                    label: 'Delete account…',
+                                    hidden: !window.__administrator,
+                                    onSelect: () => setDeleting(person(member)),
+                                  },
+                                ]}
                               >
-                                Kick
-                              </button>
-                              <button
-                                className="button primary danger"
-                                disabled={blocked || !!target || !member.canBan}
-                                onClick={() =>
-                                  select({
-                                    kind: 'ban',
-                                    id: member.id,
-                                    username: member.username,
-                                    banned: member.banned,
-                                  })
-                                }
-                              >
-                                Ban
-                              </button>
-                            </div>
+                                <Ellipsis size={18} aria-hidden />
+                              </ActionMenu>
+                            )}
                           </td>
                         </tr>
                       ))}

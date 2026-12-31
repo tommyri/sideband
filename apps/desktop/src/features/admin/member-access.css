@@ -1,14 +1,4 @@
-.member-manager td .member-actions {
-  display: grid;
-  grid-template-columns: auto 36px;
-  gap: 8px;
-}
-.member-manager td .member-actions > .button {
-  grid-column: 1;
-  min-width: 76px;
-}
-.member-manager td .member-actions > .member-more {
-  grid-area: 1 / 2;
+.member-manager td .member-more {
   min-width: 36px;
   padding: 0;
 }
