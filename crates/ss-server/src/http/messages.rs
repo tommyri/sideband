@@ -354,6 +354,14 @@ async fn wires(
     crate::reactions::attach(conn, &mut wires, viewer)
         .await
         .map_err(|_| HttpError::Internal)?;
+    if let Some(channel) = page.first().map(|message| message.channel_id) {
+        let pinned = db::pins::ids(conn, channel)
+            .await
+            .map_err(|_| HttpError::Internal)?;
+        for (wire, message) in wires.iter_mut().zip(page) {
+            wire.pinned = pinned.contains(&message.id);
+        }
+    }
     let values: Vec<Value> = wires.iter().map(message_json).collect();
     let (values, partial) = within_budget(values, keep, PAGE_BYTES);
     let mut response = Json(values).into_response();
@@ -451,7 +459,7 @@ fn page_limit(limit: Option<u32>) -> Result<u32, HttpError> {
     }
 }
 
-fn message_json(message: &v1::Message) -> Value {
+pub(super) fn message_json(message: &v1::Message) -> Value {
     let mut value = Map::new();
     value.insert("id".into(), json!(b64(&message.id)));
     value.insert("channelId".into(), json!(b64(&message.channel_id)));
@@ -522,6 +530,9 @@ fn message_json(message: &v1::Message) -> Value {
     }
     if let Some(name) = &message.webhook_name {
         value.insert("webhookName".into(), json!(name));
+    }
+    if message.pinned {
+        value.insert("pinned".into(), json!(true));
     }
     if message.test {
         value.insert("test".into(), json!(true));

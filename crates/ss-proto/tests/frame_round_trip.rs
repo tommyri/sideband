@@ -257,6 +257,7 @@ fn message(sample: &Sample) -> Message {
         webhook_id: sample.flag.then(|| sample.blob2.clone()),
         webhook_name: sample.flag.then(|| sample.text.clone()),
         test: sample.flag,
+        pinned: sample.flag,
         topic: sample.flag.then(|| topic(sample)),
         about: sample.flag.then(|| about(sample)),
         app_post: sample.flag.then(|| ss_proto::v1::AppPost {
@@ -426,11 +427,19 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 62;
+    let which = selector % 64;
     if which == 0 {
         return None;
     }
-    let msg = if which <= 16 {
+    let msg = if which == 63 {
+        client_envelope::Msg::UnpinMessage(ss_proto::v1::UnpinMessage {
+            message_id: sample.blob.clone(),
+        })
+    } else if which == 62 {
+        client_envelope::Msg::PinMessage(ss_proto::v1::PinMessage {
+            message_id: sample.blob.clone(),
+        })
+    } else if which <= 16 {
         client_msg_low(which, sample)
     } else {
         client_msg_high(which, sample)
@@ -854,11 +863,21 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 40;
+    let which = selector % 42;
     if which == 0 {
         return None;
     }
-    let msg = if which == 39 {
+    let msg = if which == 41 {
+        server_envelope::Msg::MessageUnpinned(ss_proto::v1::MessageUnpinned {
+            message_id: sample.blob.clone(),
+            channel_id: sample.blob2.clone(),
+        })
+    } else if which == 40 {
+        server_envelope::Msg::MessagePinned(ss_proto::v1::MessagePinned {
+            message_id: sample.blob.clone(),
+            channel_id: sample.blob2.clone(),
+        })
+    } else if which == 39 {
         server_envelope::Msg::AppsUpdated(apps_updated(sample))
     } else if which == 38 {
         server_envelope::Msg::AppWatchEnded(ss_proto::v1::AppWatchEnded {

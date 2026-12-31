@@ -2,6 +2,7 @@ import { invokeBridge } from '../../lib/tauri'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import type { ChatSnapshot } from '../../lib/generated/ChatSnapshot'
 import type { ChatAction } from '../../lib/generated/ChatAction'
+import type { PinnedMessages } from '../../lib/generated/PinnedMessages'
 import type { AppEvent } from '../../lib/bindings'
 
 // `around` picks the run of loaded messages holding that message; without it
@@ -14,6 +15,8 @@ export const loadNewer = (serverId: string, channelId: string, messageId: string
   invokeBridge<BridgeMessage[]>('load_newer', { serverId, channelId, messageId })
 export const chatAction = (serverId: string, action: ChatAction) =>
   invokeBridge<void>('chat_action', { serverId, action })
+export const pinnedMessages = (serverId: string, channelId: string) =>
+  invokeBridge<PinnedMessages>('pinned_messages', { serverId, channelId })
 
 const listeners = new Set<(event: AppEvent) => void>()
 export function receiveChatEvent(event: AppEvent) {

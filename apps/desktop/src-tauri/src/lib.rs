@@ -257,6 +257,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::load_history,
         chat::chat_snapshot,
         chat::chat_action,
+        chat::pinned_messages,
         chat::message_context,
         chat::load_newer,
         chat::open_chat_link,

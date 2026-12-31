@@ -29,6 +29,7 @@ export function connectRoom(options) {
     canCreateInvites = true,
     roomChat = true,
     roomId = 'voice',
+    generalId = 'general',
     permissions = {},
     adminRoles = [],
     port = 443,
@@ -54,6 +55,11 @@ export function connectRoom(options) {
     // Reviews by profile, and the period that Home offers. As in July.
     statsReviews = {},
     statsOffer = '2027-H1',
+    // The ids pinned in #general, newest pin first, and whether Jules may change them.
+    pinned = [],
+    canManageMessages: mayManageMessages = false,
+    // Shown in #general instead of the usual two, as [id, author, text, minutes ago].
+    conversationRows = null,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -170,7 +176,7 @@ export function connectRoom(options) {
           views: keys.map((key) => ({ key, revision: changes.get(key.kind) ?? 1 })),
         }
       : undefined
-  const conversation = { kind: 'conversation', channel: 'general' }
+  const conversation = { kind: 'conversation', channel: generalId }
   const channel = {
     slowModeSeconds: 0,
     parentId: null,
@@ -182,7 +188,7 @@ export function connectRoom(options) {
     userLimit: null,
   }
   const channels = [
-    { ...channel, id: 'general', name: 'general', kind: 2 },
+    { ...channel, id: generalId, name: 'general', kind: 2 },
     { ...channel, id: roomId, name: roomName, kind: 3, roomChat },
     ...extraRooms.map((room) => ({ ...channel, kind: 3, roomChat, ...room })),
   ]
@@ -233,7 +239,7 @@ export function connectRoom(options) {
   const message = {
     id: '01',
     content: 'Who can bring a recorder?',
-    channelId: 'general',
+    channelId: generalId,
     authorId: 'mina',
     username: 'mina',
     authorName: 'Mina',
@@ -269,6 +275,43 @@ export function connectRoom(options) {
       previews: linkPreview ? [linkPreview] : [],
     },
   ]
+  if (conversationRows)
+    messages.splice(
+      0,
+      messages.length,
+      ...conversationRows.map(([id, name, content, minutes, more = {}]) => ({
+        ...message,
+        id,
+        content,
+        authorName: name,
+        username: name.toLowerCase(),
+        authorId: name.toLowerCase(),
+        createdAt: Date.now() - minutes * 60_000,
+        ...more,
+      })),
+    )
+  let canManageMessages = mayManageMessages
+  let pins = pinned.map((id) => ({ id, by: 'Jules' }))
+  const pinsChanged = () => {
+    for (const row of messages)
+      row.pinned = pins.some((pin) => pin.id === row.id && row.channelId === generalId)
+    messagesChanged()
+    emit('ss://event', {
+      serverId: server.id,
+      event: { kind: 'pinsChanged', channel: generalId },
+    })
+  }
+  for (const row of messages) if (pinned.includes(row.id)) row.pinned = true
+  /** Another member pins or unpins, or Jules loses the permission. */
+  window.setPins = (ids, by = 'Mina') => {
+    pins = ids.map((id) => pins.find((pin) => pin.id === id) ?? { id, by })
+    pinsChanged()
+  }
+  window.refusePins = null
+  window.setManageMessages = (allowed) => {
+    canManageMessages = allowed
+    changed()
+  }
   /** What is said in the chats beside apps, by `channelId`. */
   const appMessages = []
   const inApp = (channel) => channel?.startsWith('answers ')
@@ -292,7 +335,7 @@ export function connectRoom(options) {
   window.postFromApp = (app, round, authorName, content) => {
     messages.push({
       ...message,
-      channelId: 'general',
+      channelId: generalId,
       id: `03${String(messages.length).padStart(4, '0')}`,
       app: true,
       appPost: { app, round },
@@ -305,7 +348,7 @@ export function connectRoom(options) {
     messagesChanged()
   }
   let replyOriginal = 'visible'
-  function messagesChanged(channel = 'general') {
+  function messagesChanged(channel = generalId) {
     publish({ ...conversation, channel })
     emit('ss://event', {
       serverId: server.id,
@@ -792,7 +835,7 @@ export function connectRoom(options) {
             throw { code: 'not_found', message: 'The message is unavailable.' }
           return
         case 'recent_channels':
-          return (options.recent ?? messages.filter((row) => row.channelId === 'general').slice(-1))
+          return (options.recent ?? messages.filter((row) => row.channelId === generalId).slice(-1))
             .filter((row) => !hidden.has(row.channelId))
             .map((row) => ({ ...row, createdAt: String(row.createdAt), excerpt: row.content }))
         case 'search_messages':
@@ -817,10 +860,31 @@ export function connectRoom(options) {
             lastRead: '02',
             canSend: true,
             canAttach: true,
-            canManage: false,
+            canManage: canManageMessages,
             start: true,
             latest: true,
           }
+        case 'pinned_messages':
+          if (window.refusePins) throw window.refusePins
+          return {
+            canManage: canManageMessages,
+            pins:
+              args.channelId === generalId
+                ? pins.map(({ id, by }) => ({
+                    message: { ...messages.find((row) => row.id === id) },
+                    pinnedBy: by,
+                  }))
+                : [],
+          }
+        case 'chat_action': {
+          const { kind, message: id } = args.action
+          if (kind !== 'pin' && kind !== 'unpin') return null
+          if (window.refusePins) throw window.refusePins
+          pins = pins.filter((pin) => pin.id !== id)
+          if (kind === 'pin') pins.unshift({ id, by: 'Jules' })
+          pinsChanged()
+          return null
+        }
         case 'load_history':
           return []
         case 'screen_snapshot':

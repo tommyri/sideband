@@ -33,6 +33,10 @@ app?: boolean,
  */
 test?: boolean, 
 /**
+ * It is pinned in its channel.
+ */
+pinned?: boolean, 
+/**
  * What members can follow to hear about more posts like this one.
  */
 topic?: BridgeTopic, 

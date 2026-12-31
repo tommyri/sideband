@@ -711,6 +711,12 @@ impl Runner {
             _ => None,
         };
         let revised = revised_message(&message);
+        let pins = match &message {
+            Event::MessagePinned(e) => Some(&e.channel_id),
+            Event::MessageUnpinned(e) => Some(&e.channel_id),
+            _ => None,
+        }
+        .and_then(|channel| ss_core::Id::try_from(channel.as_ref()).ok());
         let route = match &message {
             Event::TrackAdded(t) => Some((t.track_id, t.media_id, t.app_audio)),
             Event::TrackRemoved(t) => Some((t.track_id, 0, false)),
@@ -724,6 +730,9 @@ impl Runner {
         let _ = self.events.send(event);
         if let Some(message) = revised {
             let _ = self.events.send(ClientEvent::MessageRevised { message });
+        }
+        if let Some(channel) = pins {
+            let _ = self.events.send(ClientEvent::PinsChanged { channel });
         }
         if let Some(message) = received
             && let (Ok(channel), Ok(message)) = (

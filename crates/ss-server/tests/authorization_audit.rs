@@ -676,7 +676,14 @@ const COMMANDS: &[(&str, Command)] = &[
         "SetReactionLimits",
         Command::Handled(&[("handlers/reactions.rs", perms(&["MANAGE_SERVER"]))]),
     ),
+    ("PinMessage", PIN),
+    ("UnpinMessage", PIN),
 ];
+
+const PIN: Command = Command::Handled(&[(
+    "handlers/pins.rs",
+    perms_and(&["VIEW_CHANNEL", "MANAGE_MESSAGES"], &["managed_message("]),
+)]);
 
 /// Bot creation: a member with `MANAGE_SERVER`, never a bot, and scopes
 /// only from bits the issuer holds.
@@ -1000,6 +1007,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "http/messages.rs",
         "get",
         "/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries",
+        perms_and(&["VIEW_CHANNEL"], &["caller("]),
+    ),
+    (
+        "http/pins.rs",
+        "get",
+        "/api/v1/channels/{channel_id}/pins",
         perms_and(&["VIEW_CHANNEL"], &["caller("]),
     ),
     (
