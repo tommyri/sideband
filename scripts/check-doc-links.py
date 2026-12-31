@@ -326,7 +326,9 @@ class Checker:
 def markdown_files(root: Path) -> list[Path]:
     try:
         result = subprocess.run(
-            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md", "*.markdown"],
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md", "*.markdown",
+             # Links there are site addresses. website/check-links.mjs checks them.
+             ":(exclude)website/src/content/**"],
             cwd=root,
             capture_output=True,
             check=True,

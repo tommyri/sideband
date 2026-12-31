@@ -1,6 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { MemberView } from '../../lib/generated/MemberView'
+import { ActivityDetails } from '../activity/ActivityDetails'
 import { ParticipantAvatar } from './ParticipantAvatar'
 
 const gap = 10
@@ -124,7 +125,7 @@ export function ParticipantCard({
       </div>
       <div className="member-card-details">
         {member.roleName} · {member.presence.charAt(0).toUpperCase() + member.presence.slice(1)}
-        {member.activity && <div>{member.activity}</div>}
+        <ActivityDetails server={server} member={member} />
       </div>
     </div>,
     document.body,

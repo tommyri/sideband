@@ -229,6 +229,7 @@ fn live_changes(s: &Session, client: &Client, channels: &[Id], other: Id, gone: 
     s.push(Event::PresenceUpdated(v1::PresenceUpdated {
         user_id: wire(other),
         activity: "in the call".into(),
+        game_since_ms: None,
         status: v1::PresenceStatus::Online.into(),
     }));
     s.push(Event::MemberLeft(v1::MemberLeft {

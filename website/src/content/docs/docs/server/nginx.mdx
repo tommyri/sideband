@@ -1,0 +1,136 @@
+---
+title: Behind NGINX
+description: Run Sideband on a machine where NGINX already uses TCP 443.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components'
+
+Use this when the machine already serves websites with NGINX. HTTPS then goes through NGINX. Voice and chat don't: QUIC goes straight to Sideband on **UDP 443**, which NGINX leaves free unless it serves HTTP/3.
+
+```text
+TCP 443 ─→ NGINX ─→ 127.0.0.1:8443 ─→ Sideband
+UDP 443 ────────────────────────────→ Sideband
+```
+
+Both need the same certificate for the same host name. The steps use `voice.example.com` and Certbot.
+
+If you don't need TCP 443 for anything else, you don't need NGINX: Sideband can [get its own certificate](/docs/server/certificates/#lets-encrypt).
+
+## 1. Check the port and get a certificate
+
+```sh
+sudo ss -lnup 'sport = :443'
+```
+
+This must print nothing but the header. If NGINX is listed, remove `quic` from its `listen` lines, or [use another UDP port](/docs/server/network/#use-another-port) for Sideband.
+
+Point the name at the machine, then get a certificate the way you do for your other sites, for example:
+
+```sh
+sudo certbot certonly --nginx -d voice.example.com
+```
+
+## 2. Install Sideband, but don't start it
+
+Follow [Docker Compose](/docs/server/docker/) or [systemd](/docs/server/systemd/) up to the certificate step, then set it up like this instead:
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+cd /opt/sideband
+base=https://raw.githubusercontent.com/tommyri/sideband/v@VERSION@/deploy
+sudo curl -fsSL $base/docker-compose.nginx.yml -o docker-compose.yml
+```
+
+This file replaces the normal one. It publishes HTTPS only on `127.0.0.1:8443` and reads the certificate from `/etc/sideband/tls`.
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo tee /etc/sideband.env >/dev/null <<'EOF'
+SS_SERVER_NAME=The Cabin
+SS_PUBLIC_HOST=voice.example.com
+SS_BIND_HTTP=127.0.0.1:8443
+SS_TLS_MODE=files
+SS_TLS_CERT=tls/bundle.pem
+SS_TLS_KEY=tls/bundle.pem
+EOF
+sudo sideband-admin init
+```
+
+The last line creates the data folder, which the next step needs.
+
+  </TabItem>
+</Tabs>
+
+## 3. Give Sideband the certificate
+
+A small Certbot hook copies the certificate to Sideband now and after every renewal. It checks the host name, the expiry date and the key first.
+
+```sh
+base=https://raw.githubusercontent.com/tommyri/sideband/v@VERSION@/deploy
+hook=/etc/letsencrypt/renewal-hooks/deploy/sideband
+sudo curl -fsSL $base/renew-sideband-certificate.sh -o $hook
+sudo sed -i 's/sideband\.example\.com/voice.example.com/' $hook
+sudo chmod 755 $hook
+sudo $hook
+```
+
+Sideband notices a new certificate within seconds and nobody is disconnected.
+
+## 4. Start it and add the site
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+sudo docker compose up -d --wait
+```
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo systemctl enable --now sideband
+```
+
+  </TabItem>
+</Tabs>
+
+```sh
+sudo curl -fsSL $base/nginx-sideband.conf -o /etc/nginx/sites-available/sideband
+sudo sed -i 's/sideband\.example\.com/voice.example.com/g' /etc/nginx/sites-available/sideband
+sudo ln -s ../sites-available/sideband /etc/nginx/sites-enabled/sideband
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+<details>
+<summary>nginx-sideband.conf</summary>
+
+```nginx title="/etc/nginx/sites-available/sideband"
+@FILE deploy/nginx-sideband.conf@
+```
+
+</details>
+
+Then open **UDP 443** in the firewall and check both ways in:
+
+```sh
+curl --fail https://voice.example.com/api/v1/server
+curl --fail http://127.0.0.1:9101/healthz
+```
+
+**Next: [claim the server and invite people](/docs/server/first-steps/).**
+
+## If you use your own NGINX configuration
+
+- Pass everything to Sideband, including `/join`. That's the page an invitation opens.
+- Set `client_max_body_size` a little above your [upload limit](/docs/server/configuration/#limits). It's 26 MB in the example, for the normal limit of 25 MiB.
+- Never pass on port 9101.
+- Sideband sees every proxied request as coming from one address, and doesn't trust forwarded headers. Its limits for one address, 50 requests a second and 64 open connections, are then shared by everyone. The example limits each visitor in NGINX instead, so one person can't use it all up.
+
+## Other proxies
+
+Any proxy works for HTTPS if it can pass requests on to an HTTPS address, but only this NGINX setup is tested. UDP 443 must still reach Sideband directly. Proxies that serve HTTP/3 take UDP 443 by default. Caddy does, so turn HTTP/3 off there or give Sideband another UDP port.

@@ -12,7 +12,6 @@ use ss_audio::mixer::StereoFrame;
 use ss_client_core::{
     ClientEvent, ConnectionState, StateStore,
     notifications::{self as policy, Preferences, Tracker},
-    v1,
     voice::{Clip, Cue},
 };
 use ss_core::Id;
@@ -139,12 +138,7 @@ pub async fn save_notification_preferences(
     drop(operation);
     for client in clients {
         if client.state().read().connection == ConnectionState::Connected {
-            // A later save can be ahead of this one by now.
-            let dnd = state.storage.notifications().dnd;
-            client
-                .set_presence(presence(&client.state(), dnd))
-                .await
-                .map_err(api_error)?;
+            crate::activity::send(&state, &client, true).await?;
         }
     }
     Ok(())
@@ -177,11 +171,12 @@ pub async fn observe(app: &AppHandle, server: &str, store: &StateStore, event: &
     let state = app.state::<AppState>();
     let prefs = state.storage.notifications();
     update_badge(app, server, store);
-    if let Some(presence) = policy::presence_after(event, &prefs)
+    // The server reset the presence when the connection dropped.
+    if matches!(event, ClientEvent::Resynced)
         && let Ok(id) = parse_server_id(server)
         && let Some(client) = state.client(&id)
     {
-        let _ = client.set_presence(presence).await;
+        let _ = crate::activity::send(&state, &client, true).await;
     }
     if let Some(cue) = policy::removal_cue(event, &prefs, server) {
         play_later(app, server.to_owned(), cue);
@@ -621,10 +616,6 @@ fn fade_out(frame: &mut StereoFrame) {
         gain = (gain - 1.0 / 480.0).max(0.0);
         *pair = pair.map(|sample| sample * gain);
     }
-}
-
-pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
-    policy::presence(&store.read(), dnd)
 }
 
 #[cfg(test)]

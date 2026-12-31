@@ -1,0 +1,58 @@
+import { useEffect } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { create } from 'zustand'
+import { invokeBridge, isTauri } from '../../lib/tauri'
+import type { Clears } from './text'
+
+/** What this computer shows about its member, and where. */
+export interface OwnActivityView {
+  custom: { text: string; clears: Clears; until: number | null } | null
+  /** Connected servers where members see it. */
+  servers: string[]
+  /** Whether this computer can look for games. */
+  findsGames: boolean
+  shareGames: boolean
+  game: { name: string; since: number } | null
+  hiddenGames: string[]
+  recent: { text: string; clears: Clears }[]
+}
+
+const useActivity = create<{ view: OwnActivityView | null }>(() => ({ view: null }))
+
+let latest = 0
+async function run(command: string, args?: Record<string, unknown>) {
+  // A slow answer must not bring back what a later one replaced.
+  const id = ++latest
+  const view = await invokeBridge<OwnActivityView | null>(command, args)
+  if (id === latest) useActivity.setState({ view })
+}
+
+const refresh = () => run('activity_snapshot')
+export const setActivity = (
+  text: string,
+  clears: Clears,
+  until: number | null,
+  servers: string[],
+) => run('set_activity', { text, clears, until, servers })
+export const clearActivity = () => run('clear_activity')
+export const showActivityOn = (server: string, show: boolean) =>
+  run('show_activity_on', { server, show })
+export const hideGame = (name: string, hide: boolean) => run('hide_game', { name, hide })
+/** `game` is the one the member just saw, so it shows at once. */
+export const shareGames = (share: boolean, game: string | null = null) =>
+  run('share_games', { share, game })
+/** The game being played, without showing it to anyone. */
+export const findGame = () => invokeBridge<string | null>('find_game')
+
+/** Current for as long as something shows it. */
+export function useOwnActivity() {
+  const view = useActivity((s) => s.view)
+  useEffect(() => {
+    if (!isTauri()) return
+    const read = () => void refresh().catch(() => {})
+    read()
+    const stop = listen('ss://activity', read)
+    return () => void stop.then((unlisten) => unlisten())
+  }, [])
+  return view
+}

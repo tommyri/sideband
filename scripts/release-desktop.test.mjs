@@ -128,7 +128,7 @@ test('releases run every check, unfiltered, and publish only after all of them',
     const condition = job.match(/^    if: (.+)$/m)?.[1]
     assert.equal(condition, skips[name] && `\${{ !contains(inputs.skip, '${skips[name]}') }}`, name)
   }
-  assert.deepEqual(Object.keys(jobs(preflight)), ['frontend', 'dependencies'])
+  assert.deepEqual(Object.keys(jobs(preflight)), ['frontend', 'website', 'dependencies'])
   assert.doesNotMatch(preflight, /^    if: /m)
 
   for (const [release, first] of [[jobs(build), 'prepare'], [jobs(server), 'gate']]) {

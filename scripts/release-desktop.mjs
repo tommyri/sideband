@@ -308,6 +308,14 @@ gh attestation verify FILE --repo ${repo} --signer-workflow ${repo}/.github/work
 `
 }
 
+// A new server installs the version that the Compose files name.
+export async function checkComposeVersion(version) {
+  for (const name of ['docker-compose.yml', 'docker-compose.nginx.yml']) {
+    const compose = await readFile(path.join(root, 'deploy', name), 'utf8')
+    if (!compose.includes(`sideband-server:${version}}`)) throw new Error(`deploy/${name} must use sideband-server:${version}`)
+  }
+}
+
 async function main() {
   const [command, input, output] = process.argv.slice(2)
   if (command === 'select') {
@@ -315,6 +323,7 @@ async function main() {
       const server = crateVersion(await readFile(path.join(root, 'Cargo.toml'), 'utf8'),
         await readFile(path.join(root, 'crates/ss-server/Cargo.toml'), 'utf8'))
       if (server !== process.env.RELEASE_VERSION) throw new Error(`ss-server is ${server}; expected ${process.env.RELEASE_VERSION}`)
+      await checkComposeVersion(server)
     }
     const matrix = selectRelease(process.env)
     const install = invitationDownload(process.env)
@@ -340,6 +349,8 @@ async function main() {
 Install Sideband ${version} on Windows x64 or an Apple Silicon Mac. Get future signed alphas in Settings → Updates and build.
 
 VPS Docker image (linux/amd64 and linux/arm64): \`ghcr.io/${repo.toLowerCase()}-server:${version}\`. Pin it with \`SIDEBAND_IMAGE\` in your Compose environment.
+
+Without Docker: \`ss-server-x86_64-unknown-linux-musl\` or \`ss-server-aarch64-unknown-linux-musl\` below, with \`sideband.service\` and checksums in \`ss-server-SHA256SUMS\`.
 
 Source commit: ${commit}.
 `

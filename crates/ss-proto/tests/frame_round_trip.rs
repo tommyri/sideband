@@ -298,6 +298,7 @@ fn member(sample: &Sample) -> Member {
         presence: Some(Presence {
             status: code(sample.pick, 5),
             activity: sample.text.clone(),
+            game_since_ms: sample.flag.then_some(i64::from(sample.pick)),
         }),
     }
 }
@@ -624,6 +625,7 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
         33 => client_envelope::Msg::SetPresence(SetPresence {
             status: code(sample.pick, 5),
             activity: sample.text.clone(),
+            game_seconds: sample.flag.then_some(sample.pick),
         }),
         34 => client_envelope::Msg::LeaveDm(LeaveDm {
             channel_id: sample.blob.clone(),
@@ -961,6 +963,7 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
             user_id: sample.blob.clone(),
             status: code(sample.pick, 5),
             activity: sample.text.clone(),
+            game_since_ms: sample.flag.then_some(i64::from(sample.pick)),
         }),
         12 => server_envelope::Msg::VoiceStateUpdated(VoiceStateUpdated {
             user_id: sample.blob.clone(),

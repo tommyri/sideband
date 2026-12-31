@@ -1,0 +1,61 @@
+@font-face {
+  font-family: Inter;
+  src: url('/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --sl-font: Inter;
+  --sl-content-width: 46rem;
+  --sl-color-accent-low: #46293f;
+  --sl-color-accent: #d9604f;
+  --sl-color-accent-high: #ffb3a6;
+  --sl-color-white: #fbf1e6;
+  --sl-color-gray-1: #ece4ec;
+  --sl-color-gray-2: #c9c3d6;
+  --sl-color-gray-3: #9691ad;
+  --sl-color-gray-4: #565a7c;
+  --sl-color-gray-5: #2c3552;
+  --sl-color-gray-6: #18213a;
+  --sl-color-black: #10182c;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe1db;
+  --sl-color-accent: #b23c2c;
+  --sl-color-accent-high: #6e2015;
+  --sl-color-white: #1a1528;
+  --sl-color-gray-1: #2b2540;
+  --sl-color-gray-2: #3d3753;
+  --sl-color-gray-3: #5f5877;
+  --sl-color-gray-4: #8d86a3;
+  --sl-color-gray-5: #cbc3d2;
+  --sl-color-gray-6: #f0e9ea;
+  --sl-color-gray-7: #f8f2f0;
+  --sl-color-black: #fffbf8;
+}
+
+.sl-markdown-content :is(h2, h3) {
+  letter-spacing: -0.015em;
+}
+
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+
+/* Commands and setting names stay readable in narrow columns. */
+.sl-markdown-content td:first-child code {
+  overflow-wrap: anywhere;
+}
+
+/* Notes use the site's plum instead of blue. Warnings keep their own colors. */
+.starlight-aside--note {
+  --sl-color-asides-text-accent: var(--sl-color-accent-high);
+  --sl-color-asides-border: var(--sl-color-accent);
+  background-color: color-mix(in srgb, var(--sl-color-accent-low) 45%, transparent);
+}
+
+.starlight-aside--note a {
+  color: var(--sl-color-accent-high);
+}

@@ -32,6 +32,7 @@ mod tests {
     }
 }
 
+pub mod activity;
 pub mod apps;
 pub mod attachments;
 mod audit;

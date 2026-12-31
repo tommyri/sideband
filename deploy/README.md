@@ -1,5 +1,8 @@
 # Installing Sideband
 
+To set up a server, follow the [server guides](../website/src/content/docs/docs/server/index.mdx).
+This page has the details behind the files in this folder.
+
 Two ways onto a VPS: a static binary with the systemd unit, or
 `docker compose up`. Both listen for QUIC on UDP 443 and HTTPS on TCP 443.
 Clients use one port number for both, so people can enter just the host name.
@@ -44,7 +47,7 @@ docker compose logs
 ```
 
 From a repository checkout, add `-f deploy/docker-compose.yml` to these commands.
-The default image version is `0.1.3`. Override it with `SIDEBAND_IMAGE` in a
+The default image version matches the checkout. Override it with `SIDEBAND_IMAGE` in a
 Compose `.env` file, for example `SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:latest`.
 A published version is replaced only by a deliberately forced rerun, and `latest`
 never moves to an older version. The workflow also publishes `sha-<full-commit>`

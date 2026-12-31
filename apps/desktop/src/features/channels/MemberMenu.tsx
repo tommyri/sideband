@@ -8,6 +8,7 @@ import type { MemberView } from '../../lib/generated/MemberView'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { memberAction, voiceControl } from '../voice/api'
 import { runVoice, showVoiceError, useVoiceStore, waitingJoin } from '../voice/store'
+import { ActivityDetails } from '../activity/ActivityDetails'
 import { MemberVolume } from './MemberVolume'
 
 export function MemberMenu({
@@ -132,7 +133,7 @@ export function MemberMenu({
           {[member.roleName, ...(member.otherRoles ?? [])].join(', ')} ·{' '}
           {!connected ? 'Disconnected' : inVoice ? 'In voice' : member.presence}
         </p>
-        {member.activity && <p>{member.activity}</p>}
+        <ActivityDetails server={server} member={member} />
         <div className="field-row">
           <button
             className="button secondary"

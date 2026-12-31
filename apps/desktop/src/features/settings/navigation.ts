@@ -9,6 +9,7 @@ export const sections = {
   shortcuts: 'Global shortcuts',
   notifications: 'Notifications',
   display: 'Display',
+  activity: 'Activity',
   privacy: 'Privacy',
   startup: 'Startup and closing',
   updates: 'Updates and build',

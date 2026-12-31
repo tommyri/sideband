@@ -922,7 +922,8 @@ Presence shown next to a member.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `status` | 1 | [`PresenceStatus`](#presencestatus) |  | Online, idle, do-not-disturb, or offline. |
-| `activity` | 2 | `string` |  | Free-form activity text. Empty when unset. |
+| `activity` | 2 | `string` |  | What the member is doing: their own words, or a game's name. Empty when unset. |
+| `game_since_ms` | 3 | `int64` | `optional` | Set when `activity` is the name of a game that the member's computer found: when it started, server time in Unix milliseconds. |
 
 ### `SetPresence`
 
@@ -931,7 +932,8 @@ Sets the caller's presence. Offline is reserved for the last disconnect.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `status` | 1 | [`PresenceStatus`](#presencestatus) |  | Online, idle, or do-not-disturb. Offline is rejected. |
-| `activity` | 2 | `string` |  | Free-form activity. Empty clears it. At most 128 characters. |
+| `activity` | 2 | `string` |  | This connection's activity, seen by every member. Empty clears it. At most 128 characters. It ends with the connection. With several connections, members see the newest one in the member's own words, else the newest game. |
+| `game_seconds` | 3 | `uint32` | `optional` | Set when `activity` is the name of a game that this computer found: how long it has been open. Sending the same game again keeps its first start. |
 
 ### `Member`
 
@@ -1368,6 +1370,7 @@ Presence for one user changed.
 | `user_id` | 1 | `bytes` |  | User whose presence changed. |
 | `status` | 2 | [`PresenceStatus`](#presencestatus) |  | New status. |
 | `activity` | 3 | `string` |  | New activity text. Empty clears it. |
+| `game_since_ms` | 4 | `int64` | `optional` | As `Presence.game_since_ms`. |
 
 ## messages.proto
 

@@ -516,7 +516,7 @@ async fn prepare_session(
     state: &AppState,
     client: &Client,
     key: &ServerId,
-) -> Result<(String, bool), ApiError> {
+) -> Result<(String, ss_client_core::v1::SetPresence), ApiError> {
     let label =
         public_server_name(&client.state()).unwrap_or_else(|| client.address().host.clone());
     let server_id = key.as_str().to_owned();
@@ -526,14 +526,14 @@ async fn prepare_session(
         .write(move |storage| storage.label(&server_id, saved))
         .await
         .map_err(api_error)?;
-    let dnd = state.storage.notifications().dnd;
-    if dnd {
+    let presence = crate::activity::presence(state, key, client);
+    if presence != ss_client_core::activity::online() {
         client
-            .set_presence(crate::notifications::presence(&client.state(), true))
+            .set_presence(presence.clone())
             .await
             .map_err(api_error)?;
     }
-    Ok((label, dnd))
+    Ok((label, presence))
 }
 
 #[tauri::command]
@@ -642,7 +642,7 @@ pub(crate) async fn connect_session(
             None,
         ));
     }
-    let (label, dnd) = match attempt.run(prepare_session(state, &client, &key)).await {
+    let (label, sent) = match attempt.run(prepare_session(state, &client, &key)).await {
         Ok(prepared) => prepared,
         Err(error) => {
             client.close().await;
@@ -651,14 +651,12 @@ pub(crate) async fn connect_session(
     };
     let published =
         publish_session(state, &attempt, client, profile.as_ref(), startup, &key).await?;
-    // Do Not Disturb can change before the setting reaches the new client.
-    let now = state.storage.notifications().dnd;
-    if now != dnd
-        && let Some(client) = published.source.upgrade()
+    // Do Not Disturb and the activity can change before that reaches the new
+    // client.
+    if let Some(client) = published.source.upgrade()
+        && !crate::activity::same(&crate::activity::presence(state, &key, &client), &sent)
     {
-        let _ = client
-            .set_presence(crate::notifications::presence(&client.state(), now))
-            .await;
+        let _ = crate::activity::send(state, &client, true).await;
     }
     Ok((
         ConnectResult {

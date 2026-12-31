@@ -1,0 +1,206 @@
+.playing {
+  color: var(--mint);
+}
+.activity-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.activity-line > span {
+  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.account-label small > .activity-line:not(.playing) {
+  color: var(--secondary);
+}
+.playing > svg {
+  flex: none;
+}
+.activity-details {
+  overflow-wrap: anywhere;
+}
+.activity-details > .playing {
+  display: flex;
+  gap: 6px;
+}
+.activity-details > .playing > svg {
+  margin-top: 0.15lh;
+}
+.member-menu .activity-details {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+
+.own-activity {
+  display: grid;
+  gap: 8px;
+  margin: 0 2px 4px;
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+.own-activity-status {
+  display: grid;
+  overflow-wrap: anywhere;
+  border-radius: 4px;
+}
+.own-activity-status:focus {
+  outline: none;
+}
+.own-activity-status:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.own-activity-status strong {
+  display: flex;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.own-activity-status strong:not(.playing) {
+  color: var(--text);
+}
+.own-activity-status strong > svg {
+  margin-top: 2px;
+}
+.own-activity > input,
+.own-activity select {
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+  color: var(--text);
+  font-size: 14px;
+}
+.own-activity > input:focus-visible,
+.own-activity select:focus-visible,
+.own-activity-change:focus-visible,
+.own-activity-recent button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.own-activity-actions {
+  display: flex;
+  gap: 8px;
+}
+.own-activity-actions > button {
+  flex: 1;
+  min-height: 38px;
+  padding-inline: 8px;
+}
+.own-activity-recent {
+  display: grid;
+}
+.own-activity-recent button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-inline: -8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.own-activity-recent button:is(:hover, :focus-visible) {
+  background: var(--panel-hover);
+}
+.own-activity-recent small {
+  flex: none;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.own-activity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.own-activity-row select {
+  width: 55%;
+}
+.own-activity-change {
+  flex: none;
+  border-radius: 4px;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.own-activity-servers label,
+.activity-settings .activity-server {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.own-activity [role='alert'] {
+  color: var(--alert);
+}
+
+.activity-settings h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.activity-settings p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.activity-settings .display-media + p {
+  margin-top: 6px;
+}
+.activity-settings .form-error {
+  color: var(--alert);
+}
+.activity-settings .activity-server {
+  min-height: 45px;
+}
+.activity-server small {
+  flex: none;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.activity-games {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.activity-now {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.activity-now strong {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.activity-now > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

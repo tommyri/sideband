@@ -45,6 +45,7 @@ pub struct AppState {
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) stats: Arc<crate::stats::Stats>,
     pub(crate) sound_packs: Arc<crate::sound_packs::SoundPacks>,
+    pub(crate) activity: crate::activity::Activity,
 }
 
 impl AppState {
@@ -82,6 +83,7 @@ impl AppState {
             audio_settings: Arc::new(audio_settings),
             diagnostics,
             sound_packs: Arc::new(sound_packs),
+            activity: crate::activity::Activity::default(),
             stats: Arc::new(crate::stats::Stats::new(path.join("profile.json"))),
         })
     }
