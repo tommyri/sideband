@@ -105,7 +105,9 @@ export function ActivitySettings() {
         <section className="activity-now" aria-label="What others will see">
           <p>{preview.game ? 'This is what others will see' : 'No game is open right now'}</p>
           <strong>
-            {preview.game ? `Playing ${preview.game.name}` : 'When you play, others see the game’s name'}
+            {preview.game
+              ? `Playing ${preview.game.name}`
+              : 'When you play, others see the game’s name'}
           </strong>
           <p>{audience ? `Everyone on ${audience}` : 'Nobody yet. Turn on a server above.'}</p>
           <div>
