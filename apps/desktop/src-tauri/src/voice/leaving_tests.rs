@@ -42,9 +42,12 @@ async fn begun<T>(mut work: std::pin::Pin<&mut impl Future<Output = T>>) {
 }
 
 async fn leave(app: &App) {
-    at_once("leaving voice", leave_voice(app.state()))
-        .await
-        .unwrap();
+    at_once(
+        "leaving voice",
+        leave_voice(app.handle().clone(), app.state()),
+    )
+    .await
+    .unwrap();
     assert!(app.state::<AppState>().voice.lock().await.is_none());
 }
 
@@ -395,7 +398,16 @@ async fn a_session_that_is_ready_too_late_is_stopped() {
     let active = ActiveVoice::new(world.key.clone(), session, &client);
     let session = Arc::downgrade(&active.session);
     leave(&app).await;
-    cancelled(publish(&state, &join, &client, active, None).await);
+    cancelled(
+        publish(
+            &state,
+            &join,
+            &client,
+            active,
+            ss_client_core::voice::Cue::Join,
+        )
+        .await,
+    );
     assert!(session.upgrade().is_none());
     ends_in(&app, &world, None).await;
 }
@@ -615,7 +627,7 @@ async fn racing_joins_and_leaves_never_part_the_desktop_from_the_server() {
             racing.spawn(async move {
                 let state = app.state::<AppState>();
                 if (step + round) % 3 == 0 {
-                    return leave_voice(state).await;
+                    return leave_voice(app.clone(), state).await;
                 }
                 let config = AudioConfig {
                     source: AudioSource::Test,

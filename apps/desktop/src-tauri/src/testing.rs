@@ -139,7 +139,7 @@ fn archive(
 pub(crate) const REPORT_DIALOG: FileDialog = FileDialog {
     title: "Save problem report",
     filter: "Sideband report",
-    extension: "zip",
+    extensions: &["zip"],
     save_as: Some("Sideband report.zip"),
 };
 

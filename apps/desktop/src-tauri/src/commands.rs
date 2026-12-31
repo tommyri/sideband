@@ -167,7 +167,9 @@ fn event(event: ClientEvent) -> ClientEventPayload {
             status: status(&value),
         },
         ClientEvent::Notice(message) => ClientEventPayload::Notice { message },
-        ClientEvent::Removed { banned, reason } => ClientEventPayload::Removed { banned, reason },
+        ClientEvent::Removed { banned, reason, .. } => {
+            ClientEventPayload::Removed { banned, reason }
+        }
         ClientEvent::KeyframeRequested { track, .. } => {
             ClientEventPayload::KeyframeRequested { track }
         }

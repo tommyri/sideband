@@ -445,6 +445,18 @@ While you share your screen, Sideband holds back its own alerts and message prev
 
 Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. Their volume is **Cue volume** in **Audio**.
 
+### Change the sounds
+
+Sideband comes with sounds called **Wood**. To hear others, install a sound pack. Only you hear it, and only on this computer.
+
+1. Under **Sounds**, choose **Install a sound pack** and select the file. TeamSpeak 3 packs (`.ts3_soundpack`) work too.
+2. Choose **Preview** to listen.
+3. Save your changes.
+
+Where a pack has no sound, you hear Wood. To go back, choose **Wood** and save. The bin beside a pack removes it.
+
+No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or [make your own](sound-packs.md).
+
 ## Apps
 
 Some servers have small apps, below the channels. A dot beside one means that it’s waiting for you.

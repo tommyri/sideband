@@ -6,6 +6,8 @@ import subprocess
 import sys
 
 WORKSPACE = "docs/design/Sideband workspace.figcraft"
+# The sound pack that people unpack to make their own.
+EXAMPLE_PACK = "examples/sound-packs/radio-operator.zip"
 MIB = 1024 * 1024
 
 
@@ -29,6 +31,8 @@ def violation(name: str, size: int = 0) -> str | None:
     limit = 80 if name == WORKSPACE else 10
     if size > limit * MIB:
         return f"asset exceeds {limit} MiB; review before publishing"
+    if name == EXAMPLE_PACK:
+        return None
     if suffix == ".wav" and _is_test_fixture(path):
         return None
     if suffix in {".wav", ".zip"}:

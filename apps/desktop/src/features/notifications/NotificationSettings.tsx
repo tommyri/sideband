@@ -134,6 +134,18 @@ export function NotificationSettings({
             dnd={draft.dnd || !!saved?.dnd}
             volumeOff={volumeOff}
             onChange={(disabledSounds) => edit({ disabledSounds })}
+            pack={draft.soundPack}
+            onPack={(soundPack) => {
+              // The file window can have been open for a while.
+              setStatus('')
+              setDraft((d) => ({ ...d, soundPack }))
+            }}
+            onPackRemoved={(id) => {
+              const without = (p: Preferences) =>
+                p.soundPack === id ? { ...p, soundPack: undefined } : p
+              setDraft(without)
+              setSaved((p) => p && without(p))
+            }}
           />
           {server && (
             <>

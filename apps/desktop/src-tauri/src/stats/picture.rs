@@ -36,7 +36,7 @@ pub async fn save_stats_picture(window: tauri::Window, data: String) -> Result<b
     let dialog = FileDialog {
         title: "Save picture",
         filter: "PNG picture",
-        extension: "png",
+        extensions: &["png"],
         save_as: Some("My year on Sideband.png"),
     };
     let file = dialog.pick(&window).await.map_err(|()| failed("picker"))?;

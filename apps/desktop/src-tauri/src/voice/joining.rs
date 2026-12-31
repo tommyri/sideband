@@ -109,6 +109,11 @@ impl Joins {
         turn
     }
 
+    /// Whether a join has the turn or waits for it.
+    pub fn any(&self) -> bool {
+        self.choice.borrow().joins > 0
+    }
+
     pub fn try_turn(&self) -> Option<MutexGuard<'_, ()>> {
         self.turn.try_lock().ok()
     }

@@ -1055,7 +1055,7 @@ impl Runner {
                     // request before a SessionRevoked notice reaches us.
                     if matches!(&result, Err(Error::Server { code, .. })
                         if *code == i32::from(v1::ErrorCode::Unauthenticated)) {
-                        self.removed(false, "signed out: this session was ended");
+                        self.removed(false, true, "signed out: this session was ended");
                         return Ok(());
                     }
                     self.apply_welcome_page(result?)?;
@@ -1138,20 +1138,21 @@ impl Runner {
                 return Ok(());
             }
         }
-        let (banned, reason) = match close_code(quic) {
-            Some(CLOSE_KICKED) => (false, "Kicked from the server"),
-            Some(CLOSE_BANNED) => (true, "Banned from the server"),
-            Some(CLOSE_SIGNED_OUT) => (false, "Signed out"),
+        let (banned, signed_out, reason) = match close_code(quic) {
+            Some(CLOSE_KICKED) => (false, false, "Kicked from the server"),
+            Some(CLOSE_BANNED) => (true, false, "Banned from the server"),
+            Some(CLOSE_SIGNED_OUT) => (false, true, "Signed out"),
             _ => return Err(Error::Disconnected),
         };
-        self.removed(banned, reason);
+        self.removed(banned, signed_out, reason);
         Ok(())
     }
 
-    fn removed(&self, banned: bool, reason: &str) {
+    fn removed(&self, banned: bool, signed_out: bool, reason: &str) {
         self.store.removed();
         let _ = self.events.send(ClientEvent::Removed {
             banned,
+            signed_out,
             reason: reason.to_owned(),
         });
     }
