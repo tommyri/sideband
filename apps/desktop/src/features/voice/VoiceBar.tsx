@@ -146,7 +146,9 @@ export function JoiningBar({ joining }: { joining: Joining }) {
   const { name, moved, left, slow } = joining
   return (
     <section className="voice-joining" aria-label="Voice controls">
-      <MicOff size={24} aria-hidden="true" />
+      <span className="voice-tile" aria-hidden="true">
+        <MicOff size={20} />
+      </span>
       <div className="voice-room">
         <strong title={name}>{name}</strong>
         <span>
@@ -211,7 +213,9 @@ export function FailedBar({ failed }: { failed: FailedJoin }) {
   )
   return (
     <section className="voice-failed" aria-label="Voice controls">
-      <TriangleAlert size={24} aria-hidden="true" />
+      <span className="voice-tile" data-off aria-hidden="true">
+        <TriangleAlert size={20} />
+      </span>
       <div className="voice-room">
         <strong title={name} aria-hidden="true">
           {name}

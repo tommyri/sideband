@@ -4060,10 +4060,17 @@ for (const viewport of [
     await settings.getByText('Listening · Hold Mouse 4 to speak').waitFor()
     await button('Close settings').click()
     await settings.waitFor({ state: 'hidden' })
-    // The voice bar keeps the empty line, so the room name stays still when it fills.
-    const status = page.locator('.call-status:empty')
-    await status.waitFor()
-    assert.ok((await status.boundingBox()).height >= 18)
+    // Talking lights the icon and leaves the room name where it is.
+    const name = page.locator('.call-identity strong')
+    const [quiet, tile] = [
+      await name.boundingBox(),
+      await page.locator('.call-identity .voice-tile').boundingBox(),
+    ]
+    await page.evaluate(() => window.emitSpeaking(['jules']))
+    await page.locator('.voice-tile[data-talking]').waitFor()
+    assert.deepEqual(await name.boundingBox(), quiet)
+    assert.ok(tile.x + tile.width <= quiet.x)
+    await page.evaluate(() => window.emitSpeaking([]))
     // Close restores button focus. Test typing without activating that button again.
     await page.evaluate(() => document.activeElement.blur())
     await page.keyboard.press('Space')
