@@ -61,8 +61,14 @@ that missed their deadlines over a busy ten-second window. Manual presets
 stay available. These samples do not qualify a machine for gaming.
 
 The regular encoder suite tests 1,800 idle inputs, a return to an IDR,
-a second idle interval with no byte growth and a reduced cadence. The
-relay suite tests low-only recovery without any full frames to trigger
+a second idle interval with no byte growth and a reduced cadence. A software
+encoder test holds back one picture across an idle interval. The first output
+on wake is discarded and the new keyframe starts playback on the next call.
+Both lanes also reject pre-idle keyframes even if their timestamps round to
+the same transport tick as a fresh picture. Repeat the stop-watching and
+watch-again sequence with a real Windows Media Foundation encoder.
+
+The relay suite tests low-only recovery without any full frames to trigger
 the probe, a second upgrade waiting its turn and another viewer retaining
 full video. A viewer regression holds a repair acknowledgement while three
 synthetic pictures advance, then drops the waiter and checks the old reply
@@ -98,6 +104,16 @@ focused viewer and a separate healthy viewer. Impair only one receiver at
 600 kb/s with 2% loss. Check startup, downshift, recovery, queued voice, game
 frame times, physical A/V skew and picture clearing across pause, source
 replacement and permission loss. Repeat on Apple Silicon, X11 and Wayland,
-then through the deployment relay. Include the single-encoder case. Test
-alternate codecs, another rendition or native surface sharing only when a
-measured bottleneck justifies their cost.
+then through the deployment relay.
+
+Repeat the 600 kb/s, 2% loss test with only one encoder available. With a
+healthy sender uplink, one slow viewer must not reduce the shared target for
+the healthy viewer. There is no lower rendition for the slow viewer. Record
+that viewer’s stalls, resets, delivered frame rate and time to recover after
+removing the limit. Then constrain both viewers and verify that sustained
+congestion lowers the target and that recovery is gradual. Check upstream
+congestion separately because it can lower the target regardless of viewer
+feedback.
+
+Test alternate codecs, another rendition or native surface sharing only
+when a measured bottleneck justifies their cost.

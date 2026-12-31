@@ -14,7 +14,7 @@ use std::{
 use bytes::Bytes;
 use moq_video::{
     Color,
-    encode::{Backend, Config, Sink},
+    encode::{Backend, Config, Encoded, Sink},
 };
 
 use crate::{Error, Preset, h264, shape};
@@ -330,7 +330,7 @@ struct Low {
     /// Cut on the full rendition's keyframes rather than on its own interval.
     keyframes: Keyframes,
     next_at: Option<u128>,
-    waiting_for_keyframe: bool,
+    output: OutputGate,
 }
 
 /// Full rendition plus the optional low one, fed with captured frames.
@@ -346,7 +346,7 @@ pub struct Encoders {
     cadence: u8,
     next_full: Option<u128>,
     force_keyframe: bool,
-    waiting_for_first_keyframe: bool,
+    full_output: OutputGate,
     started: Instant,
     stats: EncoderStats,
     renditions: Vec<RenditionInfo>,
@@ -402,7 +402,7 @@ impl Encoders {
         &mut self,
         frame: impl Into<Arc<crate::Frame>>,
     ) -> Result<Vec<EncodedFrame>, Error> {
-        let frames = self.encode_frame(frame.into(), true).await?;
+        let frames = self.encode_frame(frame.into(), true, Sink::receive).await?;
         let codec = &self.renditions[0].codec;
         let first = &frames[0];
         let verify = |software| -> Result<(), Error> {
@@ -498,7 +498,7 @@ impl Encoders {
             cadence: 1,
             next_full: None,
             force_keyframe: false,
-            waiting_for_first_keyframe: true,
+            full_output: OutputGate::default(),
             started: Instant::now(),
             renditions,
         })
@@ -534,7 +534,7 @@ impl Encoders {
     pub fn set_full_wanted(&mut self, wanted: bool) {
         if wanted && !self.full_wanted {
             self.force_keyframe = true;
-            self.waiting_for_first_keyframe = true;
+            self.full_output.wake();
             self.next_full = None;
         }
         self.full_wanted = wanted;
@@ -555,7 +555,7 @@ impl Encoders {
         if let Some(low) = self.low.as_mut() {
             if wanted && !low.wanted {
                 low.cut = true;
-                low.waiting_for_keyframe = true;
+                low.output.wake();
                 low.next_at = None;
             }
             low.wanted = wanted;
@@ -581,13 +581,14 @@ impl Encoders {
         &mut self,
         frame: impl Into<Arc<crate::Frame>>,
     ) -> Result<Vec<EncodedFrame>, Error> {
-        self.encode_frame(frame.into(), false).await
+        self.encode_frame(frame.into(), false, Sink::receive).await
     }
 
     async fn encode_frame(
         &mut self,
         frame: Arc<crate::Frame>,
         staging: bool,
+        mut read_full: impl FnMut(&mut Sink) -> Result<Option<Encoded>, moq_video::Error>,
     ) -> Result<Vec<EncodedFrame>, Error> {
         let began = Instant::now();
         let micros = crate::micros(frame.timestamp)?;
@@ -612,27 +613,23 @@ impl Encoders {
                     self.stats.target_bitrate,
                 ));
                 self.full = reopen(&mut self.config, &full_frame).await?;
-                self.waiting_for_first_keyframe = true;
+                self.full_output = OutputGate::default();
             }
             if self.force_keyframe {
                 self.full.cut().await?;
                 self.force_keyframe = false;
             }
             self.full.encode(full_frame).await?;
-            out = receive(&mut self.full, 0)?;
+            out = self
+                .full_output
+                .receive(0, micros, || read_full(&mut self.full))?;
             if staging {
                 let full = &mut self.full;
                 out = staged_keyframe(out, async {
                     full.flush().await?;
-                    receive(full, 0)
+                    self.full_output.receive(0, micros, || read_full(full))
                 })
                 .await?;
-            }
-            if self.waiting_for_first_keyframe && !out.is_empty() {
-                if !out.iter().any(|frame| frame.keyframe) {
-                    return Err(Error::MissingKeyframe);
-                }
-                self.waiting_for_first_keyframe = false;
             }
         }
         let full_keyframe = out.iter().any(|frame| frame.keyframe);
@@ -649,20 +646,14 @@ impl Encoders {
                 let small = shape::scaled(&frame, moq_video::Size::new(LOW_WIDTH, LOW_HEIGHT))?;
                 if refuses(&low.config, &small) {
                     low.encoder = reopen(&mut low.config, &small).await?;
-                    low.waiting_for_keyframe = true;
+                    low.output = OutputGate::default();
                 }
                 if low.cut {
                     low.encoder.cut().await?;
                     low.cut = false;
                 }
                 low.encoder.encode(small).await?;
-                for frame in receive(&mut low.encoder, 1)? {
-                    if low.waiting_for_keyframe && !frame.keyframe {
-                        continue;
-                    }
-                    low.waiting_for_keyframe = false;
-                    out.push(frame);
-                }
+                out.extend(low.output.receive(1, micros, || low.encoder.receive())?);
             }
         }
         self.record(&out, began.elapsed());
@@ -711,12 +702,47 @@ async fn reopen(config: &mut Config, frame: &moq_video::Frame) -> Result<Sink, E
     .await
 }
 
-fn receive(encoder: &mut Sink, rendition: u8) -> Result<Vec<EncodedFrame>, Error> {
-    let mut frames = Vec::new();
-    while let Some(unit) = encoder.receive()? {
-        frames.push(encoded(rendition, &unit)?);
+// A cut is queued behind pictures already in the codec. On wake, even an
+// IDR can belong to the previous audience. Compare capture times before
+// rounding to the wrapping 48 kHz transport clock.
+#[derive(Default)]
+struct OutputGate {
+    last_input: Option<u128>,
+    resume_after: Option<u128>,
+    started: bool,
+}
+
+impl OutputGate {
+    fn wake(&mut self) {
+        self.resume_after = self.last_input;
     }
-    Ok(frames)
+
+    fn receive(
+        &mut self,
+        rendition: u8,
+        submitted: u128,
+        mut next: impl FnMut() -> Result<Option<Encoded>, moq_video::Error>,
+    ) -> Result<Vec<EncodedFrame>, Error> {
+        self.last_input = Some(submitted);
+        let mut frames = Vec::new();
+        while let Some(unit) = next()? {
+            let frame = encoded(rendition, &unit)?;
+            if let Some(before) = self.resume_after {
+                if !frame.keyframe || crate::micros(unit.timestamp)? <= before {
+                    continue;
+                }
+                self.resume_after = None;
+            } else if !self.started && !frame.keyframe {
+                if rendition == 0 {
+                    return Err(Error::MissingKeyframe);
+                }
+                continue;
+            }
+            self.started = true;
+            frames.push(frame);
+        }
+        Ok(frames)
+    }
 }
 
 async fn open_low(wanted: EncoderConfig) -> Result<(Low, RenditionInfo), Error> {
@@ -757,13 +783,13 @@ async fn open_low(wanted: EncoderConfig) -> Result<(Low, RenditionInfo), Error> 
                 Keyframes::OwnInterval
             },
             next_at: None,
-            waiting_for_keyframe: true,
+            output: OutputGate::default(),
         },
         info,
     ))
 }
 
-fn encoded(rendition: u8, unit: &moq_video::encode::Encoded) -> Result<EncodedFrame, Error> {
+fn encoded(rendition: u8, unit: &Encoded) -> Result<EncodedFrame, Error> {
     Ok(EncodedFrame {
         rendition,
         timestamp: clock_48k(crate::micros(unit.timestamp)?),
@@ -1080,12 +1106,51 @@ mod tests {
         assert_eq!(encoders.stats().renditions.map(|r| r.frames), [20, 10]);
     }
 
+    #[test]
+    fn a_fresh_full_encoder_must_start_with_an_idr() {
+        let mut output = OutputGate::default();
+        let mut units = [access_unit(1, false), access_unit(2, true)].into_iter();
+        assert!(matches!(
+            output.receive(0, 2, || Ok(units.next())),
+            Err(Error::MissingKeyframe)
+        ));
+    }
+
+    fn access_unit(micros: u64, idr: bool) -> Encoded {
+        let nal = if idr { 0x65 } else { 0x41 };
+        Encoded::new(
+            moq_net::Timestamp::from_micros(micros).unwrap(),
+            Bytes::from(vec![0, 0, 0, 1, nal, 1]),
+            idr,
+        )
+    }
+
+    #[test]
+    fn wake_rejects_a_buffered_idr_even_in_the_same_clock_tick() {
+        for rendition in [0, 1] {
+            let mut output = OutputGate::default();
+            let held = output.receive(rendition, 100, || Ok(None)).unwrap();
+            assert_eq!(held.len(), 0);
+            output.wake();
+            let mut batch = [
+                access_unit(100, true),
+                access_unit(101, false),
+                access_unit(102, true),
+                access_unit(103, false),
+            ]
+            .into_iter();
+            let ready = output.receive(rendition, 103, || Ok(batch.next())).unwrap();
+            assert_eq!(ready.len(), 2);
+            assert!(ready[0].keyframe && !ready[1].keyframe);
+        }
+    }
+
     #[tokio::test]
     async fn staging_drains_buffered_output_once_and_still_requires_an_idr() {
         let unit = |nal: u8| {
             let payload = Bytes::from(vec![0, 0, 0, 1, nal, 1]);
             let at = moq_net::Timestamp::from_millis(100).unwrap();
-            encoded(0, &moq_video::encode::Encoded::new(at, payload, false)).unwrap()
+            encoded(0, &Encoded::new(at, payload, false)).unwrap()
         };
         for unusable in [vec![], vec![unit(0x41)]] {
             assert!(matches!(
@@ -1200,16 +1265,49 @@ mod tests {
     }
 
     #[cfg(feature = "software")]
-    #[tokio::test]
-    async fn half_cadence_forwards_every_other_capture_and_resets_on_recovery() {
+    async fn no_drop_encoder() -> Encoders {
+        // Isolate the scheduling and buffering under test from independent
+        // rate-control drops on the synthetic high-motion pattern.
         let mut config = EncoderConfig::new(Preset::Hd30);
         config.low = LowRendition::Off;
         let mut encoders = Encoders::open(&config).await.unwrap();
-        // Rate control can independently drop pictures on this high-motion
-        // pattern. Use a no-drop software sink to observe the cadence gate.
         encoders.config.backend = Backend::Software;
         encoders.config.frame_drops = moq_video::encode::FrameDrops::Never;
         encoders.full = Sink::open(&encoders.config).await.unwrap();
+        encoders
+    }
+
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn a_one_picture_late_encoder_resumes_at_the_new_keyframe() {
+        let mut encoders = no_drop_encoder().await;
+        // Hold one real access unit until the next submission, as a pipelined
+        // encoder can. The first receive after wake only sees picture 9.
+        let size = moq_video::Size::new(1280, 720);
+        let mut held = None;
+        let mut delayed = |sink: &mut Sink| Ok(sink.receive()?.and_then(|unit| held.replace(unit)));
+        for n in 0..23 {
+            encoders.set_full_wanted(!(10..20).contains(&n));
+            let out = encoders
+                .encode_frame(Arc::new(pattern(n, size)), false, &mut delayed)
+                .await
+                .unwrap();
+            match n {
+                0 | 10..=20 => assert_eq!(out.len(), 0),
+                21 => {
+                    assert_eq!(out.len(), 1);
+                    assert!(out[0].keyframe);
+                    assert_eq!(out[0].timestamp, clock_48k(666_000));
+                }
+                _ => assert_eq!(out.len(), 1),
+            }
+        }
+    }
+
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn half_cadence_forwards_every_other_capture_and_resets_on_recovery() {
+        let mut encoders = no_drop_encoder().await;
         encoders.set_full_wanted(false);
         encoders.set_cadence_divisor(2);
         encoders.set_full_wanted(true);
