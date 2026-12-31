@@ -450,14 +450,16 @@ textarea:focus-visible {
 }
 
 .unread-count {
-  min-width: 17px;
-  padding: 2px 5px;
+  flex: none;
+  min-width: 18px;
+  padding-inline: 2px;
   color: var(--on-coral);
   text-align: center;
   background: var(--coral);
-  border-radius: 8px;
-  font-size: 9px;
-  font-weight: 800;
+  border-radius: 9px;
+  font-size: 10px;
+  line-height: 18px;
+  font-weight: 750;
 }
 
 .voice-members {
