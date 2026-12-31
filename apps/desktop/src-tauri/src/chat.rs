@@ -493,19 +493,29 @@ pub struct PinnedMessage {
     pinned_by: Option<String>,
 }
 
-/// The channel's pinned messages, the newest pin first.
+/// What is pinned in a channel, the newest pin first.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct PinnedMessages {
+    pins: Vec<PinnedMessage>,
+    /// `MANAGE_MESSAGES` here, which unpins.
+    can_manage: bool,
+}
+
 #[tauri::command]
 pub async fn pinned_messages(
     state: State<'_, AppState>,
     server_id: String,
     channel_id: String,
-) -> Result<Vec<PinnedMessage>, ApiError> {
+) -> Result<PinnedMessages, ApiError> {
     let server = parse_server_id(&server_id)?;
+    let channel = id(&channel_id)?;
     let client = state
         .client(&server)
         .ok_or_else(|| ApiError::new("disconnected", "That server is not connected."))?;
-    client
-        .pinned_messages(id(&channel_id)?)
+    let pins = client
+        .pinned_messages(channel)
         .await
         .map_err(history_error)?
         .into_iter()
@@ -515,7 +525,13 @@ pub async fn pinned_messages(
                 pinned_by: pin.pinned_by,
             })
         })
-        .collect()
+        .collect::<Result<_, ApiError>>()?;
+    let rights = ChatRights::of(&client.state().read(), channel)
+        .ok_or_else(|| ApiError::new("forbidden", "This channel is no longer visible."))?;
+    Ok(PinnedMessages {
+        pins,
+        can_manage: rights.manage,
+    })
 }
 
 #[tauri::command]

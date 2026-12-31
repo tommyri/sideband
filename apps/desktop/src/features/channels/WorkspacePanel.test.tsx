@@ -33,7 +33,7 @@ function Harness({ compact = false, connected = true, user = 'user', beside = fa
   return (
     <>
       <nav>
-        <PanelButtons {...controls} roomChat unread={3} />
+        <PanelButtons {...controls} roomChat pins unread={3} />
       </nav>
       <WorkspacePanel
         {...controls}

@@ -246,11 +246,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const [reading, setReading] = useState({ selected, readingLink })
   if (reading.selected !== selected || reading.readingLink !== readingLink) {
     setReading({ selected, readingLink })
-    setOtherPanel(
-      readingLink && (otherPanel === 'search' || roomPanel === 'search') && !compact
-        ? 'search'
-        : null,
-    )
+    // A list stays beside the message that was opened from it.
+    const before = activeRoom === reading.selected && !reading.readingLink ? roomPanel : otherPanel
+    const stays = before === 'search' || (before === 'pins' && reading.selected === selected)
+    setOtherPanel(readingLink && stays && !compact ? before : null)
   }
   const [defaultOpen, setDefaultOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
@@ -547,6 +546,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       server={server}
       channel={chatChannel.id}
       direct={!!currentDm}
+      pins={!!current}
       posting={posting}
       slowMode={!!current?.slowModeSeconds}
       name={title ?? 'Conversation'}
@@ -1000,6 +1000,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                   setPanel={setPanel}
                   connected={connected}
                   roomChat={chatBeside}
+                  pins={!!current}
                   resumeDraft={
                     chatBeside && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))
                   }
@@ -1121,6 +1122,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               )
             }
             roomChat={chatBeside ? chat : null}
+            pins={current?.id}
             app={besideApp}
             closeApp={() => {
               putBeside(server, view.ownUserId, null)

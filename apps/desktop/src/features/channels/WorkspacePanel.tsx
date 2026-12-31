@@ -1,4 +1,4 @@
-import { ArrowLeft, Maximize, MessageSquare, Search, Users, X } from 'lucide-react'
+import { ArrowLeft, Maximize, MessageSquare, Pin, Search, Users, X } from 'lucide-react'
 import {
   useEffect,
   useEffectEvent,
@@ -15,6 +15,7 @@ import { AppIcon } from '../apps/AppIcon'
 import { InstalledPlace } from '../apps/InstalledPlace'
 import type { InstalledApp } from '../apps/installed'
 import { useVoiceStore } from '../voice/store'
+import { PinsPanel } from '../pins/PinsPanel'
 import { SearchPanel } from '../search/SearchPanel'
 import { PanelDivider } from './PanelDivider'
 import { readPanelWidth } from './panelWidth'
@@ -22,6 +23,7 @@ import './workspace-panel.css'
 
 const kinds = {
   chat: { title: 'Room chat', icon: MessageSquare, width: 392 },
+  pins: { title: 'Pinned', icon: Pin, width: 392 },
   search: { title: 'Search', icon: Search, width: 424 },
   members: { title: 'Members', icon: Users, width: 314 },
 }
@@ -41,12 +43,15 @@ export function PanelButtons({
   setPanel,
   connected,
   roomChat,
+  pins,
   resumeDraft = false,
   unread = 0,
   drawer = false,
   children,
 }: Controls & {
   roomChat: boolean
+  /** The channel can have pinned messages. */
+  pins: boolean
   resumeDraft?: boolean
   unread?: number
   drawer?: boolean
@@ -55,14 +60,16 @@ export function PanelButtons({
   return (
     <div className="workspace-panel-buttons" data-drawer={drawer || undefined}>
       {names.map((kind) => {
-        if (kind === 'chat' && !roomChat) return null
+        if ((kind === 'chat' && !roomChat) || (kind === 'pins' && !pins)) return null
         const { title, icon: Icon } = kinds[kind]
         const label =
           kind === 'search'
             ? 'Search messages'
-            : kind === 'chat' && resumeDraft
-              ? 'Resume draft'
-              : title
+            : kind === 'pins'
+              ? 'Pinned messages'
+              : kind === 'chat' && resumeDraft
+                ? 'Resume draft'
+                : title
         const open = panel === kind
         const count = kind === 'chat' && !open ? unread : 0
         return (
@@ -73,7 +80,7 @@ export function PanelButtons({
             id={drawer ? undefined : 'workspace-toggle-' + kind}
             key={kind}
             title={label}
-            disabled={kind === 'search' && !connected}
+            disabled={(kind === 'search' || kind === 'pins') && !connected}
             aria-label={label}
             aria-description={count ? unreadLabel(count) : undefined}
             aria-expanded={open}
@@ -102,6 +109,8 @@ type Props = Controls & {
   view: ServerView
   members: ReactNode
   roomChat: ReactNode
+  /** The channel whose pinned messages can be listed. */
+  pins?: string
   /** The people or a picture fill the main area. Chat moves beside them by itself. */
   staged?: boolean
   /** The app beside chat. Any other panel covers it for as long as it is open. */
@@ -125,6 +134,7 @@ function PanelHost({
   view,
   members,
   roomChat,
+  pins,
   staged = false,
   app,
   closeApp,
@@ -135,18 +145,21 @@ function PanelHost({
   const [widths, setWidths] = useState(() => ({
     chat: readPanelWidth('chat', kinds.chat.width, minimum, maximum),
     members: readPanelWidth('members', kinds.members.width, minimum, maximum),
+    pins: readPanelWidth('pins', kinds.pins.width, minimum, maximum),
     search: readPanelWidth('search', kinds.search.width, minimum, maximum),
     app: readPanelWidth('app', 386, minimum, maximum),
   }))
   const dismiss = useEffectEvent(() => setPanel(null))
   useEffect(() => {
-    if (!connected && panel === 'search') dismiss()
-  }, [connected, panel])
+    if ((!connected && panel === 'search') || (panel === 'pins' && !(connected && pins))) dismiss()
+  }, [connected, panel, pins])
   const [visited, setVisited] = useState(false)
   if (panel === 'search' && !visited) setVisited(true)
-  const [back, setBack] = useState<string | null>(null)
+  // The list a small window left for the message, and that message's channel.
+  const [back, setBack] = useState<{ channel: string; list: 'pins' | 'search' } | null>(null)
+  const [lastPin, setLastPin] = useState<string>()
   const selected = useVoiceStore((state) => state.selected[server])
-  if (back && (selected !== back || panel || !connected)) setBack(null)
+  if (back && (selected !== back.channel || panel || !connected)) setBack(null)
   const aside = useRef<HTMLElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const previous = useRef<PanelKind | null>(null)
@@ -199,9 +212,9 @@ function PanelHost({
   return (
     <>
       {back && (
-        <button className="workspace-back button secondary" onClick={() => setPanel('search')}>
+        <button className="workspace-back button secondary" onClick={() => setPanel(back.list)}>
           <ArrowLeft size={16} />
-          Back to results
+          {back.list === 'pins' ? 'Back to pinned' : 'Back to results'}
         </button>
       )}
       {compact && panel && panel !== 'chat' && (
@@ -253,6 +266,7 @@ function PanelHost({
                   setPanel={setPanel}
                   connected={connected}
                   roomChat={!!roomChat}
+                  pins={!!pins}
                   drawer
                 />
               )}
@@ -274,7 +288,23 @@ function PanelHost({
             active={panel === 'search'}
             onJump={(channel) => {
               if (compact) {
-                setBack(channel)
+                setBack({ channel, list: 'search' })
+                setPanel(null)
+              }
+            }}
+          />
+        )}
+        {panel === 'pins' && pins && connected && (
+          <PinsPanel
+            key={pins}
+            server={server}
+            channel={pins}
+            view={view}
+            selected={lastPin}
+            onJump={(message) => {
+              setLastPin(message)
+              if (compact) {
+                setBack({ channel: pins, list: 'pins' })
                 setPanel(null)
               }
             }}
