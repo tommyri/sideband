@@ -94,7 +94,7 @@ server**, add it again and join with a new invitation as a new member.
 ### Manage servers on Home
 
 Select the Sideband mark above the server icons to return to **Your servers**.
-Your connections and calls stay open. Sideband starts with **Server cards**
+Your connections stay open and you stay in voice. Sideband starts with **Server cards**
 and remembers your choice of cards or **Compact list** on this computer.
 
 - **Open** returns to a connected server. **Connect** uses your default
@@ -103,7 +103,7 @@ and remembers your choice of cards or **Compact list** on this computer.
 - Change **Default profile** on a server to set the account for future
   manual connections on paired devices. You stay signed in as the current
   account. To change it now, select **Switch…** and confirm the username.
-  Switching ends any call or screen share on that server. Your drafts stay
+  Switching ends voice and any screen share on that server. Your drafts stay
   with the original account. Other servers stay connected.
 - Use **⋯** to disconnect, rename or remove a server on this computer.
   **Remove from this computer** keeps your accounts and paired devices.
@@ -174,7 +174,7 @@ Welcome page as the current profile the next time you launch Sideband.
 In **Settings → Startup and closing**, choose another saved server and profile,
 or select **Choose manually** to turn this off. The choice applies only on
 this device. It’s separate from which profile you remember for a server.
-Changing it leaves your current conversation and call alone.
+Changing it leaves your current conversation and voice connection alone.
 
 Choose **Cancel** during automatic connection to stay disconnected this time.
 If the server is offline or your profile is locked, resolve the issue and
@@ -535,8 +535,8 @@ dock to end the stream. Sharing video leaves microphone settings alone.
 ### Pause or change what you share
 
 Closing a window you’re sharing, or quitting its app, ends the share.
-The picture and shared sound disappear for everyone. Your voice call
-continues.
+The picture and shared sound disappear for everyone. You stay
+connected to voice.
 
 Minimizing a live window pauses the picture and shared sound. Viewers
 stay connected and see **Sharing paused**. Sharing resumes automatically
@@ -545,8 +545,8 @@ open **PAUSED** and choose **Quality on resume**. Closing the minimized
 window ends the share.
 
 Select **Pause** in the voice dock to hide your picture and silence
-shared audio together. Everyone watching sees **Sharing paused**. Your
-voice call continues. Choose **Resume** to return to the same source.
+shared audio together. Everyone watching sees **Sharing paused**. You
+stay connected to voice. Choose **Resume** to return to the same source.
 If you chose **Pause** or **Change source**, restoring the window keeps
 the share paused until you select **Resume**. You also need to select
 **Resume** after granting screen recording access again.
@@ -611,7 +611,7 @@ The speaker opens a strip below the picture. Press Escape to close just the stri
 turn on **Lower sound during conversation**. Unmute a second visible
 share to hear both. Sideband remembers your choices when you switch
 pictures. Hidden shares go silent. Pop-outs keep playing independently.
-**Deafen** silences every share and the call.
+**Deafen** silences every share and everyone in voice.
 
 #### Choose picture quality
 
@@ -652,7 +652,7 @@ time. You can still open the check from Audio when you’re out of voice.
 
 If the meter stays still, check the physical mute switch and the selected
 input. If a headset disconnects, plug it back in, select the device and
-start a new test. To verify a call, join a voice room with a friend and
+start a new test. To check that voice works both ways, join a voice room with a friend and
 check that each of you can hear the other.
 
 ### Devices
@@ -683,13 +683,13 @@ shows how loud a sound must be to start transmitting.
   try −45 dBFS from the default of −40 dBFS.
 - If background noise opens your mic, move left for less sensitivity. Try −35 dBFS.
 
-During a call, the bar grows left as you get louder. It turns mint when
+While you’re in voice, the bar grows left as you get louder. It turns mint when
 your mic level passes the white dot. Aim for a setting where speech crosses
 the dot and background noise stays below it. The bar previews your edits.
-**Listening** and **Transmitting** show what the call is doing with the saved
+**Listening** and **Transmitting** show what your mic is doing with the saved
 threshold. **Transmitting** can stay on briefly after you stop speaking.
 
-Outside a call, choose **Test mic** to compare your input with the threshold
+Outside voice, choose **Test mic** to compare your input with the threshold
 for 10 seconds. The test stays on your device and sends or saves no audio.
 Choose **Stop mic test** to end it early.
 
@@ -1088,7 +1088,7 @@ shows.
 conversations on this server without marking them read. Search by name,
 username or group participant, or choose **New message** to start one.
 Select a conversation to read and reply. On a compact screen, **Back**
-returns you to the same place in the list. Your call and draft stay in place.
+returns you to the same place in the list. You stay in voice and your draft stays in place.
 
 The badge beside **Direct messages** counts unread messages across your
 conversations, up to **99+**. A dot means there’s unread activity and the
@@ -1163,7 +1163,7 @@ To check for a newer version, choose **Check for updates** in **Updates and buil
 If an update is available, open **Release notes** to see what’s coming. If you’re
 in voice, choose **Download update**. You can close Settings and keep talking
 while Sideband downloads and verifies the update. A failed download leaves
-your call running.
+you connected to voice.
 
 When the update is ready, save your work and choose **Leave voice and restart**.
 This ends any screen share. **Later** keeps the update ready while Sideband
@@ -1414,7 +1414,7 @@ You can drag a channel or category by its name directly in **Channels**.
 Drop between rows to reorder them or on a highlighted category to put a channel
 first inside it, even when collapsed. Drop near the top or bottom edge of a
 category heading to put a channel outside it. Press **Escape** to cancel.
-Moving a channel changes its position for everyone and keeps you in your call.
+Moving a channel changes its position for everyone and keeps you in voice.
 
 In **Manage channels**, drag the six-dot handle beside a channel. A line shows where it will land. Drop on a highlighted category to put the channel inside, or drag to a top-level line to move it out. Dragging a category moves all its channels together. Release to save or press **Escape** to cancel.
 

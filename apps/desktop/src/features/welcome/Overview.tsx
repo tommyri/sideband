@@ -248,7 +248,7 @@ export function Overview(props: Props) {
               <div className="overview-empty">
                 <Headphones size={24} />
                 <strong>No one in voice yet</strong>
-                <span>Open a room to read or start a call.</span>
+                <span>Open a room to read or join voice.</span>
               </div>
             )}
           </div>

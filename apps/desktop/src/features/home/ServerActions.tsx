@@ -341,8 +341,8 @@ export function useServerActions({ server, index, startup, announce, onEnter }: 
                 To <Member member={next} />
               </div>
               <p>
-                Your drafts stay with {current ? handle(current) : 'the current account'}. Any call
-                or screen share on this server will end. Your other servers stay connected.
+                Your drafts stay with {current ? handle(current) : 'the current account'}. Voice and
+                any screen share on this server will end. Your other servers stay connected.
               </p>
               <p>
                 Default stays{' '}

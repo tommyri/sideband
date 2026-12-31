@@ -386,7 +386,7 @@ export function ProfileManager({
                           <div className="local-warning">
                             <strong>Connected to {connected.join(', ')}</strong>
                             <p>
-                              Disconnect before removing this profile. Your call stays active until
+                              Disconnect before removing this profile. Voice stays connected until
                               you choose to leave.
                             </p>
                           </div>
