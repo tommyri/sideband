@@ -44,7 +44,7 @@ Section names keep the issue number of the work that drew them. All screens use 
 |---|---|
 | Chat and voice · Workspace | **Together · #181**, **Navigation · #209**, **New messages line**, **Display in chat · #155**, **Small windows** |
 | Chat and voice · Voice | **Enter and switch · #171**, **People in voice**, **Return to a draft · #181**, **Call recovery · #203**, **Compact controls · #173**, **Join your first room · #311**, **Cancelled or failed · #311**, **Other voice messages · #311**, **Updates during voice · #169**, **People · #181**, **Participant cards · #176** |
-| Chat and voice · Screen sharing | **Broadcast · #184**, **Video checks · #198, #200**, **Watching · #185**, **Cinema · #185**, **Room sound · #210**, **Mini player sound · #210**, **Fullscreen sound · #210**, **Pop out sound · #210**, **First picture · #197** |
+| Chat and voice · Screen sharing | **Broadcast · #184**, **Share details · #197, #198**, **Video checks · #198, #200**, **Watching · #185**, **Cinema · #185**, **Room sound · #210**, **Mini player sound · #210**, **Fullscreen sound · #210**, **Pop out sound · #210**, **First picture · #197** |
 | Chat and voice · Channels and people | **Channel list · #168, #170, #180**, **Arrange channels · #213**, **Room settings access · #168**, **Room settings and delegation · #63**, **Invite-only rooms · #64**, **Members · #175**, **Search · #182**, **Larger profile pictures · desktop**, **Inbox · #209**, **Message yourself · desktop**, **Message yourself · compact**, **Server home · Switch now · #60** |
 | Chat and voice · Messages | **Inline emoji · #157**, **Emoji suggestions · #309 · dark**, **Emoji picker · #99**, **Custom emoji · #78**, **Reactions · #79**, **GIF draft · #211**, **Chat attachments · #112**, **While waiting · #83**, **Text timeouts · #83** |
 | Chat and voice · Links | **Weekend plans · #204**, **Posts and articles · #204**, **Preview controls · #204**, **Link card details · #219**, **Media previews · dark · #223**, **Media previews · light · #223**, **Places, code and event times · dark · #224**, **Game previews · dark · #222**, **Link image viewer · #218** |
@@ -63,7 +63,8 @@ Section names keep the issue number of the work that drew them. All screens use 
 | Server administration · Offline | **Edits while offline · #267 · desktop**, **Changed while offline · #267 · desktop** |
 | Profiles, sync and recovery · Recovery | **When a sync server is offline**, **Backup transfer · #47** |
 | Device pairing · Pairing | **Add a computer · #47, #52**, **Phone pairing concept** |
-| Drafts · Idle sharing (#197, #198) | **→ Chat and voice · Share details · #197, #198** and **→ Interaction plan · Live sharing bar · #198**. Present **Idle sharing**. Use Left and Right to compare Idle, Measuring… and live metrics. Awaiting review. |
+
+The approved **Idle sharing** flow on **Chat and voice → Share details · #197, #198** shows the change from Idle to Measuring… to live metrics. See **Interaction plan → Idle sharing · #197, #198 → When nobody is watching**.
 
 These designs are approved or explored but not built, so every scenario is there:
 
