@@ -91,6 +91,10 @@ function runChecked(command, args, options) {
   if (result.status !== 0) throw new Error(`${path.basename(args[0] ?? command)} failed with status ${result.status}`)
 }
 
+// The app updates itself with the updater files. A DMG is only for people who download it.
+const signedFiles = ({ artifacts, updater }) =>
+  [...new Set([...updater.map((item) => item.file), ...artifacts.map((item) => item.file).filter((file) => file.endsWith('.dmg'))])]
+
 // The signer gets the key and nothing else from the job environment.
 export async function signUpdaters({ input, version, env, cli, run = runChecked }) {
   validateVersion(version)
@@ -104,20 +108,20 @@ export async function signUpdaters({ input, version, env, cli, run = runChecked 
     const identity = JSON.parse(await readFile(path.join(directory, 'build-info.json'), 'utf8'))
     if (!identity.updater) continue
     if (identity.version !== version) throw new Error('Artifact version does not match this release')
-    for (const { file } of identity.updater) {
+    for (const file of signedFiles(identity)) {
       const artifact = identity.artifacts.find((item) => item.file === file)
-      if (!artifact || path.basename(file) !== file) throw new Error('Updater payload is not a listed artifact')
+      if (!artifact || path.basename(file) !== file) throw new Error('File to sign is not a listed artifact')
       const payload = path.join(directory, file)
       const bytes = await readFile(payload)
       // The build job wrote both the payload and build-info.json: this catches
       // corruption between jobs, not tampering. Whatever the build produced is signed.
-      if (bytes.length !== artifact.bytes || digest(bytes) !== artifact.sha256) throw new Error('Updater payload checksum mismatch')
+      if (bytes.length !== artifact.bytes || digest(bytes) !== artifact.sha256) throw new Error('File to sign has the wrong checksum')
       await run(process.execPath, [cli, 'signer', 'sign', '--app-version', version, payload], { env: signerEnv })
       verifyUpdaterSignature({ bytes, signature: await readFile(payload + '.sig', 'utf8'), publicKey: env.TAURI_UPDATER_PUBLIC_KEY, version })
       signed++
     }
   }
-  if (!signed) throw new Error('No updater payloads to sign')
+  if (!signed) throw new Error('No files to sign')
   return signed
 }
 
@@ -156,16 +160,27 @@ export async function prepareAssets(input, output, version, commit, repo, notes 
       if (!publicKey) throw new Error('Updater feeds need the updater public key (TAURI_UPDATER_PUBLIC_KEY) to verify signatures')
       const updates = Array.isArray(identity.updater) ? identity.updater : [identity.updater]
       if (updates.length !== (identity.target.includes('windows') ? 2 : 1)) throw new Error('Missing updater format')
+      const signatures = new Map()
+      for (const original of signedFiles({ artifacts: identity.artifacts, updater: updates })) {
+        const index = identity.artifacts.findIndex((item) => item.file === original)
+        if (index < 0) throw new Error('Invalid updater payload')
+        let signature
+        try { signature = (await readFile(path.join(directory, original + '.sig'), 'utf8')).trim() }
+        catch { throw new Error(`Missing signature for ${original}`) }
+        // A key mismatch would publish a feed every installed client rejects.
+        verifyUpdaterSignature({ bytes: await readFile(path.join(directory, original)), signature, publicKey, version })
+        signatures.set(original, signature)
+        // For people who check a download: minisign finds FILE.minisig next to FILE.
+        const minisig = path.join(output, artifacts[index].file + '.minisig')
+        await writeFile(minisig, Buffer.from(signature, 'base64'))
+        files.push(minisig)
+      }
       const entries = {}
       for (const update of updates) {
         const original = identity.artifacts.find(a => a.file === update.file)
         const expected = identity.target.includes('apple') ? '.app.tar.gz' : identity.target.includes('windows') ? (update.file.endsWith('.msi') ? '.msi' : '.exe') : '.AppImage'
         if (!original || !original.file.endsWith(expected)) throw new Error('Invalid updater payload')
-        let signature
-        try { signature = (await readFile(path.join(directory, original.file + '.sig'), 'utf8')).trim() }
-        catch { throw new Error(`Missing updater signature for ${original.file}`) }
-        // A key mismatch would publish a feed every installed client rejects.
-        verifyUpdaterSignature({ bytes: await readFile(path.join(directory, original.file)), signature, publicKey, version })
+        const signature = signatures.get(original.file)
         update.signature = signature
         // Immutable payload URLs prevent same-version replacement racing a cached feed.
         const immutable = `${prefix}-${commit}-${original.sha256}${expected}`
@@ -334,7 +349,7 @@ async function main() {
   const commit = process.env.GITHUB_SHA, repo = process.env.GITHUB_REPOSITORY
   if (command === 'sign' && input) {
     const cli = path.join(root, 'apps', 'desktop', 'node_modules', '@tauri-apps', 'cli', 'tauri.js')
-    console.log(`Signed ${await signUpdaters({ input, version, env: process.env, cli })} updater payloads`)
+    console.log(`Signed ${await signUpdaters({ input, version, env: process.env, cli })} files`)
   } else if (command === 'stage' && input && output) {
     const assets = path.join(output, 'assets'), feeds = path.join(output, 'feeds')
     await mkdir(feeds, { recursive: true })

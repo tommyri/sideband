@@ -166,7 +166,7 @@ jobs:
         if: inputs.updates
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Sign updater payloads
+      - name: Sign updater payloads and DMG
         if: inputs.updates
         env:
           RELEASE_VERSION: ${{ inputs.version }}
