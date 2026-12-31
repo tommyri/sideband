@@ -1,0 +1,80 @@
+.member-manager td .member-actions {
+  display: grid;
+  grid-template-columns: auto 36px;
+  gap: 8px;
+}
+.member-manager td .member-actions > .button {
+  grid-column: 1;
+  min-width: 76px;
+}
+.member-manager td .member-actions > .member-more {
+  grid-area: 1 / 2;
+  min-width: 36px;
+  padding: 0;
+}
+.member-devices > p {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.member-devices h3 {
+  margin: 12px 0 4px;
+  font-size: 19px;
+  line-height: 26px;
+}
+.member-devices .device-list {
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+.member-devices .device-row {
+  align-items: center;
+  background: var(--panel-raised);
+}
+.member-devices .device-row .button {
+  margin-top: 0;
+}
+.member-devices .device-row small.member-device-connected,
+.member-devices > p.member-devices-notice {
+  color: var(--mint);
+}
+.member-devices-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: var(--secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.member-access-dialog p strong {
+  color: var(--text);
+}
+.member-access-dialog ul {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.member-access-dialog li + li {
+  margin-top: 4px;
+}
+.member-access-dialog .member-access-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--alert);
+  background: var(--rose-tint);
+}
+.member-access-dialog label {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  color: var(--text);
+  font-size: 14px;
+}
+.member-access-dialog .device-remove:disabled {
+  opacity: 0.5;
+}

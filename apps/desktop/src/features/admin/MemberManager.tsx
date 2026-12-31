@@ -6,6 +6,10 @@ import { moderateMember, moderationPage } from './moderation'
 import { errorText } from '../chat/api'
 import { interrupted, interruption, useRetry, useWaiting, useWrite } from './useWrite'
 import './admin.css'
+import { Ellipsis } from 'lucide-react'
+import { ActionMenu } from '../../components/ActionMenu'
+import { DeleteAccount, MemberDevices, type Person } from './MemberAccess'
+import '../profile/device-list.css'
 type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
 type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string; banned?: boolean }
 const done = {
@@ -47,6 +51,8 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [notice, setNotice] = useState('')
   const [target, setTarget] = useState<Target | null>(null)
   const [reason, setReason] = useState('')
+  const [devices, setDevices] = useState<Person>()
+  const [deleting, setDeleting] = useState<Person>()
   const [duration, setDuration] = useState('86400')
   const [confirmation, setConfirmation] = useState('')
   const [revision, setRevision] = useState(0)
@@ -161,6 +167,13 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       if (alive.current) setError(errorText(e))
     }
   }
+  const person = (m: ModerationPage['members'][number]): Person => ({
+    id: m.id,
+    name: m.name,
+    username: m.username,
+    banned: m.banned,
+    administrator: m.roles.includes('Admin'),
+  })
   const blocked = loading || busy || paused || !permitted
   return (
     <AdminSurface
@@ -174,6 +187,16 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
     >
       {!permitted ? (
         <p role="alert">Connect with moderator permissions to manage members.</p>
+      ) : devices ? (
+        <MemberDevices
+          person={devices}
+          server="Night Shift"
+          back={() => setDevices(undefined)}
+          deleteAccount={() => {
+            setDeleting(devices)
+            setDevices(undefined)
+          }}
+        />
       ) : (
         <>
           <p>
@@ -300,7 +323,23 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                           <td>{date(member.joinedAt)}</td>
                           <td>{date(member.lastSessionAt)}</td>
                           <td>
-                            <div className="channel-tools">
+                            <div className="member-actions">
+                              {member.username !== 'tommy' && (
+                                <ActionMenu
+                                  label={`More for ${member.name}`}
+                                  className="button secondary member-more"
+                                  actions={[
+                                    { label: 'Devices…', onSelect: () => setDevices(person(member)) },
+                                    {
+                                      label: 'Delete account…',
+                                      divider: true,
+                                      onSelect: () => setDeleting(person(member)),
+                                    },
+                                  ]}
+                                >
+                                  <Ellipsis size={18} aria-hidden />
+                                </ActionMenu>
+                              )}
                               <button
                                 className="button secondary"
                                 disabled={blocked || !!target || !member.canKick}
@@ -475,6 +514,17 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
             </form>
           )}
         </>
+      )}
+      {deleting && (
+        <DeleteAccount
+          person={deleting}
+          keep={() => setDeleting(undefined)}
+          remove={() => {
+            setPage((p) => p && { ...p, members: p.members.filter((m) => m.id !== deleting.id) })
+            setNotice(`${deleting.name}’s account was deleted.`)
+            setDeleting(undefined)
+          }}
+        />
       )}
     </AdminSurface>
   )
