@@ -177,6 +177,28 @@ fn a_teamspeak_pack_plays_what_fits() {
     assert_eq!(cues(&pack), [Cue::Join, Cue::Mute, Cue::Banned]);
 }
 
+/// Many packs fill events they have no sound for with a click.
+#[test]
+fn placeholders_in_a_teamspeak_pack_play_wood() {
+    let settings = br#"[soundfiles]
+CHAT_RECEIVED_MESSAGE_CLIENT = play("click.wav")
+SOUND_CAPTURE_MUTED = play("silent.wav")
+SOUND_CAPTURE_UNMUTED = play("short.wav")
+CLIENT_SWITCHED_TO_CURRENT_CHANNEL_STAYS = play("click.wav")
+CLIENT_SWITCHED_TO_CURRENT_CHANNEL_APPEARS = play("in.wav")"#;
+    let sounds = [
+        ("click.wav", wav(48_000, 6, 0.5)),
+        ("silent.wav", wav(48_000, 400, 0.0)),
+        ("short.wav", wav(48_000, 50, 0.5)),
+        ("in.wav", wav(48_000, 300, 0.5)),
+    ];
+    let mut files = vec![("settings.ini", &settings[..])];
+    files.extend(sounds.iter().map(|(name, bytes)| (*name, &bytes[..])));
+    let pack = read(&zip(&files)).unwrap();
+    assert_eq!(cues(&pack), [Cue::Join, Cue::Unmute]);
+    assert_eq!(pack.sounds.clip(Cue::Join).duration().as_millis(), 300);
+}
+
 #[test]
 fn other_files_are_refused() {
     let problem = |file: &[u8]| read(file).unwrap_err();

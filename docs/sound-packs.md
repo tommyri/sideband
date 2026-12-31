@@ -172,6 +172,7 @@ has a sound:
 These play Wood instead:
 
 - Events that use a computer voice (`say`).
+- Sounds that are silent or only a tiny click, under 30 ms. Some packs use these to fill in an event. To keep an event quiet, turn it off under **Notifications**.
 - Sounds that the pack borrows from TeamSpeak's own packs, because they aren't in the file.
 
 To choose other sounds from a TeamSpeak pack, change its ending to `.zip`,
