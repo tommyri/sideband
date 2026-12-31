@@ -78,6 +78,76 @@ it('blocks overlapping triggers even when modifiers differ', () => {
   ).toBe(true)
   expect(conflicts(empty)).toBe(false)
 })
+it('accepts one shortcut for mute and deafen, and says what it does', async () => {
+  const key = { trigger: { key: 'KeyM' } }
+  // The app fills in the modifiers that a new shortcut leaves out.
+  const none = { ctrl: false, shift: false, alt: false, meta: false }
+  const shared = { ...empty, mute: key, deafen: { ...key, modifiers: none } }
+  expect(conflicts(shared)).toBe(false)
+  expect(conflicts({ ...shared, ptt: key })).toBe(true)
+  expect(conflicts({ ...shared, sharing: key })).toBe(true)
+  expect(conflicts({ ...shared, mute: { ...key, modifiers: { ctrl: true } } })).toBe(true)
+
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'capture_shortcut'
+      ? { binding: key, label: 'M' }
+      : {
+          ...snapshot,
+          preferences: { ...empty, deafen: key },
+          labels: ['Not bound', 'Not bound', 'M'],
+        },
+  )
+  render(<ShortcutSettings close={() => {}} />)
+  await screen.findByText('Also turns off your microphone.')
+  expect(screen.queryByText(/Same shortcut as deafen/)).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Set shortcut for toggle mute' }))
+  expect(await screen.findByText(/Same shortcut as deafen/)).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled())
+})
+it('says beside the shortcut what else uses it, and keeps the keyboard focus there', async () => {
+  const space = { trigger: { key: 'Space' } }
+  let finish: (choice: unknown) => void = () => {}
+  let fail: (error: unknown) => void = () => {}
+  vi.mocked(invokeBridge).mockImplementation((command) =>
+    command === 'capture_shortcut'
+      ? new Promise((resolve, reject) => {
+          finish = resolve
+          fail = reject
+        })
+      : Promise.resolve({
+          ...snapshot,
+          preferences: { ...empty, ptt: space, mute: { trigger: { key: 'KeyM' } } },
+          labels: ['Space', 'M', 'Not bound'],
+        }),
+  )
+  render(<ShortcutSettings close={() => {}} />)
+  const change = () => screen.findByRole('button', { name: 'Change shortcut for toggle mute' })
+  await waitFor(async () => expect(await change()).toBeEnabled())
+  fireEvent.click(await change())
+  const prompt = await screen.findByText(/^Press and release a key/)
+  expect(prompt).toHaveFocus()
+  await act(async () => finish({ binding: space, label: 'Space' }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('Space is already used for push-to-talk.')
+  expect(await change()).toHaveFocus()
+  expect(await change()).toHaveAccessibleDescription(/already used for push-to-talk/)
+  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+
+  // The person's own cancel isn't an error. A capture that times out is.
+  fireEvent.click(await change())
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel setting toggle mute' }))
+  await act(async () => fail({ message: 'Capture cancelled' }))
+  expect(await change()).toHaveFocus()
+  expect(screen.queryByText('Capture cancelled')).toBeNull()
+  fireEvent.click(await change())
+  await act(async () => fail({ message: 'Capture timed out' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Capture timed out')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear toggle mute' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Set shortcut for toggle mute' })).toHaveFocus()
+})
 it('shows system-managed options rather than raw capture for a portal', async () => {
   vi.mocked(invokeBridge).mockResolvedValue({
     ...snapshot,

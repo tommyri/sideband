@@ -282,7 +282,7 @@ Your push-to-talk key works while a game or another app is in front. The game st
 2. Choose **Set up key** and press a key or mouse button.
 3. Choose **Apply** and check that it says **Listening**.
 
-Keys for mute and deafen are under **Settings → Global shortcuts**.
+Keys for mute and deafen are under **Settings → Global shortcuts**. Deafen also turns off your microphone, so one key for deafen is enough to turn off both. You can also choose the same key for mute and deafen; it then works as deafen. If you were already muted, you stay muted when you undeafen.
 
 ### If the key doesn’t work
 

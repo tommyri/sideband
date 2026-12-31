@@ -52,11 +52,29 @@ export async function refreshShortcuts() {
   useShortcuts.setState({ snapshot: s })
   return s
 }
+const shortcutKey = ({ trigger, modifiers: m }: Binding) =>
+  JSON.stringify([trigger, !!m?.ctrl, !!m?.shift, !!m?.alt, !!m?.meta])
+/** Deafening also mutes, so one shortcut for both only deafens. */
+export const muteSharesDeafen = (p: Preferences) =>
+  !!p.mute && !!p.deafen && shortcutKey(p.mute) === shortcutKey(p.deafen)
 export function conflicts(p: Preferences) {
-  const triggers = [p.ptt, p.mute, p.deafen, p.sharing]
-    .filter((b): b is Binding => !!b)
-    .map((b) => JSON.stringify(b.trigger))
-  return new Set(triggers).size !== triggers.length
+  return !!conflictWith(p, 'mute') || !!conflictWith(p, 'deafen') || sameTrigger(p.ptt, p.sharing)
+}
+const sameTrigger = (a?: Binding | null, b?: Binding | null) =>
+  !!a && !!b && JSON.stringify(a.trigger) === JSON.stringify(b.trigger)
+/** What else would fire with this action's shortcut, and whether it is the very same shortcut. */
+export function conflictWith(p: Preferences, action: 'mute' | 'deafen') {
+  const others: [string, Binding | null | undefined][] = [
+    ['push-to-talk', p.ptt],
+    ['pausing or resuming sharing', p.sharing],
+    action === 'mute' ? ['deafen', p.deafen] : ['mute', p.mute],
+  ]
+  const own = p[action]
+  for (const [name, other] of others) {
+    if (!own || !other || !sameTrigger(own, other)) continue
+    if ((name === 'mute' || name === 'deafen') && muteSharesDeafen(p)) continue
+    return { name, same: shortcutKey(own) === shortcutKey(other) }
+  }
 }
 export const suspendShortcuts = (suspended: boolean, revision: number) =>
   invokeBridge<void>('suspend_shortcuts', { suspended, revision })

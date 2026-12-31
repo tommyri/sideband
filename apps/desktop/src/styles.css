@@ -2053,15 +2053,24 @@ textarea:focus-visible {
   margin: 0 0 24px;
   min-width: 0;
   border: 0;
+  gap: 0;
 }
 .shortcut-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px 16px;
   padding-block: 16px;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
   flex-wrap: wrap;
+}
+.shortcut-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
 }
 .shortcut-row > :first-child {
   flex: 1;
@@ -2077,8 +2086,18 @@ textarea:focus-visible {
 .shortcut-settings .shortcut-row p {
   margin: 8px 0 0;
 }
+/* Focused so that screen readers read it. It isn't a control. */
+.shortcut-row p[role='status'] {
+  color: var(--text);
+  outline: none;
+}
+.shortcut-settings .shortcut-row > .form-error {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+}
 .shortcut-bindings > p {
-  padding-top: 12px;
+  padding-top: 16px;
 }
 .shortcut-settings li {
   font-size: 13px;
