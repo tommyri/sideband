@@ -591,16 +591,11 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
   it.each([
-    ['ptt', /After joining, hold Space/, null, ''],
-    [
-      'vad',
-      /After joining, your mic transmits when you speak/,
-      /listening for speech/,
-      'Voice activation · Listening',
-    ],
+    ['ptt', /After joining, hold Space/],
+    ['vad', /After joining, your mic transmits when you speak/],
   ] as const)(
     'shows the selected %s mode before joining and follows the native transmit indicator in the call',
-    async (mode, preview, inCall, label) => {
+    async (mode, preview) => {
       const view = { ...fixture(), activeVoice: null }
       vi.mocked(getServerView).mockResolvedValue(view)
       useVoiceStore.setState({
@@ -617,17 +612,19 @@ describe('live channels and voice', () => {
       )
       const expectQuiet = () => {
         const status = container.querySelector('.call-status')!
-        expect(status.textContent).toBe(label)
+        expect(status).toBeEmptyDOMElement()
         expect(status).toHaveAttribute('role', 'status')
-        if (inCall) expect(status).toHaveAttribute('title', expect.stringMatching(inCall))
-        else expect(status).not.toHaveAttribute('title')
+        expect(container.querySelector('.call-server')).toHaveTextContent(/./)
+        expect(container.querySelector('[data-talking]')).toBeNull()
       }
       await act(async () => {})
       expect(screen.getByText(preview)).toBeInTheDocument()
       act(() => useVoiceStore.setState({ active }))
       expectQuiet()
       act(() => useVoiceStore.setState({ speaking: { server: ['own'] } }))
-      expect(screen.getByText('Transmitting')).toBeInTheDocument()
+      expect(screen.getByText('Transmitting')).toHaveClass('sr-only')
+      expect(container.querySelector('[data-talking]')).toBeVisible()
+      expect(container.querySelector('.call-server')).toHaveTextContent(/./)
       act(() => useVoiceStore.setState({ speaking: { server: ['remote'] } }))
       expectQuiet()
     },
@@ -644,7 +641,7 @@ describe('live channels and voice', () => {
       useAudioStore.setState({ preferences: { ...defaults, mode: 'vad' } })
       useVoiceStore.setState({ speaking: { server: ['own'] }, active: { ...active, muted: true } })
     })
-    expect(screen.getByText('Muted · Mic off')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Muted')).toHaveAttribute('role', 'status')
     expect(screen.getByTitle('You are muted. Others cannot hear you.')).toBeInTheDocument()
     act(() => useVoiceStore.setState({ active: { ...active, muted: true, deafened: true } }))
     expect(screen.getByText('Deafened')).toHaveAttribute('role', 'status')
@@ -663,7 +660,7 @@ describe('live channels and voice', () => {
         },
       }),
     )
-    expect(screen.getByText('Listen only · Mic off')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Listen only')).toHaveAttribute('role', 'status')
     act(() =>
       useAppStore.setState((s) => ({
         servers: s.servers.map((item) => ({
@@ -1289,7 +1286,7 @@ describe('live channels and voice', () => {
     useShortcuts.setState({ snapshot })
     const { container } = render(<VoiceDock />)
     act(() => useVoiceStore.setState({ speaking: { [active.serverId]: ['own'] } }))
-    expect(screen.getByText('Transmitting')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Transmitting').parentElement).toHaveAttribute('role', 'status')
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
     expect(screen.queryByText('Transmitting')).toBeNull()
     expect(screen.getByTitle('Your global shortcut is paused.')).toHaveTextContent('Mic off')
@@ -1298,6 +1295,26 @@ describe('live channels and voice', () => {
       useShortcuts.setState({ snapshot })
     })
     expect(container.querySelector('.call-status')).toBeEmptyDOMElement()
+  })
+  it('names a slow connection, and shows talking before it', () => {
+    useShortcuts.setState({ snapshot: talkKey('F9') })
+    const { container } = render(<VoiceDock />)
+    const stats = (rttMs: number) =>
+      act(() =>
+        useVoiceStore.setState({
+          stats: { [active.serverId]: { rttMs, encoderBitrate: 64000 } as never },
+        }),
+      )
+    stats(40)
+    expect(screen.queryByText('Slow connection')).toBeNull()
+    stats(200)
+    expect(screen.getByText('Slow connection')).toHaveAttribute('role', 'status')
+    expect(container.querySelector('[data-trouble]')).toBeVisible()
+    act(() => useVoiceStore.setState({ speaking: { [active.serverId]: ['own'] } }))
+    expect(container.querySelector('[data-talking]')).toBeVisible()
+    expect(container.querySelector('[data-trouble]')).toBeNull()
+    act(() => useVoiceStore.setState({ speaking: {}, stats: {} }))
+    expect(container.querySelector('.call-server')).toHaveTextContent(/./)
   })
   it('never routes an old mouse button through the webview on cancellation or mute', () => {
     useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })

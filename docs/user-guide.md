@@ -470,7 +470,10 @@ toolbar, choose **More voice actions → Audio settings**.
   If you previously used Open microphone, Sideband moves you to Voice
   activation. Audio explains this change once.
 
-The dock shows **Transmitting** when your microphone sends audio.
+The icon beside the room name turns solid mint, with moving sound waves, when
+your microphone sends audio. The line under the name shows the server, or what
+stops others from hearing you, such as **Muted**. **Slow connection** appears
+there when your connection to the server is slow.
 The same shortcut works in Sideband and in games when the global
 listener is running. Choose a key you rarely type. Pressing it in another
 app can open your microphone while you’re in voice. See

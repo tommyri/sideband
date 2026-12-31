@@ -1,6 +1,6 @@
 import { ActionMenu } from '../../components/ActionMenu'
 import { openAdmin } from '../settings/useAdmin'
-import { Ellipsis, MicOff, Signal } from 'lucide-react'
+import { AudioLines, Ellipsis, MicOff, Signal, Volume2 } from 'lucide-react'
 import { SettingsButton } from '../settings/SettingsButton'
 import { QuickProfile } from '../profile/QuickProfile'
 import { useJoinAudio } from './joinAudio'
@@ -153,20 +153,18 @@ export function VoiceDock() {
       : reconnecting
         ? 'Reconnecting'
         : 'Offline'
-  const stateLabel =
-    connection !== 'Voice connected'
-      ? connection + ' · Mic off'
-      : mic.needsKey
-        ? 'Mic off · No key assigned'
-        : mic.label === 'Voice activation'
-          ? 'Voice activation · Listening'
-          : mic.label === 'Muted'
-            ? 'Muted · Mic off'
-            : mic.label === 'Listen only'
-              ? 'Listen only · Mic off'
-              : mic.label.startsWith('Hold ')
-                ? '' // Ready and quiet. People know their own key.
-                : mic.label
+  const connected = connection === 'Voice connected'
+  const talking = connected && mic.transmitting
+  // Only what stops your voice. Talking and listening are normal, so the icon shows them.
+  const micOff = !connected
+    ? connection + ' · Mic off'
+    : mic.needsKey
+      ? 'Mic off · No key assigned'
+      : talking || mic.label === 'Voice activation' || mic.label.startsWith('Hold ')
+        ? ''
+        : mic.label
+  const slow = connected && !!stats && stats.rttMs > 150
+  const trouble = !connected || slow
   const room = channel?.name ?? 'Voice'
   const details = [
     server && serverName(server),
@@ -204,7 +202,9 @@ export function VoiceDock() {
           <section className="voice-dock" aria-label="Voice controls">
             {recovery && !reconnecting && (
               <div className="recovery-dock">
-                <MicOff size={20} aria-hidden="true" />
+                <span className="voice-tile" data-off aria-hidden="true">
+                  <MicOff size={20} />
+                </span>
                 <div className="recovery-room" role="status">
                   <strong title={recovery.name}>{channel?.name ?? recovery.name}</strong>
                   <span>
@@ -263,26 +263,34 @@ export function VoiceDock() {
                     useVoiceStore.getState().select(active.serverId, active.channelId)
                   }}
                 >
-                  <Signal
+                  <span
+                    className="voice-tile"
+                    data-talking={talking || undefined}
+                    data-trouble={(!talking && trouble) || undefined}
                     aria-hidden="true"
-                    size={20}
-                    className={
-                      server?.status.kind !== 'connected' || (stats && stats.rttMs > 300)
-                        ? 'poor'
-                        : stats && stats.rttMs > 150
-                          ? 'fair'
-                          : undefined
-                    }
-                  />
+                  >
+                    {talking ? (
+                      <AudioLines size={20} />
+                    ) : trouble ? (
+                      <Signal size={20} />
+                    ) : (
+                      <Volume2 size={20} />
+                    )}
+                  </span>
                   <span>
+                    <strong>{room}</strong>
                     <span
                       role="status"
                       className="call-status"
-                      title={stateLabel ? mic.guidance : undefined}
+                      data-tone={micOff && connected ? 'off' : 'slow'}
+                      title={micOff ? mic.guidance : undefined}
                     >
-                      {stateLabel}
+                      {micOff || (slow && 'Slow connection')}
+                      {talking && <span className="sr-only">Transmitting</span>}
                     </span>
-                    <strong>{room}</strong>
+                    {!micOff && !slow && (
+                      <span className="call-server">{server && serverName(server)}</span>
+                    )}
                   </span>
                 </button>
                 {showName && (
