@@ -80,7 +80,7 @@ crossterm = "0.29.0"
 getrandom = "0.4.3"
 # Time zones for app rounds. The zone data is built in, so a server knows the
 # same zones on every operating system.
-jiff = { version = "0.2.39", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 # Custom emoji tests: build GIF fixtures. The same version `image` already
 # uses.
 gif = "0.14.2"
