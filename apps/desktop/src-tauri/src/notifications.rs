@@ -17,12 +17,13 @@ use ss_client_core::{
 };
 use ss_core::Id;
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -494,25 +495,79 @@ fn play_on_output(
         ),
         None => None,
     };
-    let (_stream, mut producer) = DeviceManager::new()
+    let (stream, mut producer) = DeviceManager::new()
         .open_playback(output.as_ref(), GraphConfig::STEREO)
         .map_err(|_| playback_error())?;
-    for mut frame in clip.frames() {
-        let last = stop.load(Ordering::Acquire);
+    // A device that stopped taking sound must not keep this waiting.
+    let give_up = Instant::now() + clip.duration() + Duration::from_secs(2);
+    let producer = RefCell::new(&mut producer);
+    feed(
+        clip.frames(),
+        || stop.load(Ordering::Acquire),
+        || {
+            let producer = producer.borrow();
+            let waiting = producer.buffer().capacity() - producer.slots();
+            // Smaller for a device with a sample rate of its own.
+            if producer.slots() < FRAME {
+                return AHEAD;
+            }
+            // Stereo, at 48 samples in a millisecond.
+            Duration::from_micros(waiting as u64 * 1000 / 96) + stream.downstream_queue()
+        },
+        |frame| {
+            let mut producer = producer.borrow_mut();
+            frame.iter().try_for_each(|sample| {
+                producer
+                    .push((sample * gain).clamp(-1.0, 1.0))
+                    .map_err(|_| playback_error())
+            })
+        },
+        |time| {
+            std::thread::sleep(time);
+            (Instant::now() < give_up)
+                .then_some(())
+                .ok_or_else(playback_error)
+        },
+    )?;
+    std::thread::sleep(Duration::from_millis(30));
+    Ok(())
+}
+
+/// How much sound waits at the output. A sleep takes longer than asked, so
+/// without this the output runs dry between frames and the sound stutters.
+const AHEAD: Duration = Duration::from_millis(100);
+
+/// Samples in one [`StereoFrame`].
+const FRAME: usize = 960;
+
+/// Keep the output supplied until all of the sound is played.
+fn feed(
+    frames: impl Iterator<Item = StereoFrame>,
+    stop: impl Fn() -> bool,
+    queued: impl Fn() -> Duration,
+    mut push: impl FnMut(&StereoFrame) -> Result<(), ApiError>,
+    mut wait: impl FnMut(Duration) -> Result<(), ApiError>,
+) -> Result<(), ApiError> {
+    for mut frame in frames {
+        while queued() >= AHEAD {
+            wait(Duration::from_millis(10))?;
+        }
+        let last = stop();
         if last {
             fade_out(&mut frame);
         }
-        for sample in frame {
-            producer
-                .push((sample * gain).clamp(-1.0, 1.0))
-                .map_err(|_| playback_error())?;
-        }
-        std::thread::sleep(Duration::from_millis(10));
+        push(&frame)?;
         if last {
             break;
         }
     }
-    std::thread::sleep(Duration::from_millis(30));
+    // A rest that never leaves the queue is too short to hear.
+    for _ in 0..40 {
+        if queued().is_zero() {
+            break;
+        }
+        wait(Duration::from_millis(5))?;
+    }
     Ok(())
 }
 
@@ -533,6 +588,40 @@ pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
 mod tests {
     use super::*;
     use ss_client_core::notifications::Level;
+    #[test]
+    fn the_output_never_runs_dry_although_every_sleep_is_too_long() {
+        use std::cell::Cell;
+        let (now, supplied, dry) = (Cell::new(0_u64), Cell::new(0_u64), Cell::new(0));
+        let clip = ss_client_core::voice::Clip::from_pcm(&vec![7; 960 * 200]);
+        let play = |stop_at: u64| {
+            now.set(0);
+            supplied.set(0);
+            feed(
+                clip.frames(),
+                || now.get() >= stop_at,
+                || Duration::from_millis(supplied.get().saturating_sub(now.get())),
+                |_| {
+                    // The device has played all it had, in the middle of the sound.
+                    if supplied.get() > 0 && now.get() >= supplied.get() {
+                        dry.set(dry.get() + 1);
+                    }
+                    supplied.set(supplied.get() + 10);
+                    Ok(())
+                },
+                |time| {
+                    now.set(now.get() + u64::try_from(time.as_millis()).unwrap() + 6);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        };
+        play(u64::MAX);
+        assert_eq!((dry.get(), supplied.get()), (0, 2000));
+        assert!(now.get() >= 2000);
+        // Stopping takes no longer than what already waits.
+        play(500);
+        assert!(supplied.get() <= 650 && now.get() <= 700);
+    }
     #[test]
     fn idle_preview_respects_gains_and_quiet_mode_without_muting_other_alerts() {
         let mut audio = crate::audio::AudioPreferences {
