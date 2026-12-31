@@ -29,6 +29,10 @@ access to the account that has the domain.
 
 - `Banner.astro` says that the guides are for alpha.11. It goes away by itself when the
   version in `crates/ss-server/Cargo.toml` changes. Deploy again after every release,
-  because download links and commands have the version in them.
+  because commands and the download page have the version in them.
 - `public/voice.webp` and `public/preview.jpg` (shown when someone shares a link) are
   pictures. Retake them when the app or the front page changes.
+- `src/release.json` has the version, checksums and signatures on the download page.
+  When a release is out, run `node release.mjs VERSION` before you deploy. It downloads
+  the installers and checks them against `public/sideband.pub`, the public half of the
+  key that signs the app's updates.
