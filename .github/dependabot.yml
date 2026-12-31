@@ -20,6 +20,12 @@ updates:
       # arrive. Remove this when Quinn itself moves to a newer quinn-udp.
       - dependency-name: quinn-udp
         versions: [">= 0.6.0"]
+      # The app hands these types to Tauri (windows) and moq-video (wgpu), so
+      # it must use the versions they use. Remove a rule when they move.
+      - dependency-name: windows
+        versions: [">= 0.63.0"]
+      - dependency-name: wgpu
+        versions: [">= 31.0.0"]
     groups:
       tauri-patches:
         patterns: ["tauri", "tauri-*"]
@@ -57,9 +63,11 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     ignore:
-      # Same rule as the main workspace (#42).
+      # Same rules as the main workspace.
       - dependency-name: quinn-udp
         versions: [">= 0.6.0"]
+      - dependency-name: windows
+        versions: [">= 0.63.0"]
     groups:
       fuzz-patches:
         patterns: ["*"]

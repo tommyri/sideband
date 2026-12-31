@@ -19,7 +19,7 @@ workspaces passed their separate advisory checks.
 | Remaining update | What to verify before adopting it |
 | --- | --- |
 | `quinn-udp` | Preserve Quinn's UDP backend. Retest transport. |
-| `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
+| `windows`, `windows-core`, `windows-version`, `audio_thread_priority`, `signal-hook` and `wgpu` | Check native bindings, audio scheduling and rendering on their target systems. |
 | `bip39` and `moxcms` | Review incompatible releases against profile recovery and upload validation tests. |
 | TypeScript 7.1.2 and pnpm | Respect the release-age cutoff. Change pnpm together with the CI and local toolchain pins. |
 
@@ -39,6 +39,15 @@ Tauri moved to 2.13 on the same day. Its Rust crates, `@tauri-apps/api` and
 `gdkwayland-sys` in `apps/desktop/src-tauri/Cargo.toml` must match the versions
 that Tauri uses, so move them together. Verify window state, the tray, file
 dialogs, screen sharing and packaging after each such update.
+
+`windows` stays on 0.62 while Tauri 2.13 uses it: the app passes Tauri's window
+handles to Windows calls, and the two versions have different types. `wgpu` stays
+on 30 for the same reason: `moq-video` 0.22 takes the app's graphics device.
+Dependabot skips newer versions of both. When Tauri or `moq-video` moves, remove
+the matching rule in `.github/dependabot.yml` and move them together.
+
+On 2026-12-31 `jiff` moved to 1.1 (when daily and weekly rounds of apps start),
+`quick-xml` to 0.43 (feed previews) and `mach2` to 0.8 (a macOS example only).
 
 `rten` runs the two models that read screenshots in apps (`crates/ss-reader`). Its
 tests read real pictures, so they show whether an update still reads them.
