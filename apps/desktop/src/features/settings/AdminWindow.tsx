@@ -292,6 +292,7 @@ export function AdminWindow({ initial, summary, view, online, gone, elsewhere, c
                       summary={summary}
                       view={view}
                       connected={online}
+                      open={choose}
                       close={requestClose}
                     />
                   </Activity>

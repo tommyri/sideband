@@ -32,7 +32,7 @@ use crate::{
 /// QUIC close code after `Logout` or a revoke. The token is dead; clients
 /// must not reconnect with it.
 pub const CLOSE_SIGNED_OUT: u32 = 6;
-const SIGNED_OUT: &[u8] = b"signed out";
+pub(crate) const SIGNED_OUT: &[u8] = b"signed out";
 /// How often live connections are checked against `sessions`. Bounds how
 /// long a connection outlives a revoke made by another process.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
@@ -221,10 +221,28 @@ impl Sessions {
         self.close(credential, None);
     }
 
+    /// Closes every connection of a device that an administrator removed.
+    pub(crate) fn end_removed_device(&self, session: Id) {
+        self.close_with(session, None, &device_removed_notice());
+    }
+
+    /// Whether any of `sessions` has a live connection.
+    pub(crate) fn any_live(&self, sessions: &[Id]) -> bool {
+        self.live
+            .lock()
+            .values()
+            .any(|live| sessions.contains(&live.session) && live.quic.close_reason().is_none())
+    }
+
     /// Closes every connection that used `session`. `answer`, when set, is
     /// the connection and request that asked: it gets its `Ack` as the last
     /// frame instead of `SessionRevoked`.
     fn close(&self, session: Id, answer: Option<(Id, u32)>) {
+        self.close_with(session, answer, &revoked_notice());
+    }
+
+    /// [`Self::close`] with `last` as the frame everyone but the asker gets.
+    fn close_with(&self, session: Id, answer: Option<(Id, u32)>, last: &v1::ServerEnvelope) {
         let targets: Vec<_> = self
             .live
             .lock()
@@ -237,7 +255,7 @@ impl Sessions {
                 Some((asker, request_id)) if asker == conn => {
                     v1::ServerEnvelope::ack(request_id, ack::Result::Empty(v1::Empty {}))
                 }
-                _ => revoked_notice(),
+                _ => last.clone(),
             };
             let kick = Kick {
                 notice,
@@ -324,10 +342,33 @@ fn no_bot(caller: Caller) -> Result<(), handlers::Error> {
 }
 
 fn revoked_notice() -> v1::ServerEnvelope {
+    signed_out(
+        v1::SignOutCause::Unspecified,
+        "signed out: this session was ended",
+    )
+}
+
+fn device_removed_notice() -> v1::ServerEnvelope {
+    signed_out(
+        v1::SignOutCause::DeviceRemoved,
+        "an administrator removed this device",
+    )
+}
+
+/// The last frame for the connections of an account that was deleted.
+pub(crate) fn account_deleted_notice() -> v1::ServerEnvelope {
+    signed_out(
+        v1::SignOutCause::AccountDeleted,
+        "an administrator deleted this account",
+    )
+}
+
+fn signed_out(cause: v1::SignOutCause, reason: &str) -> v1::ServerEnvelope {
     v1::ServerEnvelope {
         request_id: 0,
         msg: Some(server_envelope::Msg::SessionRevoked(v1::SessionRevoked {
-            reason: "signed out: this session was ended".into(),
+            reason: reason.into(),
+            cause: cause.into(),
         })),
     }
 }

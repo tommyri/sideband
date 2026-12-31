@@ -293,36 +293,87 @@ pub async fn revoke_profile_device(
     let user = users::get_by_username(&mut tx, username)
         .await?
         .ok_or(Error::NotFound)?;
+    let ended = revoke_device(&mut tx, user.id, device).await?;
+    tx.commit().await.map_err(db::Error::from)?;
+    Ok(ended.len() as u64)
+}
+
+/// Revokes `device` on `user`'s membership and deletes its sessions, whose
+/// ids it returns. `Error::NotFound` when the member never had that device.
+/// Revoking one again only ends sessions.
+pub(crate) async fn revoke_device(
+    conn: &mut SqliteConnection,
+    user: Id,
+    device: Id,
+) -> Result<Vec<Id>, Error> {
     let revoked: Option<Option<i64>> = sqlx::query_scalar(
         "SELECT d.revoked_at FROM profile_devices d
          JOIN profile_memberships m ON m.membership_key = d.membership_key
          WHERE d.id = ? AND m.user_id = ?",
     )
     .bind(device)
-    .bind(user.id)
-    .fetch_optional(&mut *tx)
+    .bind(user)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(db::Error::from)?;
-    let Some(revoked) = revoked else {
-        return Err(Error::NotFound);
-    };
+    let revoked = revoked.ok_or(Error::NotFound)?;
     if revoked.is_none() {
         sqlx::query("UPDATE profile_devices SET revoked_at = ? WHERE id = ?")
             .bind(Timestamp::now().as_millis())
             .bind(device)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await
             .map_err(db::Error::from)?;
-        advance_grant_generation(&mut tx, user.id).await?;
+        advance_grant_generation(conn, user).await?;
     }
-    let ended = sqlx::query("DELETE FROM sessions WHERE profile_device_id = ?")
-        .bind(device)
-        .execute(&mut *tx)
-        .await
-        .map_err(db::Error::from)?
-        .rows_affected();
-    tx.commit().await.map_err(db::Error::from)?;
-    Ok(ended)
+    Ok(
+        sqlx::query_scalar("DELETE FROM sessions WHERE profile_device_id = ? RETURNING id")
+            .bind(device)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(db::Error::from)?,
+    )
+}
+
+/// One of a member's devices, as an administrator sees it. The server only
+/// knows when it was used: computer names stay in the member's own copies.
+pub(crate) struct SeenDevice {
+    pub id: Id,
+    /// The latest use of a session it still has. `None` when it has none.
+    pub last_used_at: Option<i64>,
+    /// The sessions it still has.
+    pub sessions: Vec<Id>,
+}
+
+/// `user`'s active devices, oldest first.
+pub(crate) async fn seen_devices(
+    conn: &mut SqliteConnection,
+    user: Id,
+) -> Result<Vec<SeenDevice>, db::Error> {
+    let rows: Vec<(Id, Option<Id>, Option<i64>)> = sqlx::query_as(
+        "SELECT d.id, s.id, s.last_seen_at FROM profile_devices d
+         JOIN profile_memberships m ON m.membership_key = d.membership_key
+         LEFT JOIN sessions s ON s.profile_device_id = d.id
+         WHERE m.user_id = ? AND d.revoked_at IS NULL ORDER BY d.id",
+    )
+    .bind(user)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut devices: Vec<SeenDevice> = Vec::new();
+    for (id, session, used) in rows {
+        if devices.last().is_none_or(|last| last.id != id) {
+            devices.push(SeenDevice {
+                id,
+                last_used_at: None,
+                sessions: Vec::new(),
+            });
+        }
+        if let Some(device) = devices.last_mut() {
+            device.last_used_at = device.last_used_at.max(used);
+            device.sessions.extend(session);
+        }
+    }
+    Ok(devices)
 }
 
 /// One device credential on the caller's own membership.

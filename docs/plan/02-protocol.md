@@ -228,6 +228,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `KickUser` | `user_id`, `reason` | |
 | `BanUser` | `user_id`, `reason`, `expires_at` | |
 | `UnbanUser` | `user_id` | |
+| `RemoveMemberDevice` | `user_id`, `device_id` | Requires `ADMINISTRATOR`, never on the caller's own account. Revokes the device for good and ends its sessions. The account's only device is refused, because without it no backup could sign in either |
+| `DeleteMember` | `user_id` | Requires `ADMINISTRATOR`, never on the caller's own account. An administrator's account is refused until the role is taken away. The member stays in the roster as deleted, and everyone gets `MemberUpdated` |
 | `MoveUser` | `user_id`, `channel_id` | Moving to a different voice channel sets self-mute and preserves self-deafen. Requires `MOVE_MEMBERS` and a highest role at or above the target's. Only an administrator can move another administrator. Members cannot move themselves. |
 | `ServerMuteUser` | `user_id`, `muted` | |
 | `CreateRole` / `UpdateRole` / `DeleteRole` | `Role{name,color,permissions(u64),position}` | `UpdateRole.clear_color` explicitly removes color; omitted color otherwise retains it. An edit can include the original name, color and permissions in `expected` |
@@ -293,7 +295,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
 | `MemberTimeoutChanged` | `user_id` | The affected member and authorized moderators refetch the status. Clients also check after reconnect and calculate expiry from server time. |
 | `ServerNotice` | `text` | shutdown warnings etc. |
-| `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. Do not reconnect with the token |
+| `SessionRevoked` | `reason`, `cause` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. `cause` says when an administrator removed the device or deleted the account. Do not reconnect with the token |
 | `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision`, `previous_revision` | A custom emoji was added or removed, with the set's new marker and the one before it. To every connection and bot event stream (tags 34 and 35) |
 | `EmojiLimitsChanged` | `limits`, `ceilings` (`EmojiLimits{image_bytes, frames, emoji, adds_per_10_minutes}`), `revision`, `previous_revision` | A `SetEmojiLimits` changed the limits in force, with the set's new marker and the one before it. To every connection and bot event stream (tag 36) |
 | `ReactionAdded` / `ReactionRemoved` | `message_id`, `channel_id`, `user_id`, `emoji`, `count` | A member added or took back a reaction; `count` is that emoji's count on the message after the change. Only to sessions and bot streams that can see the channel, the actor's own included (tags 37 and 38) |
@@ -728,6 +730,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/webhooks/{webhook_id}/groups/{group_id}/post` | Posts a waiting group now, without a body; requires `MANAGE_SERVER` → `{id}` |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |
 | GET | `/api/v1/moderation/bans?before=&q=` | BAN_MEMBERS; 50-row active ban metadata/capability page, expired/lifted bans omitted |
+| GET | `/api/v1/moderation/devices?user=` | `ADMINISTRATOR`; `{devices: [{id, addedAt, lastUsedAt, connected}]}` for the active devices. No names, since the server has none |
 | GET | `/api/v1/audit-log?before=&limit=&actor=&action=&since=&until=` | Requires `VIEW_AUDIT_LOG` |
 | GET | `/api/v1/invites?before=&limit=` | Invite metadata: managers see all; creators see their own |
 | POST | `/api/v1/channels/{id}/messages` | Bot API (`Authorization: Bot`): `SendMessage` JSON → `{messageId}` |
@@ -1583,6 +1586,9 @@ Member moderation pages use `{members, bans, nextCursor, canBan}`; only the requ
 collection is populated. Cursors are exclusive ULIDs, newest first. Timestamps are
 decimal Unix milliseconds. Member `lastSessionAt` is the maximum retained session
 activity timestamp, not precise offline history. Role names include the default
-role. Per-target `canKick`, `canBan` and `canUnban` reflect current authority and
+role. `canManageAccount` says that the caller may see and remove the member's devices and
+delete the account; `administrator` marks an account that can't be deleted before the
+role is taken away. `lastUsedAt` of a device is null when it has no session.
+Per-target `canKick`, `canBan` and `canUnban` reflect current authority and
 hierarchy; mutations still use the existing audited QUIC moderation commands and
 recheck server authority. Session tokens and account credentials are never projected.

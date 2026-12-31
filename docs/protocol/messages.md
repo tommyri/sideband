@@ -11,14 +11,14 @@ connection lifecycle, limits and REST are in the
 ## Contents
 
 - [apps.proto](#appsproto): [`WatchApp`](#watchapp), [`UnwatchApp`](#unwatchapp), [`ChangeApp`](#changeapp), [`AppChange`](#appchange), [`AppAdd`](#appadd), [`AppEdit`](#appedit), [`AppRemove`](#appremove), [`AppUpdate`](#appupdate), [`AppChat`](#appchat), [`AppRound`](#appround), [`AppListUpdate`](#applistupdate), [`AppListFacts`](#applistfacts), [`AppMembers`](#appmembers), [`AppEntry`](#appentry), [`AppWatchEnded`](#appwatchended), [`WatchApps`](#watchapps), [`SetAppAccess`](#setappaccess), [`RemoveApp`](#removeapp), [`RestoreApp`](#restoreapp), [`DeleteApp`](#deleteapp), [`AppsUpdated`](#appsupdated), [`AppPlace`](#appplace), [`InstalledApp`](#installedapp), [`AppSettings`](#appsettings)
-- [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
+- [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked), [`SignOutCause`](#signoutcause)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`AppPost`](#apppost), [`AppEntryRef`](#appentryref), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`PinMessage`](#pinmessage), [`UnpinMessage`](#unpinmessage), [`MessagePinned`](#messagepinned), [`MessageUnpinned`](#messageunpinned), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
-- [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
+- [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`RemoveMemberDevice`](#removememberdevice), [`DeleteMember`](#deletemember), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
@@ -517,6 +517,19 @@ code 6. The token no longer works; do not reconnect with it.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `reason` | 1 | `string` |  | Human-readable reason. Not a stable token. |
+| `cause` | 2 | [`SignOutCause`](#signoutcause) |  | What ended the session, when an administrator did it on purpose. |
+
+### `SignOutCause`
+
+Enum.
+
+Why the server ended a session, for the text the member sees.
+
+| Value | Number | Description |
+|---|---|---|
+| `SIGN_OUT_CAUSE_UNSPECIFIED` | 0 | A logout, an expiry or the operator. |
+| `SIGN_OUT_CAUSE_DEVICE_REMOVED` | 1 | An administrator removed this device from the account. |
+| `SIGN_OUT_CAUSE_ACCOUNT_DELETED` | 2 | An administrator deleted the account. |
 
 ## bots.proto
 
@@ -1219,6 +1232,8 @@ One client control message.
 | `delete_app` | 75 | [`DeleteApp`](#deleteapp) | `oneof msg` |  |
 | `pin_message` | 76 | [`PinMessage`](#pinmessage) | `oneof msg` |  |
 | `unpin_message` | 77 | [`UnpinMessage`](#unpinmessage) | `oneof msg` |  |
+| `remove_member_device` | 78 | [`RemoveMemberDevice`](#removememberdevice) | `oneof msg` |  |
+| `delete_member` | 79 | [`DeleteMember`](#deletemember) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -1844,6 +1859,28 @@ Lift a ban.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `user_id` | 1 | `bytes` |  | User to unban. |
+
+### `RemoveMemberDevice`
+
+Remove one of another member's devices. Requires ADMINISTRATOR; the target
+may be an administrator too. The device's sessions end, its connections get
+`SessionRevoked` and it can never sign in to this account again. Refused for
+the member's only device, which would lock the account for good.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_id` | 1 | `bytes` |  | The member who has the device. |
+| `device_id` | 2 | `bytes` |  | 16-byte device id from `GET /api/v1/moderation/devices`. |
+
+### `DeleteMember`
+
+Delete another member's account for good. Requires ADMINISTRATOR and a
+target who is neither an administrator nor a bot. Messages stay and show a
+deleted author. Everyone gets `MemberUpdated` with `User.deleted`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_id` | 1 | `bytes` |  | The member to delete. |
 
 ### `MoveUser`
 

@@ -42,7 +42,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 | Internet → HTTPS | Anyone | Complete a TLS handshake, then send requests; the server identity document, its opt-in public logo and webhook posts need no bearer | Same server certificate as QUIC (a reverse proxy may use another valid domain certificate for public-trust clients), handshake deadline, per-address quota, header and request deadlines, body caps, strict headers, attachments streamed from and to disk with 16 open transfers per account |
 | Members → server | Authenticated accounts | Every control command and REST call | `PermissionService::check` per command, role hierarchy, per-account quotas, input limits |
 | Bots → server | Holders of a bot token | The bot API (REST actions, event stream) and native QUIC, as the bot account | The same command handlers and visibility filters, capped by the token's scopes; no voice; per-bot budget and two streams; tokens revocable at once (sections 4 to 6) |
-| Moderators and admins → server | Accounts with management bits | Kick, ban, mute, move, roles, channels, webhooks, invites | Bits plus strict hierarchy (`can_act_on`), or equal-or-lower for moves (`can_move`); only `ADMINISTRATOR` grants `ADMINISTRATOR`; audit log |
+| Moderators and admins → server | Accounts with management bits | Kick, ban, mute, move, roles, channels, webhooks, invites; administrators also remove another member's device or account | Bits plus strict hierarchy (`can_act_on`), or equal-or-lower for moves (`can_move`); only `ADMINISTRATOR` grants `ADMINISTRATOR`; nobody removes their own device or account this way, a member's only device, or an administrator's account; audit log |
 | Server → previewed sites | Arbitrary web servers | Return any bytes to the preview fetcher | SSRF address filter after DNS, pinned socket address, proxy variables ignored, 3 redirects re-checked, 5 s, 1 MiB, fuzzed parser |
 | Apps → desktop | Code written by anyone, on a member's own device | Nothing before the protection around it is in place | A hidden page with its own process, a worker with no access to anything, checked views, and limits on time and memory (section 8.3) |
 | Operator → server | Whoever has shell on the host | Everything | Out of scope. The data dir is the trust root |
@@ -152,8 +152,9 @@ what the server learns, how it authorizes a device and how to revoke one.
   is deleted. That happens on `Logout` (this session), `RevokeSession` (one
   of the caller's own sessions), `ss-server user sessions revoke --username U
   --id ID` or `--all` (the operator), removing or revoking the profile device
-  that issued it, and `ss-server user delete` (every session of the account,
-  in the same transaction as the removal).
+  that issued it (its owner, an administrator or the operator), and deleting
+  the account in the app or with `ss-server user delete` (every session of
+  the account, in the same transaction as the removal).
   Every `Hello` and every HTTPS request reads the row, so the next request
   fails at once. Live QUIC connections that used the token get
   `SessionRevoked` and close code 6: at once when the server itself ran the
@@ -165,7 +166,9 @@ what the server learns, how it authorizes a device and how to revoke one.
   and the member can reconnect at once (tested). A ban keeps the rows but
   refuses every token of the account, on `Hello` and HTTPS, while it lasts;
   lifting it makes them work again. After a theft, remove the stolen device
-  from the profile or revoke the sessions instead.
+  from the profile or revoke the sessions instead. An administrator can
+  remove it for the member in **Members → ⋯ → Devices…**. Deleting an account
+  ends its bans, so someone who should stay out is banned and not deleted.
 - **Owner code**: 16 random bytes, stored in `server_settings` until the
   first registration, deleted when a member exists. A member is a human
   account that has not been deleted; bots and deleted accounts do not count,

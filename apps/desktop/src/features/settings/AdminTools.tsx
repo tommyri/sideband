@@ -11,6 +11,7 @@ import { InviteManager } from '../admin/InviteManager'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 
+import { serverName } from '../../lib/serverName'
 import type { AdminTool } from './adminPermissions'
 import { EmojiAdmin } from '../admin/emoji/EmojiAdmin'
 
@@ -19,12 +20,14 @@ export function AdminToolBody({
   summary,
   view,
   connected,
+  open,
   close,
 }: {
   tool: AdminTool
   summary: ServerSummary
   view: ServerView
   connected: boolean
+  open: (tool: AdminTool) => void
   close: () => void
 }) {
   const server = summary.id
@@ -46,6 +49,8 @@ export function AdminToolBody({
           server={server}
           connected={connected}
           permitted={view.canModerateMembers}
+          serverName={serverName(summary)}
+          openRoles={() => open('roles')}
           close={close}
         />
       )}

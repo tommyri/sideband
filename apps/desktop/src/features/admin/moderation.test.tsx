@@ -16,6 +16,8 @@ const member = {
   banned: false,
   canKick: true,
   canBan: true,
+  canManageAccount: false,
+  administrator: false,
 }
 const original: ModerationPage = {
   members: [
@@ -72,13 +74,28 @@ beforeEach(() => {
     })
 })
 afterEach(cleanup)
-const mount = () => render(<MemberManager server="server" connected permitted close={vi.fn()} />)
+const props = {
+  server: 'server',
+  serverName: 'Night Shift',
+  connected: true,
+  permitted: true,
+  openRoles: vi.fn(),
+  close: vi.fn(),
+}
+const mount = () => render(<MemberManager {...props} />)
+const choose = (name: string, action: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }))
+  fireEvent.click(screen.getByRole('menuitem', { name: action }))
+}
 it('guards self/hierarchy and requires confirmation before a timed ban', async () => {
   mount()
   await screen.findByText('Guest')
+  // Nothing can be done to oneself, so there is no menu.
   const owner = screen.getByText('Owner').closest('tr')!
-  expect(within(owner).getByRole('button', { name: 'Ban' })).toBeDisabled()
-  fireEvent.click(screen.getAllByRole('button', { name: 'Ban' })[0]!)
+  expect(within(owner).queryByRole('button')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Guest' }))
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Kick…', 'Ban…'])
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Ban…' }))
   expect(screen.getByRole('button', { name: 'Confirm action' })).toBeDisabled()
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'Repeated harassment' } })
   fireEvent.change(screen.getByLabelText('Ban duration'), { target: { value: '604800' } })
@@ -101,7 +118,7 @@ it('preserves denied drafts and bounds Unicode reasons', async () => {
   mount()
   await screen.findByText('Guest')
   denied = true
-  fireEvent.click(screen.getAllByRole('button', { name: 'Kick' })[0]!)
+  choose('Guest', 'Kick…')
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: '😀'.repeat(501) } })
   fireEvent.change(screen.getByLabelText('Type guest to confirm'), { target: { value: 'guest' } })
   expect(screen.getByRole('button', { name: 'Confirm action' })).toBeDisabled()
@@ -158,18 +175,16 @@ it('discards pending responses when the server or the permission changes', async
       }),
   )
   const view = mount()
-  view.rerender(<MemberManager server="other" connected permitted={false} close={vi.fn()} />)
+  view.rerender(<MemberManager {...props} server="other" permitted={false} />)
   resolve(original)
   await waitFor(() =>
     expect(screen.getByRole('alert')).toHaveTextContent('Connect with moderator permissions'),
   )
   expect(screen.queryByText('Guest')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Ban' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Actions for Guest' })).not.toBeInTheDocument()
 })
 
-const panel = (connected: boolean) => (
-  <MemberManager server="server" connected={connected} permitted close={vi.fn()} />
-)
+const panel = (connected: boolean) => <MemberManager {...props} connected={connected} />
 async function interruptedBan() {
   const read = vi.mocked(invokeBridge).getMockImplementation()!
   vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
@@ -179,9 +194,7 @@ async function interruptedBan() {
   })
   const ui = render(panel(true))
   await screen.findByText('Guest')
-  fireEvent.click(
-    within(screen.getByText('Guest').closest('tr')!).getByRole('button', { name: 'Ban' }),
-  )
+  choose('Guest', 'Ban…')
   fireEvent.change(screen.getByLabelText('Type guest to confirm'), { target: { value: 'guest' } })
   fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
   ui.rerender(panel(false))
@@ -213,11 +226,7 @@ it('keeps the confirmation when an interrupted ban was not made', async () => {
 it('can always leave an action after reconnecting, and reads again by itself', async () => {
   const ui = render(panel(true))
   await screen.findByText('Guest')
-  const ban = () =>
-    fireEvent.click(
-      within(screen.getByText('Guest').closest('tr')!).getByRole('button', { name: 'Ban' }),
-    )
-  ban()
+  choose('Guest', 'Ban…')
   fireEvent.change(screen.getByLabelText('Type guest to confirm'), { target: { value: 'guest' } })
   ui.rerender(panel(false))
   vi.useFakeTimers()

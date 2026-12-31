@@ -26,6 +26,10 @@ pub struct ModerationMember {
     pub can_kick: bool,
     /// Permission and hierarchy allow banning.
     pub can_ban: bool,
+    /// The caller may remove this member's devices and delete the account.
+    pub can_manage_account: bool,
+    /// Holds the administrator permission, which protects the account from deletion.
+    pub administrator: bool,
 }
 /// An active ban; expired and lifted entries are omitted.
 #[derive(Deserialize, Serialize)]
@@ -65,7 +69,29 @@ pub struct ModerationPage {
     /// Whether the caller may inspect bans.
     pub can_ban: bool,
 }
+/// One device that can sign in to a member's account.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberDevice {
+    /// Device ULID.
+    pub id: String,
+    /// When it was added, decimal Unix milliseconds.
+    pub added_at: String,
+    /// The latest use of a session it still has.
+    pub last_used_at: Option<String>,
+    /// It has a live connection now.
+    pub connected: bool,
+}
+#[derive(Deserialize)]
+struct MemberDevices {
+    devices: Vec<MemberDevice>,
+}
 impl Client {
+    /// The devices that can sign in as `user`. Administrators only.
+    pub async fn member_devices(&self, user: ss_core::Id) -> Result<Vec<MemberDevice>, Error> {
+        self.http_session()?.member_devices(user).await
+    }
+
     /// Read a page of members or active bans using current server authority.
     pub async fn moderation_page(
         &self,
@@ -79,6 +105,23 @@ impl Client {
     }
 }
 impl crate::http::HttpSession {
+    /// The devices that can sign in as `user`. Administrators only.
+    pub async fn member_devices(&self, user: ss_core::Id) -> Result<Vec<MemberDevice>, Error> {
+        let request = self
+            .http
+            .get(
+                self.base
+                    .join("api/v1/moderation/devices")
+                    .expect("static URL"),
+            )
+            .bearer_auth(&self.token)
+            .timeout(std::time::Duration::from_secs(10))
+            .query(&[("user", user.to_string())]);
+        let body = read_bounded(request.send().await?, 1024 * 1024).await?;
+        let page: MemberDevices = serde_json::from_slice(&body)?;
+        Ok(page.devices)
+    }
+
     /// Read at most 50 entries. Search text is literal, not SQL wildcard syntax.
     pub async fn moderation_page(
         &self,

@@ -457,6 +457,7 @@ mod tests {
         let removed = |banned, signed_out| ClientEvent::Removed {
             banned,
             signed_out,
+            cause: crate::v1::SignOutCause::Unspecified,
             reason: String::new(),
         };
         let mut prefs = Preferences::default();

@@ -335,6 +335,17 @@ pub enum DeviceRoutePayload {
     Missing,
 }
 
+/// What an administrator removed to end this session.
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub enum AdminRemoval {
+    /// This device, from the member's account.
+    Device,
+    /// The member's account.
+    Account,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
@@ -372,6 +383,9 @@ pub enum ClientEventPayload {
     },
     Removed {
         banned: bool,
+        /// What an administrator removed, unless this was a kick or a ban.
+        #[ts(rename = "byAdmin")]
+        by_admin: Option<AdminRemoval>,
         reason: String,
     },
     KeyframeRequested {

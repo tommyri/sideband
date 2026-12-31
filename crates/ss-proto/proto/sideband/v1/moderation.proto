@@ -66,6 +66,25 @@ message UnbanUser {
   bytes user_id = 1;
 }
 
+// Remove one of another member's devices. Requires ADMINISTRATOR; the target
+// may be an administrator too. The device's sessions end, its connections get
+// `SessionRevoked` and it can never sign in to this account again. Refused for
+// the member's only device, which would lock the account for good.
+message RemoveMemberDevice {
+  // The member who has the device.
+  bytes user_id = 1;
+  // 16-byte device id from `GET /api/v1/moderation/devices`.
+  bytes device_id = 2;
+}
+
+// Delete another member's account for good. Requires ADMINISTRATOR and a
+// target who is neither an administrator nor a bot. Messages stay and show a
+// deleted author. Everyone gets `MemberUpdated` with `User.deleted`.
+message DeleteMember {
+  // The member to delete.
+  bytes user_id = 1;
+}
+
 // Move a user into another voice channel.
 message MoveUser {
   // User to move.
