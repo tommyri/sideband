@@ -58,6 +58,10 @@ pub struct MemberView {
     pub role_position: i32,
     pub presence: String,
     pub activity: String,
+    /// `activity` is a game, open since then. Unix milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub game_since: Option<i64>,
     pub can_kick: bool,
     pub can_ban: bool,
     pub can_mute: bool,
@@ -343,6 +347,7 @@ fn member_view(
         }
         .into(),
         activity: presence.map_or_else(String::new, |p| p.activity.clone()),
+        game_since: presence.and_then(|p| p.game_since_ms),
         can_kick: rights.kick,
         can_ban: rights.ban,
         can_mute: rights.mute,
@@ -429,7 +434,10 @@ pub enum ViewData {
         appearance: Option<crate::types::ServerAppearance>,
     },
     Unread {
+        /// Mentions and direct messages, as on the server's icon.
         total: u32,
+        /// Other new messages, outside muted channels.
+        other: bool,
         badges: Vec<ConversationBadge>,
         #[serde(rename = "appChats")]
         app_chats: Vec<ConversationBadge>,
@@ -484,6 +492,7 @@ pub fn updates(
     storage: &dyn PlaybackSettings,
     active: Option<ActiveVoiceView>,
     profile_id: Option<String>,
+    preferences: &ss_client_core::notifications::Preferences,
     keys: &[ViewKey],
 ) -> Result<Updates, ApiError> {
     let mut covered = Vec::new();
@@ -510,10 +519,10 @@ pub fn updates(
             .chain(direct)
             .map(|&key| badge(state, key))
             .collect();
+        let mark = crate::notifications::server_mark(state, server, preferences);
         data.push(ViewData::Unread {
-            total: unread::unread_conversations(state)
-                .try_into()
-                .unwrap_or(u32::MAX),
+            total: mark.for_you,
+            other: mark.other,
             badges,
             app_chats: app_chats(state),
         });
@@ -820,6 +829,7 @@ mod tests {
                 &storage,
                 None,
                 None,
+                &ss_client_core::notifications::Preferences::default(),
                 std::slice::from_ref(&key),
             )
             .unwrap();
@@ -835,7 +845,8 @@ mod tests {
             }
             match key {
                 ViewKey::Unread => {
-                    assert_eq!(data["total"], 1);
+                    assert_eq!(data["total"], 0);
+                    assert_eq!(data["other"], true);
                     assert_eq!(data[field][0]["unread"], full["channels"][0]["unread"]);
                 }
                 ViewKey::Permissions => {

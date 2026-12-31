@@ -839,6 +839,7 @@ impl State {
                     member.presence = Some(v1::Presence {
                         status: event.status,
                         activity: event.activity,
+                        game_since_ms: event.game_since_ms,
                     });
                 }
                 E::MembersChanged
@@ -2754,7 +2755,7 @@ mod tests {
                         Msg::PresenceUpdated(v1::PresenceUpdated {
                             user_id: wire(user),
                             status: v1::PresenceStatus::Idle.into(),
-                            activity: String::new(),
+                            ..v1::PresenceUpdated::default()
                         }),
                         Msg::VoiceStateUpdated(v1::VoiceStateUpdated {
                             user_id: wire(user),
@@ -2978,6 +2979,7 @@ mod tests {
                 user_id: wire(user),
                 status: v1::PresenceStatus::Idle.into(),
                 activity: "reading".into(),
+                game_since_ms: None,
             }))
             .unwrap();
         assert_eq!(

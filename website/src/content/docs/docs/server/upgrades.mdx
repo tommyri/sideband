@@ -1,0 +1,118 @@
+---
+title: Upgrades
+description: Upgrade a Sideband server, go back if something is wrong, and verify downloads.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components'
+
+Until the first stable release, **the app and the server must run the same version.** Read the [release notes](https://github.com/tommyri/sideband/releases), pick a quiet moment, and tell people to update the app at the same time.
+
+The server changes its database by itself when a new version starts. An older version can't use the database afterwards, so **the way back is always a backup** from before the upgrade.
+
+## Upgrade
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/tommyri/sideband/main/deploy/upgrade-server.sh
+sudo bash upgrade-server.sh
+```
+
+The script finds the newest version, downloads it while the server still runs, and asks before it goes on. Then it stops the server, saves all its data in `/root/sideband-backups`, and starts the new version. **If the new version doesn't start, it puts back the old one with its data.**
+
+To choose a version, add it:
+
+```sh
+sudo bash upgrade-server.sh @VERSION@
+```
+
+It changes the version in `/opt/sideband/.env` and leaves your Compose file alone. If the release notes mention changes to the Compose file, download it again as you did when you [installed](/docs/server/docker/#1-get-the-files).
+
+  </TabItem>
+  <TabItem label="systemd">
+
+Download and check the new version as you did when you [installed](/docs/server/systemd/#1-download-and-check). Then, in that folder:
+
+```sh
+sudo sideband-backup
+sudo cp /usr/local/bin/ss-server /usr/local/bin/ss-server.previous
+sudo install -m 755 ss-server-$(uname -m)-unknown-linux-musl /usr/local/bin/ss-server
+sudo install -m 755 sideband-admin sideband-backup /usr/local/bin/
+sudo install -m 644 sideband.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart sideband
+```
+
+Note the backup folder it prints. If you changed the unit, keep your changes in `sudo systemctl edit sideband` instead, so that a new file doesn't remove them.
+
+  </TabItem>
+</Tabs>
+
+Then check it:
+
+```sh
+sudo sideband-admin --version
+sudo sideband-admin conn list
+```
+
+The second one prints `[]` or a list of connections when the server answers. Connect with the updated app, look at an old conversation and join a voice room.
+
+## Go back
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+The script prints the exact command when it's done:
+
+```sh
+sudo bash upgrade-server.sh --restore /root/sideband-backups/FOLDER
+```
+
+It puts back the old version **and** its data. The data from now is saved in another backup first.
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo systemctl stop sideband
+sudo mv /usr/local/bin/ss-server.previous /usr/local/bin/ss-server
+sudo sideband-backup --restore /var/backups/sideband/FOLDER
+```
+
+Use the backup from right before the upgrade.
+
+  </TabItem>
+</Tabs>
+
+Messages since the upgrade are lost, so decide soon after upgrading.
+
+`/root/sideband-backups` from the Docker script is separate from the nightly backups, and isn't cleaned up for you.
+
+## Will it change the database?
+
+To know before you start a new version, ask the new program. It only looks:
+
+```sh
+sudo sideband-admin check-migrations
+```
+
+With systemd, run it after you replace the file and before you restart. It fails with `database has migrations that have not been applied` if starting the new version would change the database.
+
+## From alpha.10 or older
+
+Those versions had other names for the service, the volume and the database. Follow [From alpha.10 or older](https://github.com/tommyri/sideband/blob/main/deploy/README.md#from-alpha10-or-older) once, then come back here.
+
+## Verify a download
+
+The checksums show that a download is complete. To also check that GitHub built it from the public source, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify ss-server-x86_64-unknown-linux-musl --repo tommyri/sideband \
+  --signer-workflow tommyri/sideband/.github/workflows/release-desktop.yml \
+  --source-ref refs/heads/main
+
+gh attestation verify oci://ghcr.io/tommyri/sideband-server:@VERSION@ --repo tommyri/sideband \
+  --signer-workflow tommyri/sideband/.github/workflows/release-desktop.yml \
+  --source-ref refs/heads/main
+```

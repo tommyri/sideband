@@ -863,6 +863,7 @@ async fn a_slow_command_does_not_cost_the_session_its_events() {
                 Msg::SetPresence(v1::SetPresence {
                     status: i32::from(v1::PresenceStatus::Online),
                     activity: format!("busy {n}"),
+                    game_seconds: None,
                 }),
             )
             .await;

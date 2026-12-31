@@ -261,6 +261,7 @@ pub async fn get_view_updates(
         session.client.as_ref(),
         active,
         session.profile_id,
+        &state.storage.notifications(),
         &keys,
     )
 }

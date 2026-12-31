@@ -1,0 +1,135 @@
+---
+title: Backups
+description: Daily backups of a Sideband server, copies on another machine, and how to restore.
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components'
+
+`sideband-backup` saves everything you need to bring the server back, while it keeps running:
+
+```sh
+sudo sideband-backup
+```
+
+```text
+/var/backups/sideband/2026-12-31-031500
+├── sideband.tar     the database and uploads, from one moment
+├── config.toml
+├── tls/             the server's identity
+└── host/            sideband.env and the Compose file or unit
+```
+
+It keeps the newest 14 backups. Only root can read them, because **they hold everyone's private messages** and the server's private key. Treat copies the same way.
+
+## Every night
+
+```sh
+sudo tee /etc/systemd/system/sideband-backup.service >/dev/null <<'EOF'
+[Unit]
+Description=Back up the Sideband server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sideband-backup
+#Environment=SIDEBAND_BACKUP_KEEP=30
+EOF
+sudo tee /etc/systemd/system/sideband-backup.timer >/dev/null <<'EOF'
+[Unit]
+Description=Back up the Sideband server every night
+
+[Timer]
+OnCalendar=*-*-* 03:15
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now sideband-backup.timer
+```
+
+Run it once now, and look at the result:
+
+```sh
+sudo systemctl start sideband-backup
+sudo systemctl status sideband-backup
+sudo ls -lh /var/backups/sideband
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | Everything was saved |
+| 3 | Saved, but some uploads are missing from the server's disk. The log names them. Look for them in an older backup. |
+| 1 | Nothing was saved, and older backups are untouched |
+
+systemd marks the service as failed for 1 and 3. Make sure that you hear about it, with [monitoring](/docs/server/monitoring/) or an `OnFailure=` line.
+
+## Keep a copy somewhere else
+
+A backup on the same disk doesn't survive the disk. Copy the folder to another machine with what you already use. With [restic](https://restic.net), for example, copies are encrypted and take little space:
+
+```sh
+sudo restic -r sftp:backup@nas.example.com:/sideband backup /var/backups/sideband
+```
+
+## Options
+
+Set these in the environment, or with `Environment=` in the service above:
+
+| Variable | Default | |
+|---|---|---|
+| `SIDEBAND_BACKUP_DIR` | `/var/backups/sideband` | Where backups go. Needs room for all of them. |
+| `SIDEBAND_BACKUP_KEEP` | `14` | How many to keep. `0` keeps all. |
+| `SIDEBAND_COMPOSE_DIR` | `/opt/sideband` | Where your Compose file is |
+
+While it runs, a backup also needs room for one extra copy inside the data folder.
+
+## Restore
+
+```sh
+sudo sideband-backup --restore /var/backups/sideband/2026-12-31-031500
+```
+
+It stops the server, puts back the database, uploads, `config.toml` and `tls/`, starts the server and waits until it answers. What was there before is moved to a `before-restore-…` folder beside the backups. Delete that folder when you're happy with the result: it isn't cleaned up for you.
+
+Things to know:
+
+- **Everything since the backup is gone,** including people who joined after it.
+- `host/` is not put back. Compare those files yourself if you changed them.
+- The server must be the same version as the one that made the backup, or newer. An older server refuses a newer database.
+
+### Practise it once
+
+A backup that nobody has restored is a guess. Install Sideband on a spare machine or a virtual one, copy a backup folder there and restore it. The server must start, and this must show your members:
+
+```sh
+sudo sideband-admin user list
+```
+
+Don't let people connect to it, and delete it afterwards.
+
+## What the backup is made with
+
+`sideband.tar` comes from `ss-server backup`, which takes one consistent copy of the running database. **Copying `sideband.db` yourself while the server runs can give you a broken file.** To use the command in a script of your own:
+
+<Tabs syncKey="install">
+  <TabItem label="Docker Compose">
+
+```sh
+sudo sideband-admin backup /data/my-backup.tar
+sudo docker compose --project-directory /opt/sideband cp sideband:/data/my-backup.tar .
+```
+
+  </TabItem>
+  <TabItem label="systemd">
+
+```sh
+sudo sideband-admin backup /var/lib/sideband/my-backup.tar
+sudo mv /var/lib/sideband/my-backup.tar .
+```
+
+  </TabItem>
+</Tabs>
+
+It has only the database and uploads. Save `config.toml` and `tls/` too.

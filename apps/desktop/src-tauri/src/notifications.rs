@@ -12,7 +12,6 @@ use ss_audio::mixer::StereoFrame;
 use ss_client_core::{
     ClientEvent, ConnectionState, StateStore,
     notifications::{self as policy, Preferences, Tracker},
-    v1,
     voice::{Clip, Cue},
 };
 use ss_core::Id;
@@ -139,12 +138,7 @@ pub async fn save_notification_preferences(
     drop(operation);
     for client in clients {
         if client.state().read().connection == ConnectionState::Connected {
-            // A later save can be ahead of this one by now.
-            let dnd = state.storage.notifications().dnd;
-            client
-                .set_presence(presence(&client.state(), dnd))
-                .await
-                .map_err(api_error)?;
+            crate::activity::send(&state, &client, true).await?;
         }
     }
     Ok(())
@@ -177,11 +171,12 @@ pub async fn observe(app: &AppHandle, server: &str, store: &StateStore, event: &
     let state = app.state::<AppState>();
     let prefs = state.storage.notifications();
     update_badge(app, server, store);
-    if let Some(presence) = policy::presence_after(event, &prefs)
+    // The server reset the presence when the connection dropped.
+    if matches!(event, ClientEvent::Resynced)
         && let Ok(id) = parse_server_id(server)
         && let Some(client) = state.client(&id)
     {
-        let _ = client.set_presence(presence).await;
+        let _ = crate::activity::send(&state, &client, true).await;
     }
     if let Some(cue) = policy::removal_cue(event, &prefs, server) {
         play_later(app, server.to_owned(), cue);
@@ -219,8 +214,42 @@ fn update_badge(app: &AppHandle, server: &str, store: &StateStore) {
         runtime.tracker.badge(server, &view)
     };
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(not(windows))]
         let _ = window.set_badge_count(badge);
+        // Windows has no badge count, only a small picture on the taskbar icon.
+        #[cfg(windows)]
+        let _ = window.set_overlay_icon(taskbar_icon(badge));
     }
+}
+
+/// What the icon of `server` shows, with the member's muted channels quiet.
+pub(crate) fn server_mark(
+    state: &ss_client_core::State,
+    server: &ss_net::pins::ServerId,
+    prefs: &Preferences,
+) -> ss_client_core::unread::ServerMark {
+    ss_client_core::unread::server_mark(state, |channel| {
+        prefs.muted(server.as_str(), &channel.to_string())
+    })
+}
+
+/// The picture for a badge on the Windows taskbar: its number, or "9+".
+#[cfg(any(windows, test))]
+fn taskbar_icon(badge: Option<i64>) -> Option<tauri::image::Image<'static>> {
+    use tauri::include_image;
+    Some(match badge? {
+        ..=0 => return None,
+        1 => include_image!("icons/taskbar/1.png"),
+        2 => include_image!("icons/taskbar/2.png"),
+        3 => include_image!("icons/taskbar/3.png"),
+        4 => include_image!("icons/taskbar/4.png"),
+        5 => include_image!("icons/taskbar/5.png"),
+        6 => include_image!("icons/taskbar/6.png"),
+        7 => include_image!("icons/taskbar/7.png"),
+        8 => include_image!("icons/taskbar/8.png"),
+        9 => include_image!("icons/taskbar/9.png"),
+        _ => include_image!("icons/taskbar/more.png"),
+    })
 }
 
 /// Play the join, leave, lost or restored cue for the call on this server.
@@ -580,10 +609,6 @@ fn fade_out(frame: &mut StereoFrame) {
     }
 }
 
-pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
-    policy::presence(&store.read(), dnd)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -621,6 +646,15 @@ mod tests {
         // Stopping takes no longer than what already waits.
         play(500);
         assert!(supplied.get() <= 650 && now.get() <= 700);
+    }
+    #[test]
+    fn the_taskbar_shows_a_picture_only_for_a_count() {
+        assert!(taskbar_icon(None).is_none());
+        assert!(taskbar_icon(Some(0)).is_none());
+        let pixels = |count| taskbar_icon(Some(count)).unwrap().rgba().to_vec();
+        assert_ne!(pixels(1), pixels(2));
+        assert_ne!(pixels(9), pixels(10));
+        assert_eq!(pixels(10), pixels(500));
     }
     #[test]
     fn idle_preview_respects_gains_and_quiet_mode_without_muting_other_alerts() {

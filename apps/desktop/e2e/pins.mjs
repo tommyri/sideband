@@ -73,6 +73,15 @@ export async function checkPins(page, url, member, openGeneral, assertReachable)
   const cards = panel.locator('.pin')
   assert.deepEqual(await cards.locator('strong').first().allTextContents(), ['Owen'])
   await cards.nth(1).getByText('Mute when you eat').waitFor()
+  assert.deepEqual(
+    await page
+      .locator('.chat-rich ol')
+      .evaluateAll((lists) => [
+        ...new Set(lists.map((list) => getComputedStyle(list).listStyleType)),
+      ]),
+    ['decimal'],
+    'Numbered lists show their numbers',
+  )
   await assertReachable(button('Jump to message by Owen'))
   await capture(page, 'pins-list')
   assert.equal(

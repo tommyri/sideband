@@ -450,6 +450,13 @@
 .chat-rich ol {
   padding-left: 24px;
 }
+.chat-rich ul {
+  list-style: disc;
+}
+.chat-rich ol {
+  list-style: decimal;
+  padding-left: max(24px, (var(--digits) + 1.3) * 1ch);
+}
 .chat-rich a,
 .chat-inline-link {
   color: var(--mint);

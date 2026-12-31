@@ -105,7 +105,12 @@ pub struct ServerSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub connected_profile_id: Option<String>,
+    /// Mentions and direct messages.
     pub unread: u32,
+    /// Other new messages, outside muted channels.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub other_unread: bool,
     pub status: ConnectionStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

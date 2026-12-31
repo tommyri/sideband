@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { unreadBadge, unreadLabel } from '../dm/model'
+import { unreadBadge } from '../dm/model'
+import { unreadText } from './unread'
 import { AppChatButton } from '../apps/AppChat'
 import { AppIcon } from '../apps/AppIcon'
 import { InstalledPlace } from '../apps/InstalledPlace'
@@ -45,7 +46,8 @@ export function PanelButtons({
   roomChat,
   pins,
   resumeDraft = false,
-  unread = 0,
+  unread = false,
+  mentions = 0,
   drawer = false,
   children,
 }: Controls & {
@@ -53,7 +55,8 @@ export function PanelButtons({
   /** The channel can have pinned messages. */
   pins: boolean
   resumeDraft?: boolean
-  unread?: number
+  unread?: boolean
+  mentions?: number
   drawer?: boolean
   children?: ReactNode
 }) {
@@ -71,7 +74,8 @@ export function PanelButtons({
                 ? 'Resume draft'
                 : title
         const open = panel === kind
-        const count = kind === 'chat' && !open ? unread : 0
+        const marked = kind === 'chat' && !open
+        const count = marked ? mentions : 0
         return (
           <button
             className="workspace-panel-toggle"
@@ -82,7 +86,7 @@ export function PanelButtons({
             title={label}
             disabled={(kind === 'search' || kind === 'pins') && !connected}
             aria-label={label}
-            aria-description={count ? unreadLabel(count) : undefined}
+            aria-description={(marked && unreadText(unread, mentions)) || undefined}
             aria-expanded={open}
             aria-controls="workspace-panel"
             onClick={() => setPanel(open ? null : kind)}
@@ -94,6 +98,7 @@ export function PanelButtons({
                 {unreadBadge(count)}
               </span>
             )}
+            {marked && unread && !count && <span className="unread-marker" aria-hidden="true" />}
           </button>
         )
       })}

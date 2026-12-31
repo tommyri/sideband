@@ -13,6 +13,7 @@ import { NotificationSettings } from '../notifications/NotificationSettings'
 import { StatsPrivacy } from '../stats/StatsPrivacy'
 import { ClosingSettings } from '../startup/ClosingSettings'
 import { StartupSettings } from '../startup/StartupSettings'
+import { ActivitySettings } from '../activity/ActivitySettings'
 import { DisplaySettings, PrivacySettings } from '../display/DisplaySettings'
 import { HelpSettings } from '../help/HelpSettings'
 import { TestingPanel, type GuidedTests } from '../testing/TestingPanel'
@@ -261,7 +262,10 @@ function WindowContents({
           {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
             <h2 tabIndex={-1}>
               {sections[section]}
-              {(section === 'display' || section === 'privacy' || section === 'startup') && (
+              {(section === 'display' ||
+                section === 'activity' ||
+                section === 'privacy' ||
+                section === 'startup') && (
                 <span className="display-device">
                   {section === 'privacy' ? 'On this device' : 'Saved automatically'}
                 </span>
@@ -300,6 +304,7 @@ function WindowContents({
             <NotificationSettings close={close} atServer={route.atServer} />
           )}
           {section === 'display' && <DisplaySettings />}
+          {section === 'activity' && <ActivitySettings />}
           {section === 'privacy' && (
             <>
               <PrivacySettings />

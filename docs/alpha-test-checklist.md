@@ -47,7 +47,7 @@ and record the exact build and results below.
 ## Before testing
 
 - Record the desktop alpha tag, commit, macOS and Windows versions, and VPS image tag in the run record below. The release includes a `build-info.json` for each desktop platform. Use the matching versioned Docker image with your existing data volume and port mappings. [Release instructions](release.md#publish-a-matched-alpha)
-- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Add another computer** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-sideband-profile-on-mac-or-windows)
+- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Add another computer** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#profiles-and-devices)
 - For a fresh-profile check, use a separate OS user or a spare test installation. Keep your everyday profile and its Keychain entries intact.
 
 ## Connection help and problem reports
@@ -433,7 +433,7 @@ before MIC1. Run at **760 × 600** and **1440 × 900** on each desktop.
 | MIC0 · First join | On an installation without a saved shortcut, read the room chat, then join voice. Dismiss **You joined with your mic off** with **Later** or Escape. Use **Set up key** in the dock, record a key or supported mouse button and apply. | Reading chat leaves audio off. Joining prompts once and you can listen. Dismissal keeps the microphone off. After setup only the assigned shortcut can transmit. |
 | MIC1 · Compare active and selected | Open dock **Audio**. Choose **Push-to-talk** and speak before applying. If prompted, choose a key. Use the keyboard to reach **Apply**. | Talking shows **Active now · Voice activation** and the pending Push-to-talk choice. Apply stays visible while scrolling. The other device can still hear you speak. |
 | MIC2 · Interrupt a change | With Push-to-talk pending, open **Advanced audio** and return. Check the selection persists. Then try Close, Escape or another section. Use **Keep editing** or Escape to return, then repeat and choose **Discard change**. Reopen Audio. | The safe action has initial focus. Returning keeps the selection and focuses Talking mode. Discard takes you to the requested destination. Voice activation stays active and you stay in voice. |
-| MIC3 · Apply and verify | Select Push-to-talk again and apply. Hold the assigned shortcut with Sideband focused, then in a game. Release inside the game. Repeat with Voice activation. | The same shortcut works in both apps. **Transmitting** clears after release and the configured delay. Voice activation follows its threshold. Reopening shows the applied mode. |
+| MIC3 · Apply and verify | Select Push-to-talk again and apply. Hold the assigned shortcut with Sideband focused, then in a game. Release inside the game. Repeat with Voice activation. | The same shortcut works in both apps. The voice bar’s icon is mint while you talk and clears after release and the configured delay. Voice activation follows its threshold. Reopening shows the applied mode. |
 | MIC4 · Muted or reconnecting | Mute from the dock, open Audio and select another mode. Repeat while deafened and during a test reconnection if available. | Guidance explains the mute, deafen or connection state. Selecting a mode does not unmute you or resume transmission. Record which states you exercised. |
 | MIC5 · Failed apply and retry | If a test audio device becomes unavailable and Apply fails, read the panel, restore the device or select an available one, and choose **Retry** or **Apply**. | The previous active mode remains visible alongside the pending selection and a recoverable error. A successful retry updates the mode. Record **Not run** if the device accepts the change normally. |
 | MIC6 · Existing installation | On a test installation previously using Open microphone, launch and open Audio. Choose **Got it**, quit and reopen. | Voice activation is active. The notice appears once. Device choices, levels and saved shortcuts are unchanged. |
@@ -640,6 +640,19 @@ Test local server names at **760 × 600** and **1440 × 900**. Use a Mac and a W
 | SN3 · Sync and reconnect | Wait one sync cycle (about 15 seconds), then look at the Windows rail. Disconnect and reconnect Friday Games on both computers. | Windows shows **Tuesday crew** without reconnecting. Reconnecting keeps the name on both. |
 | SN4 · Clear and conflicts | With sync paused on both computers, rename Friday Games differently on each. Restore sync and wait two cycles. Then choose **Use server name** on Windows. | Both computers settle on the same name. After the clear, both show **Friday Games**. |
 | SN5 · Invitations and backup | Create an invitation for Friday Games while it has a local name. Then save a backup on the Mac and restore it on a fresh installation. | The invitation text uses **Friday Games**. The restored profile shows **Tuesday crew**. An older build reports a different backup format for this file. |
+
+## Windows · Activity and games
+
+Use a Windows PC with one Steam game, one Epic game and Minecraft: Java Edition, and a friend on the same server. Matching client and server revisions are required.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| ACT1 · Off by default | On a fresh installation, start a game before opening **Settings → Activity**. | The friend sees no activity. **Share the game I’m playing** is off. |
+| ACT2 · Share a game | Turn on the server and **Share the game I’m playing**. Start the Steam game, then close it. Repeat with the Epic game and with Minecraft, started from its own launcher. | Settings previews the exact name. The friend sees it with a game icon and the time played. It goes away within about ten seconds of closing. |
+| ACT3 · Nothing else | Close the games. Open a browser, the Minecraft launcher without starting the game, and a game installed outside Steam and Epic. | The friend sees no activity. |
+| ACT4 · Hide and stop | With a game running, choose **Hide this game**, then show it again. Then turn sharing off. | The name disappears and returns, then stops at once. |
+| ACT5 · Own words | With a game running, set `Up for a game` for 30 minutes. Clear it. Set it again and wait. | Your words replace the game. Clearing them, or their time running out, brings the game back. |
+| ACT6 · Connection | With an activity set, disconnect the network, reconnect, then quit Sideband. | The activity returns after reconnecting without a restart of its time. It’s gone for the friend once you’re offline. |
 
 ## Workspace redesign on an installed build
 

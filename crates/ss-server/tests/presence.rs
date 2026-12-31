@@ -120,6 +120,7 @@ async fn presence_follows_the_first_and_last_connection() {
         Msg::SetPresence(v1::SetPresence {
             status: i32::from(v1::PresenceStatus::Idle),
             activity: "lunch".into(),
+            game_seconds: None,
         }),
     )
     .await;
@@ -133,6 +134,7 @@ async fn presence_follows_the_first_and_last_connection() {
         Msg::SetPresence(v1::SetPresence {
             status: offline(),
             activity: String::new(),
+            game_seconds: None,
         }),
     )
     .await;
@@ -159,8 +161,11 @@ async fn presence_follows_the_first_and_last_connection() {
     assert_eq!(world.server.registry().connection_ids(ada_id).len(), 2);
     assert!(next_presence_if_any(&mut observer, ada_id).await.is_none());
 
+    // The activity was the desk's own. The status stays.
     desk.close(0, b"bye");
-    assert!(next_presence_if_any(&mut observer, ada_id).await.is_none());
+    let left = next_presence(&mut observer, ada_id, DEADLINE).await;
+    assert_eq!(left.status, i32::from(v1::PresenceStatus::Idle));
+    assert_eq!(left.activity, "");
     assert_eq!(world.server.registry().connection_ids(ada_id).len(), 1);
 
     laptop.close(0, b"bye");

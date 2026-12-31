@@ -1,10 +1,10 @@
-import { AtSign, MessageSquare, Monitor } from 'lucide-react'
+import { AtSign, AudioLines, MessageSquare, Monitor } from 'lucide-react'
 import { useContext, useState, type ReactNode } from 'react'
 import { ActionMenu } from '../../components/ActionMenu'
 import type { MemberView } from '../../lib/generated/MemberView'
 import { openDm } from '../dm/api'
 import { openViewer, useStreams } from '../stream/store'
-import { showVoiceError, useVoiceStore, voiceReason } from '../voice/store'
+import { joinRoom, showVoiceError, useVoiceStore, voiceReason, waitingJoin } from '../voice/store'
 import { MemberAccess } from './memberAccess'
 
 export function MemberActions({
@@ -39,6 +39,13 @@ export function MemberActions({
       ? s.views[server]?.tracks.find((t) => t.user === member.id && t.channel === channel)?.track
       : undefined,
   )
+  const joining = useVoiceStore((s) => s.busy || !!waitingJoin(s))
+  const room = useVoiceStore((s) => {
+    const view = s.views[server]
+    const seat = view?.participants.find((p) => p.userId === member.id)?.channelId
+    if (!seat || (s.active?.serverId === server && s.active.channelId === seat)) return undefined
+    return view?.channels.find((c) => c.id === seat)
+  })
   const [busy, setBusy] = useState(false)
   const profile = () => onMenu(member.id)
   const name = member.displayName || member.username
@@ -93,6 +100,15 @@ export function MemberActions({
               () => openDm(server, member.id),
               `Couldn’t open a direct message with ${name}`,
             ),
+        },
+        {
+          label: 'Join ' + room?.name,
+          icon: <AudioLines size={18} aria-hidden="true" />,
+          disabled: joining || access === 'offline' || !room?.canJoin,
+          hidden: !room,
+          onSelect: () => {
+            if (room) void joinRoom({ serverId: server, channelId: room.id })
+          },
         },
         {
           label: 'Watch screen',

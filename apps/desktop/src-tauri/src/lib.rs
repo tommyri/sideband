@@ -1,3 +1,4 @@
+mod activity;
 mod admin;
 mod apps;
 mod attachments;
@@ -15,6 +16,7 @@ mod diagnostics;
 mod dm;
 mod emoji;
 mod file_dialog;
+mod games;
 mod gifs;
 mod input;
 mod moderation_admin;
@@ -194,6 +196,13 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         updates::check_update,
         updates::download_update,
         updates::install_update,
+        activity::activity_snapshot,
+        activity::set_activity,
+        activity::clear_activity,
+        activity::show_activity_on,
+        activity::share_games,
+        activity::hide_game,
+        activity::find_game,
         notifications::notification_preferences,
         notifications::save_notification_preferences,
         notifications::test_notification,
@@ -426,6 +435,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     views::watch_directory(app.handle().clone());
     input::init(app.handle());
     notifications::init(app.handle());
+    tauri::async_runtime::spawn(activity::watch(app.handle().clone()));
     tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
     tauri::async_runtime::spawn(diagnostics::watch(app.handle().clone()));

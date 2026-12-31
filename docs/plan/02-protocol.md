@@ -235,7 +235,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetUserRoles` | `user_id`, `role_ids[]` | `expected.role_ids` compares assignments as a set, ignoring the automatic role |
 | `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | `expected` compares the original masks, both zero for an absent exception |
 | `UpdateProfile` | `display_name`, `avatar_attachment_id`, `avatar_revision` | Omit the avatar ID to keep the photo. Empty bytes remove it. A new photo must come from the caller’s dedicated photo upload. Both changes require a newer positive millisecond revision. Publish `MemberUpdated` only after commit. |
-| `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
+| `SetPresence` | `status`, `activity`, `game_seconds?` | Online, idle, or do-not-disturb. Offline is the last disconnect. `status` belongs to the user, `activity` to this connection: it ends with the connection and never comes back by itself. Members see the newest activity in the user's own words, else the newest game. `game_seconds` marks a game and says how long it has been open |
 | `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id`, `resume` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes quality or resumes a paused screen (section 5). |
 | `PauseStream` | `track_id` | Owner only. Retire picture and sound together while preserving subscriptions. |
 | `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions`, `max_height`, `max_fps`, `prefer_full` / `track_id` | Video (phase 5). Voice is auto-subscribed. `renditions` says the viewer decodes every rendition. The initial limits apply before the first group. |
@@ -273,7 +273,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
 | `MemberJoined` / `MemberLeft` / `MemberUpdated` | `Member{user, roles, presence}` | `MemberJoined` when an account registers, before its `PresenceUpdated`; not sent to the new member. Also for a bot: on `CreateBot`, and on the first sign-in (HTTPS or QUIC) of a bot the operator CLI created while the server ran, as the CLI writes from another process. `MemberLeft` is reserved: no server path disables or removes an account, and a banned account stays in the member list |
-| `PresenceUpdated` | `user_id`, `status`, `activity` | |
+| `PresenceUpdated` | `user_id`, `status`, `activity`, `game_since_ms?` | `game_since_ms`: `activity` is the name of a game that the member's computer found, and when it started |
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
 | `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]`, `app_audio` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |

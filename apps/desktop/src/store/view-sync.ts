@@ -108,6 +108,7 @@ async function drain(server: string, request: Pending) {
                   ...s,
                   status: status?.status ?? s.status,
                   unread: unread?.total ?? s.unread,
+                  otherUnread: unread ? unread.other : s.otherUnread,
                   label: status?.appearance?.name ?? s.label,
                   appearance: status ? status.appearance : s.appearance,
                 }

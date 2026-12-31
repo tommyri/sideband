@@ -10,6 +10,7 @@ import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
 import { checkPanelEdges } from './panel-edges.mjs'
 import { checkHeaderGaps, checkNarrowKeyReminder, checkSmallWindows } from './small-windows.mjs'
+import { checkActivity } from './activity.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -423,6 +424,17 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkNavigation(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
+  test(`Activity and games at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkActivity(
       page,
       'http://127.0.0.1:' + server.httpServer.address().port,
       member,
@@ -2229,6 +2241,10 @@ test('navigate settings by keyboard and return to the same draft with the origin
     assert.equal(await current.textContent(), 'Display')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: /^Activity/ }).waitFor()
+    assert.equal(await current.textContent(), 'Activity')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: /^Privacy/ }).waitFor()
     assert.equal(await current.textContent(), 'Privacy')
     await page.keyboard.press('Tab')
@@ -3138,7 +3154,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     await avatar.press('Space')
     await card.getByRole('heading', { name: 'Alex Morgan' }).waitFor()
     await card.getByText('@jules · Night Shift', { exact: true }).waitFor()
-    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [304, 248])
+    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [304, 302])
     assert.equal(await card.locator('.profile-picture').textContent(), 'A')
     await assertReachable(card.getByRole('button', { name: 'Linked devices' }))
     await assertReachable(card.getByRole('button', { name: 'Close profile' }))
@@ -4060,10 +4076,17 @@ for (const viewport of [
     await settings.getByText('Listening · Hold Mouse 4 to speak').waitFor()
     await button('Close settings').click()
     await settings.waitFor({ state: 'hidden' })
-    // The voice bar keeps the empty line, so the room name stays still when it fills.
-    const status = page.locator('.call-status:empty')
-    await status.waitFor()
-    assert.ok((await status.boundingBox()).height >= 18)
+    // Talking lights the icon and leaves the room name where it is.
+    const name = page.locator('.call-identity strong')
+    const [quiet, tile] = [
+      await name.boundingBox(),
+      await page.locator('.call-identity .voice-tile').boundingBox(),
+    ]
+    await page.evaluate(() => window.emitSpeaking(['jules']))
+    await page.locator('.voice-tile[data-talking]').waitFor()
+    assert.deepEqual(await name.boundingBox(), quiet)
+    assert.ok(tile.x + tile.width <= quiet.x)
+    await page.evaluate(() => window.emitSpeaking([]))
     // Close restores button focus. Test typing without activating that button again.
     await page.evaluate(() => document.activeElement.blur())
     await page.keyboard.press('Space')

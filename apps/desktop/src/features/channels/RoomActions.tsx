@@ -14,6 +14,7 @@ import type { ChannelView } from '../../lib/generated/ChannelView'
 import { useJoinAudio } from '../voice/joinAudio'
 import { useMicrophoneGuidance } from '../voice/microphone'
 import { currentVoice, joinRoom, useVoiceStore, waitingJoin } from '../voice/store'
+import { UnreadMark } from './UnreadMark'
 
 type RoomProps = {
   server: string
@@ -57,11 +58,15 @@ export function ChannelActions({
         : 'Open text channel ' + channel.name) + (channel.inviteOnly ? ' (invite only)' : '')
   const opener = useRef<HTMLButtonElement>(null)
   const id = 'room-row-' + channel.id
+  const unreadId = 'unread-' + channel.id
   const className = 'live-channel' + (joined ? ' in-voice' : '') + (selected ? ' selected' : '')
   const title = canJoin && !compact ? label + ' · Double-click to join voice' : label
   const trigger = {
     'aria-current': selected ? ('page' as const) : undefined,
-    'aria-describedby': voice ? 'occupancy-' + channel.id : undefined,
+    'aria-describedby':
+      [(channel.unread || channel.mentions > 0) && unreadId, voice && 'occupancy-' + channel.id]
+        .filter(Boolean)
+        .join(' ') || undefined,
     onDoubleClick: canJoin && !compact ? () => join(server, channel) : undefined,
   }
   const content = (
@@ -69,12 +74,7 @@ export function ChannelActions({
       {voice ? <Volume2 size={18} className="room-speaker" /> : <Hash size={18} />}
       <span className="channel-name">{channel.name}</span>
       {channel.inviteOnly && <LockKeyhole size={15} aria-hidden="true" />}
-      {channel.unread && <span className="unread-marker" aria-label="Unread messages" />}
-      {channel.mentions > 0 && (
-        <span className="unread-count" aria-label={channel.mentions + ' mentions'}>
-          {channel.mentions}
-        </span>
-      )}
+      <UnreadMark id={unreadId} unread={channel.unread} mentions={channel.mentions} />
       {voice && (
         // The people are listed below the row, so only screen readers get the number.
         <span className="sr-only" id={'occupancy-' + channel.id}>
