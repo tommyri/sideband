@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { openSettings } from '../navigation'
 import { ResetNotice } from '../ResetNotice'
 import { acceptReset } from '../settingsReset'
@@ -8,6 +8,7 @@ import {
   configureSystemShortcuts,
   saveShortcuts,
   conflicts,
+  conflictWith,
   empty,
   muteSharesDeafen,
   refreshShortcuts,
@@ -18,6 +19,7 @@ const actions = [
   { key: 'mute', title: 'Toggle mute', index: 1 },
   { key: 'deafen', title: 'Toggle deafen', index: 2 },
 ] as const
+type Action = (typeof actions)[number]
 function message(e: unknown) {
   return e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e)
 }
@@ -26,7 +28,14 @@ export function ShortcutSettings({ close }: { close: () => void }) {
   const [draft, setDraft] = useState<Preferences>(empty)
   const [labels, setLabels] = useState(['Not bound', 'Not bound', 'Not bound'])
   const [busy, setBusy] = useState(false)
-  const [capturing, setCapturing] = useState(false)
+  const [capturing, setCapturing] = useState<Action['key']>()
+  // The action whose shortcut was set last. A clash between mute and deafen shows there.
+  const [edited, setEdited] = useState<Action['key']>('deafen')
+  const [captureError, setCaptureError] = useState('')
+  const cancelled = useRef(false)
+  const prompt = useRef<HTMLParagraphElement>(null)
+  // Setting or clearing a shortcut replaces the button that was pressed.
+  const refocus = useRef<Action['key']>(undefined)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   useEffect(() => {
@@ -48,9 +57,22 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       void cancelShortcutCapture().catch(() => {})
     }
   }, [])
-  async function capture({ key, index }: (typeof actions)[number]) {
+  useEffect(() => {
+    if (capturing) prompt.current?.focus()
+  }, [capturing])
+  useEffect(() => {
+    if (busy || !refocus.current) return
+    // Leave the focus alone if the person has moved on.
+    if (!document.activeElement || document.activeElement === document.body)
+      document.getElementById(`shortcut-set-${refocus.current}`)?.focus()
+    refocus.current = undefined
+  })
+  async function capture({ key, index }: Action) {
+    cancelled.current = false
     setBusy(true)
-    setCapturing(true)
+    setCapturing(key)
+    setEdited(key)
+    setCaptureError('')
     setError('')
     setSaved(false)
     try {
@@ -58,10 +80,11 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       setDraft((d) => ({ ...d, [key]: result.binding }))
       setLabels((l) => l.map((v, i) => (i === index ? result.label : v)))
     } catch (e) {
-      setError(message(e))
+      if (!cancelled.current) setCaptureError(message(e))
     } finally {
+      refocus.current = key
       setBusy(false)
-      setCapturing(false)
+      setCapturing(undefined)
       void refreshShortcuts().catch(() => {})
     }
   }
@@ -81,6 +104,24 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       setBusy(false)
     }
   }
+  function cancelCapture() {
+    cancelled.current = true
+    void cancelShortcutCapture().catch((e) => setCaptureError(message(e)))
+  }
+  function problem({ key, index }: Action) {
+    if (key === edited && captureError) return captureError
+    const clash = conflictWith(draft, key)
+    // Mute and deafen clash with each other: say it once.
+    if (!clash || ((clash.name === 'mute' || clash.name === 'deafen') && key !== edited)) return
+    return clash.same
+      ? `${labels[index]} is already used for ${clash.name}. Choose another shortcut.`
+      : `${labels[index]} would also trigger ${clash.name}. Choose a different key or button.`
+  }
+  function note({ key }: Action) {
+    if (key === 'deafen') return 'Also turns off your microphone.'
+    if (muteSharesDeafen(draft)) return 'Same shortcut as deafen, so it turns off sound too.'
+  }
+  const locked = busy || !current
   const configured = current?.preferences.ptt || current?.preferences.portal
   const listening =
     current?.suspended || current?.capturing
@@ -118,7 +159,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
                   : 'No global shortcuts configured.'}
           </p>
         )}
-        <fieldset className="shortcut-bindings" disabled={busy || !current}>
+        <fieldset className="shortcut-bindings">
           <legend className="sr-only">Bindings</legend>
           <div className="shortcut-row">
             <div>
@@ -131,7 +172,10 @@ export function ShortcutSettings({ close }: { close: () => void }) {
                   : 'Set up once in Audio.'}
               </p>
             </div>
-            <button onClick={() => openSettings('audio', { audioFocus: 'binding' })}>
+            <button
+              disabled={locked}
+              onClick={() => openSettings('audio', { audioFocus: 'binding' })}
+            >
               Open Audio
             </button>
           </div>
@@ -140,6 +184,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
               <label>
                 <input
                   type="checkbox"
+                  disabled={locked}
                   checked={draft.portal}
                   onChange={(e) => {
                     setDraft((d) => ({
@@ -161,44 +206,69 @@ export function ShortcutSettings({ close }: { close: () => void }) {
               </p>
             </>
           ) : (
-            actions.map((action) => (
-              <div className="shortcut-row" key={action.key}>
-                <div>
-                  <strong>{action.title}</strong>
-                  {action.key === 'deafen' && <p>Also turns off your microphone.</p>}
-                  {action.key === 'mute' && muteSharesDeafen(draft) && (
-                    <p>Same shortcut as deafen, so it turns off sound too.</p>
+            actions.map((action) => {
+              const { key, title, index } = action
+              const name = title.toLowerCase()
+              const about = note(action)
+              const wrong = problem(action)
+              const described = [about && `shortcut-note-${key}`, wrong && `shortcut-error-${key}`]
+              return (
+                <div className="shortcut-row" key={key}>
+                  <div>
+                    <strong>{title}</strong>
+                    {capturing === key ? (
+                      <p ref={prompt} role="status" tabIndex={-1}>
+                        Press and release a key{current?.mouse ? ' or mouse button' : ''} within 15
+                        seconds.
+                      </p>
+                    ) : (
+                      about && <p id={`shortcut-note-${key}`}>{about}</p>
+                    )}
+                  </div>
+                  {capturing === key ? (
+                    <button aria-label={`Cancel setting ${name}`} onClick={cancelCapture}>
+                      Cancel
+                    </button>
+                  ) : (
+                    <div className="shortcut-controls">
+                      {draft[key] && (
+                        <>
+                          <span>{labels[index]}</span>
+                          <button
+                            disabled={locked}
+                            aria-label={`Clear ${name}`}
+                            onClick={() => {
+                              refocus.current = key
+                              setDraft((d) => ({ ...d, [key]: null }))
+                              setCaptureError('')
+                              setSaved(false)
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </>
+                      )}
+                      <button
+                        id={`shortcut-set-${key}`}
+                        disabled={locked || !current?.captureSupported}
+                        aria-label={
+                          (draft[key] ? 'Change shortcut for ' : 'Set shortcut for ') + name
+                        }
+                        aria-describedby={described.filter(Boolean).join(' ') || undefined}
+                        onClick={() => void capture(action)}
+                      >
+                        {draft[key] ? 'Change shortcut' : 'Set shortcut'}
+                      </button>
+                    </div>
+                  )}
+                  {wrong && capturing !== key && (
+                    <p role="alert" id={`shortcut-error-${key}`} className="form-error">
+                      {wrong}
+                    </p>
                   )}
                 </div>
-                {draft[action.key] && (
-                  <>
-                    <span>{labels[action.index]}</span>
-                    <button
-                      aria-label={`Clear ${action.title.toLowerCase()}`}
-                      onClick={() => {
-                        setDraft((d) => ({ ...d, [action.key]: null }))
-                        setSaved(false)
-                      }}
-                    >
-                      Clear
-                    </button>
-                  </>
-                )}
-                <button
-                  disabled={!current?.captureSupported}
-                  aria-label={
-                    (draft[action.key] ? 'Change shortcut for ' : 'Set shortcut for ') +
-                    action.title.toLowerCase()
-                  }
-                  onClick={(e) => {
-                    e.currentTarget.focus()
-                    void capture(action)
-                  }}
-                >
-                  {draft[action.key] ? 'Change shortcut' : 'Set shortcut'}
-                </button>
-              </div>
-            ))
+              )
+            })
           )}
           <p>
             Shortcuts work outside Sideband when your system allows it. Setting one may require
@@ -209,6 +279,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
               <label>
                 <input
                   type="checkbox"
+                  disabled={locked}
                   checked={draft.allowEvdev}
                   onChange={(e) => {
                     setDraft((d) => ({ ...d, allowEvdev: e.target.checked }))
@@ -225,23 +296,6 @@ export function ShortcutSettings({ close }: { close: () => void }) {
             </>
           )}
         </fieldset>
-        {capturing && (
-          <div role="status">
-            <p>
-              Press and release a key{current?.mouse ? ' or mouse button' : ''}. Global actions are
-              suspended during capture. Capture times out after 15 seconds.
-            </p>
-            <button onClick={() => void cancelShortcutCapture().catch((e) => setError(message(e)))}>
-              Cancel capture
-            </button>
-          </div>
-        )}
-        {conflicts(draft) && (
-          <p role="alert">
-            Two shortcuts share a trigger and could fire together. Choose different keys or mouse
-            buttons.
-          </p>
-        )}
         <fieldset>
           <legend>Platform status</legend>
           <p>
