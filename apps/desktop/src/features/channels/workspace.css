@@ -73,8 +73,7 @@
   border-radius: 50%;
   background: var(--mint);
 }
-.live-workspace .live-channel .room-speaker,
-.live-workspace .live-channel:has(.room-speaker) small {
+.live-workspace .live-channel .room-speaker {
   color: inherit;
 }
 .live-workspace .room-channel-row .live-channel.in-voice {

@@ -1063,6 +1063,8 @@ describe('live channels and voice', () => {
     expect(useVoiceStore.getState().active?.channelId).toBe('unlisted')
     const row = screen.getByRole('button', { name: 'Open Studio chat' })
     expect(row).toHaveAccessibleDescription('1/30 in voice')
+    // Sighted people see who is there below the row, not a number on it.
+    expect(within(row).getByText('1/30 in voice')).toHaveClass('sr-only')
     expect(screen.getByRole('complementary', { name: 'Channel tree' })).not.toHaveTextContent(
       /switching rooms|your current voice room/i,
     )
