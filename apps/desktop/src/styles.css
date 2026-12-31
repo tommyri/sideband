@@ -70,6 +70,8 @@
   --avatar-sage: #afcec4;
   --voice-tint: #1d3937;
   --alert: #ffaba5;
+  --unread: #ff766d;
+  --on-unread: #17191e;
   --rose-tint: #432a30;
   --scroll-thumb: color-mix(in srgb, var(--muted) 55%, transparent);
 }
@@ -95,6 +97,8 @@
   --voice-canvas: #f7f7f5;
   --voice-tint: #d8eee8;
   --alert: #862c34;
+  --unread: #d43a34;
+  --on-unread: #fff;
   --rose-tint: #f7e1e1;
   --scroll-thumb: color-mix(in srgb, var(--muted) 70%, transparent);
 }
@@ -449,15 +453,31 @@ textarea:focus-visible {
   color: var(--alert);
 }
 
+.unread-marker {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unread);
+}
+/* High contrast drops background colors, and the dot is nothing else. */
+@media (forced-colors: active) {
+  .unread-marker {
+    background: CanvasText;
+  }
+}
+
 .unread-count {
-  min-width: 17px;
-  padding: 2px 5px;
-  color: var(--on-coral);
+  flex: none;
+  min-width: 18px;
+  padding-inline: 2px;
+  color: var(--on-unread);
   text-align: center;
-  background: var(--coral);
-  border-radius: 8px;
-  font-size: 9px;
-  font-weight: 800;
+  background: var(--unread);
+  border-radius: 9px;
+  font-size: 10px;
+  line-height: 18px;
+  font-weight: 750;
 }
 
 .voice-members {
@@ -1190,13 +1210,27 @@ textarea:focus-visible {
 }
 .rail-unread {
   position: absolute;
-  bottom: -3px;
-  right: -3px;
-  background: var(--coral);
-  color: var(--on-coral);
+  top: -4px;
+  right: -4px;
+  background: var(--unread);
+  color: var(--on-unread);
+  box-shadow: 0 0 0 2px var(--rail);
   font-size: 10px;
-  padding: 2px 5px;
-  border-radius: 8px;
+  /* A circle for one or two digits; it only widens from three. */
+  min-width: 18px;
+  height: 18px;
+  padding-inline: 2px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 9px;
+}
+.server-button > .unread-marker {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--rail);
 }
 .status-dot.disconnected,
 .status-dot.failed {
@@ -1351,10 +1385,6 @@ textarea:focus-visible {
   font-size: 14px;
   font-weight: 600;
 }
-.live-channel small {
-  margin-left: auto;
-  white-space: nowrap;
-}
 .live-channel.selected,
 .live-channel:hover {
   color: var(--text);
@@ -1415,8 +1445,7 @@ textarea:focus-visible {
 .live-channel > svg {
   flex: none;
 }
-.room-speaker,
-.live-channel:has(.room-speaker) small {
+.room-speaker {
   color: var(--mint, var(--text));
 }
 .live-channel:has(.room-speaker) {

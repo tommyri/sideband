@@ -62,8 +62,8 @@
   font-size: 12px;
   line-height: 18px;
   border-radius: 6px;
-  color: var(--on-coral);
-  background: var(--coral);
+  color: var(--on-unread);
+  background: var(--unread);
 }
 
 @container (max-width: 820px) {

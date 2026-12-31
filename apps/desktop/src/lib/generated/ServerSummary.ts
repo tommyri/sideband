@@ -16,4 +16,12 @@ localName?: string,
 /**
  * Whether the member's name follows a profile to paired devices.
  */
-nameSyncs?: boolean, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, connectedProfileId?: string, unread: number, status: ConnectionStatus, stamp?: ViewStamp, appearance?: ServerAppearance, deviceName?: string, };
+nameSyncs?: boolean, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, connectedProfileId?: string, 
+/**
+ * Mentions and direct messages.
+ */
+unread: number, 
+/**
+ * Other new messages, outside muted channels.
+ */
+otherUnread?: boolean, status: ConnectionStatus, stamp?: ViewStamp, appearance?: ServerAppearance, deviceName?: string, };

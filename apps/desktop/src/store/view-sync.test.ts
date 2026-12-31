@@ -49,6 +49,7 @@ const badge = (sequence: number, total: number) => ({
     {
       kind: 'unread',
       total,
+      other: !total,
       badges: [{ id: 'general', unread: !!total, mentions: total, unreadCount: null }],
     },
   ],

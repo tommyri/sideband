@@ -890,6 +890,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
     let members = index.memberships();
     let saved = crate::profile::catalog::server_list(state.storage.servers(), members)?;
     let clients = state.clients();
+    let preferences = state.storage.notifications();
     let servers = saved
         .into_iter()
         .filter(|(s, _)| !state.storage.hidden(&s.id))
@@ -931,6 +932,10 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
             let appearance = view
                 .as_deref()
                 .and_then(crate::types::ServerAppearance::read);
+            let mark = view
+                .as_deref()
+                .map(|v| crate::notifications::server_mark(v, &server, &preferences))
+                .unwrap_or_default();
             Ok(ServerSummary {
                 stamp: view.as_ref().map(|v| {
                     crate::views::ViewStamp::snapshot(
@@ -951,11 +956,8 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 profile_username: default_name.or(profile_username),
                 profile_selection: selection,
                 connected_profile_id: clients.session(&server).and_then(|s| s.profile_id.clone()),
-                unread: view.as_ref().map_or(0, |v| {
-                    ss_client_core::unread::unread_conversations(v)
-                        .try_into()
-                        .unwrap_or(u32::MAX)
-                }),
+                unread: mark.for_you,
+                other_unread: mark.other,
                 status: view.map_or(ConnectionStatus::Disconnected, |v| status(&v.connection)),
             })
         })
