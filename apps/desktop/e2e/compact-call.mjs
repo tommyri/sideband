@@ -10,6 +10,7 @@ import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
 import { checkPanelEdges } from './panel-edges.mjs'
 import { checkHeaderGaps, checkNarrowKeyReminder, checkSmallWindows } from './small-windows.mjs'
+import { checkActivity } from './activity.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
@@ -410,6 +411,17 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkNavigation(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
+  test(`Activity and games at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkActivity(
       page,
       'http://127.0.0.1:' + server.httpServer.address().port,
       member,

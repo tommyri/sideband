@@ -425,7 +425,7 @@ pub fn offline_presence(_user: Id) -> v1::Presence {
     v1::Presence {
         status: i32::from(v1::PresenceStatus::Offline),
         activity: String::new(),
-        game: false,
+        game_since_ms: None,
     }
 }
 

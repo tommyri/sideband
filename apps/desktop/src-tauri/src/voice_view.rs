@@ -58,6 +58,10 @@ pub struct MemberView {
     pub role_position: i32,
     pub presence: String,
     pub activity: String,
+    /// `activity` is a game, open since then. Unix milliseconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub game_since: Option<i64>,
     pub can_kick: bool,
     pub can_ban: bool,
     pub can_mute: bool,
@@ -342,7 +346,8 @@ fn member_view(
             _ => "offline",
         }
         .into(),
-        activity: presence.map_or_else(String::new, activity),
+        activity: presence.map_or_else(String::new, |p| p.activity.clone()),
+        game_since: presence.and_then(|p| p.game_since_ms),
         can_kick: rights.kick,
         can_ban: rights.ban,
         can_mute: rights.mute,
@@ -616,15 +621,6 @@ pub fn snapshot(
         participants: participants(state)?,
         active_voice,
     })
-}
-
-/// A member's activity in the words that others read.
-fn activity(presence: &ss_client_core::v1::Presence) -> String {
-    if presence.game && !presence.activity.is_empty() {
-        format!("Playing {}", presence.activity)
-    } else {
-        presence.activity.clone()
-    }
 }
 
 #[cfg(test)]

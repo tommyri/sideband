@@ -45,6 +45,10 @@ export function connectRoom(options) {
     occupants = [],
     // A server error message the next move fails with.
     refuseMove = null,
+    // The start of `activity_snapshot`, and the game that is open.
+    ownActivity = {},
+    openGame = null,
+    gameSince = Date.now() - 42 * 60_000,
     // What a damaged settings file reset, as { audio, shortcuts }.
     settingsReset = {},
     // Whether profiles still have to hear that stats are recorded.
@@ -199,6 +203,39 @@ export function connectRoom(options) {
   window.replaceMembers = (projection) => {
     members = projection
     publish({ kind: 'members' })
+  }
+  // What the member shows, as the shell decides it. `openGame` is running.
+  const activity = {
+    custom: null,
+    servers: [],
+    findsGames: true,
+    shareGames: false,
+    game: null,
+    hiddenGames: [],
+    recent: [],
+    ...ownActivity,
+  }
+  const activityChanged = () => {
+    const { shareGames, hiddenGames, custom, servers } = activity
+    activity.game =
+      shareGames && openGame && !hiddenGames.includes(openGame)
+        ? { name: openGame, since: gameSince }
+        : null
+    const shown = servers.includes(server.id)
+    const game = shown && !custom ? activity.game : null
+    members = members.map((member) =>
+      member.id === 'jules'
+        ? {
+            ...member,
+            activity: (shown && custom?.text) || (game?.name ?? ''),
+            gameSince: game?.since,
+          }
+        : member,
+    )
+    publish({ kind: 'members' })
+    emit('ss://event', { serverId: server.id, event: { kind: 'membersChanged' } })
+    emit('ss://activity', null)
+    return structuredClone(activity)
   }
   let refusal = refuseMove
   window.memberActions = []
@@ -990,6 +1027,32 @@ export function connectRoom(options) {
             throw error
           }
           return
+        case 'activity_snapshot':
+          return structuredClone(activity)
+        case 'set_activity':
+          activity.custom = { text: args.text, clears: args.clears, until: args.until }
+          activity.servers = args.servers
+          activity.recent = [
+            { text: args.text, clears: args.clears },
+            ...activity.recent.filter((recent) => recent.text !== args.text),
+          ].slice(0, 3)
+          return activityChanged()
+        case 'clear_activity':
+          activity.custom = null
+          return activityChanged()
+        case 'show_activity_on':
+          activity.servers = activity.servers.filter((id) => id !== args.server)
+          if (args.show) activity.servers.push(args.server)
+          return activityChanged()
+        case 'find_game':
+          return openGame
+        case 'share_games':
+          activity.shareGames = args.share
+          return activityChanged()
+        case 'hide_game':
+          activity.hiddenGames = activity.hiddenGames.filter((name) => name !== args.name)
+          if (args.hide) activity.hiddenGames.push(args.name)
+          return activityChanged()
         default:
           return null
       }

@@ -63,7 +63,9 @@ impl Presence {
                 status,
                 Activity {
                     text: command.activity.clone(),
-                    game: command.game,
+                    game_since: command
+                        .game_seconds
+                        .map(|open| ss_core::Timestamp::now().as_millis() - i64::from(open) * 1000),
                 },
             )
             .map_err(Error::Invalid)?;

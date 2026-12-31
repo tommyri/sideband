@@ -120,7 +120,7 @@ async fn presence_follows_the_first_and_last_connection() {
         Msg::SetPresence(v1::SetPresence {
             status: i32::from(v1::PresenceStatus::Idle),
             activity: "lunch".into(),
-            game: false,
+            game_seconds: None,
         }),
     )
     .await;
@@ -134,7 +134,7 @@ async fn presence_follows_the_first_and_last_connection() {
         Msg::SetPresence(v1::SetPresence {
             status: offline(),
             activity: String::new(),
-            game: false,
+            game_seconds: None,
         }),
     )
     .await;

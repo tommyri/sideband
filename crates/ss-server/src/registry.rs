@@ -130,8 +130,16 @@ struct UserConnection {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Activity {
     pub text: String,
-    /// The text names a game that the computer found.
-    pub game: bool,
+    /// When the game started that the text names, Unix milliseconds. Absent
+    /// for the user's own words.
+    pub game_since: Option<i64>,
+}
+
+impl Activity {
+    /// The same activity, whatever the start of its game.
+    fn is(&self, other: &Self) -> bool {
+        self.text == other.text && self.game_since.is_some() == other.game_since.is_some()
+    }
 }
 
 impl UserPresence {
@@ -140,7 +148,7 @@ impl UserPresence {
         self.conns
             .iter()
             .filter(|conn| !conn.activity.text.is_empty())
-            .max_by_key(|conn| (!conn.activity.game, conn.changed))
+            .max_by_key(|conn| (conn.activity.game_since.is_none(), conn.changed))
             .map(|conn| conn.activity.clone())
             .unwrap_or_default()
     }
@@ -194,7 +202,7 @@ impl PresenceBook {
             .iter_mut()
             .find(|open| open.id == conn)
             .ok_or("not connected")?;
-        if open.activity != activity {
+        if !open.activity.is(&activity) {
             entry.changes += 1;
             open.changed = entry.changes;
             open.activity = activity;
@@ -211,7 +219,7 @@ impl PresenceBook {
                 v1::Presence {
                     status: entry.status,
                     activity: activity.text,
-                    game: activity.game,
+                    game_since_ms: activity.game_since,
                 }
             }
             _ => offline_presence(),
@@ -632,7 +640,7 @@ fn offline_presence() -> v1::Presence {
     v1::Presence {
         status: i32::from(v1::PresenceStatus::Offline),
         activity: String::new(),
-        game: false,
+        game_since_ms: None,
     }
 }
 
@@ -641,7 +649,7 @@ fn presence_event(user: Id, status: i32, activity: Activity) -> v1::server_envel
         user_id: id_to_bytes(user),
         status,
         activity: activity.text,
-        game: activity.game,
+        game_since_ms: activity.game_since,
     })
 }
 
@@ -783,7 +791,7 @@ mod tests {
         book.connect(user, first);
         let lunch = || Activity {
             text: "lunch".into(),
-            game: false,
+            game_since: None,
         };
         let status = i32::from(v1::PresenceStatus::Idle);
         let idle = book
@@ -814,24 +822,29 @@ mod tests {
         book.connect(user, desk);
         book.connect(user, laptop);
         let online = i32::from(v1::PresenceStatus::Online);
-        let mut set = |conn, text: &str, game| {
+        let mut set = |conn, text: &str, game_since: Option<i64>| {
             let activity = Activity {
                 text: text.into(),
-                game,
+                game_since,
             };
             book.set(user, conn, online, activity).unwrap();
             let shown = book.get(user);
-            (shown.activity, shown.game)
+            (shown.activity, shown.game_since_ms)
         };
-        assert_eq!(set(desk, "Hades II", true), ("Hades II".into(), true));
+        assert_eq!(set(desk, "Hades II", Some(5)), ("Hades II".into(), Some(5)));
+        // The same game keeps its start.
+        assert_eq!(set(desk, "Hades II", Some(9)).1, Some(5));
         // A second computer with nothing to say doesn't clear the first.
-        assert_eq!(set(laptop, "", false), ("Hades II".into(), true));
-        assert_eq!(set(laptop, "Dinner", false), ("Dinner".into(), false));
-        assert_eq!(set(desk, "Celeste", true), ("Dinner".into(), false));
+        assert_eq!(set(laptop, "", None), ("Hades II".into(), Some(5)));
+        assert_eq!(set(laptop, "Dinner", None), ("Dinner".into(), None));
+        assert_eq!(set(desk, "Celeste", Some(7)), ("Dinner".into(), None));
         let Some(v1::server_envelope::Msg::PresenceUpdated(event)) = book.disconnect(laptop) else {
             panic!("the other activity shows");
         };
-        assert_eq!((event.activity.as_str(), event.game), ("Celeste", true));
+        assert_eq!(
+            (event.activity.as_str(), event.game_since_ms),
+            ("Celeste", Some(7))
+        );
         assert_eq!(event.status, online);
         book.disconnect(desk);
         book.connect(user, desk);

@@ -238,7 +238,7 @@ fn presence() -> Msg {
     Msg::SetPresence(v1::SetPresence {
         status: i32::from(v1::PresenceStatus::Online),
         activity: String::new(),
-        game: false,
+        game_seconds: None,
     })
 }
 

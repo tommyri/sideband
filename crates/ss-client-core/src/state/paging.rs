@@ -64,7 +64,7 @@ impl WelcomePages {
                 self.edits.entry(id(&e.user_id)?).or_default().presence = Some(v1::Presence {
                     status: e.status,
                     activity: e.activity.clone(),
-                    game: e.game,
+                    game_since_ms: e.game_since_ms,
                 });
             }
             Msg::MemberRolesUpdated(e) => {

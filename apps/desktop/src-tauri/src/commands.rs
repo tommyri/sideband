@@ -649,7 +649,7 @@ pub(crate) async fn connect_session(
     // Do Not Disturb and the activity can change before that reaches the new
     // client.
     if let Some(client) = published.source.upgrade()
-        && crate::activity::presence(state, &key, &client) != sent
+        && !crate::activity::same(&crate::activity::presence(state, &key, &client), &sent)
     {
         let _ = crate::activity::send(state, &client, true).await;
     }

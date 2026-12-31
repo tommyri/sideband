@@ -270,6 +270,6 @@ message PresenceUpdated {
   PresenceStatus status = 2;
   // New activity text. Empty clears it.
   string activity = 3;
-  // `activity` is the name of a game that the member's computer found.
-  bool game = 4;
+  // As `Presence.game_since_ms`.
+  optional int64 game_since_ms = 4;
 }

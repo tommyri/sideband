@@ -24,12 +24,43 @@ pub struct Preferences {
     pub share_games: bool,
     /// Names of games never to show.
     pub hidden_games: BTreeSet<String>,
+    /// What the user typed before, newest first, to pick again.
+    pub recent: Vec<Recent>,
+}
+
+/// How many activities to offer again.
+const RECENT: usize = 3;
+
+/// When an activity clears, as the user picks it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Clears {
+    HalfHour,
+    Hour,
+    FourHours,
+    Today,
+    Never,
+}
+
+/// An activity to pick again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recent {
+    pub text: String,
+    pub clears: Clears,
+}
+
+/// A game that is open on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Playing {
+    pub name: String,
+    pub seconds: u32,
 }
 
 /// An activity in the user's own words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Custom {
     pub text: String,
+    pub clears: Clears,
     /// When it clears, Unix milliseconds. Absent when the user clears it.
     pub until: Option<i64>,
 }
@@ -64,6 +95,20 @@ impl Preferences {
         });
     }
 
+    /// Show the user's own words from now on, and offer them again later.
+    pub fn set_custom(&mut self, custom: Custom) {
+        self.recent.retain(|recent| recent.text != custom.text);
+        self.recent.insert(
+            0,
+            Recent {
+                text: custom.text.clone(),
+                clears: custom.clears,
+            },
+        );
+        self.recent.truncate(RECENT);
+        self.custom = Some(custom);
+    }
+
     /// The user's own words, until they expire.
     pub fn custom(&self, now: i64) -> Option<&Custom> {
         self.custom
@@ -72,8 +117,8 @@ impl Preferences {
     }
 
     /// The game to show out of the one `found`.
-    pub fn game<'a>(&self, found: Option<&'a str>) -> Option<&'a str> {
-        found.filter(|name| self.share_games && !self.hidden_games.contains(*name))
+    pub fn game<'a>(&self, found: Option<&'a Playing>) -> Option<&'a Playing> {
+        found.filter(|game| self.share_games && !self.hidden_games.contains(&game.name))
     }
 
     /// The presence to send to `server`, signed in there as `account`.
@@ -82,7 +127,7 @@ impl Preferences {
         server: &str,
         account: Option<Id>,
         dnd: bool,
-        found: Option<&str>,
+        found: Option<&Playing>,
         now: i64,
     ) -> v1::SetPresence {
         let shown = account.is_some_and(|account| self.shows_on(server, account));
@@ -96,10 +141,10 @@ impl Preferences {
             } as i32,
             activity: custom
                 .map(|custom| custom.text.as_str())
-                .or(game)
+                .or(game.map(|game| game.name.as_str()))
                 .unwrap_or_default()
                 .to_owned(),
-            game: game.is_some(),
+            game_seconds: game.map(|game| game.seconds),
         }
     }
 }
@@ -129,29 +174,43 @@ mod tests {
 
     const HOME: &str = "home.example:443";
 
-    fn sent(prefs: &Preferences, account: Id, found: Option<&str>, now: i64) -> (String, bool) {
+    fn hades() -> Playing {
+        Playing {
+            name: "Hades II".into(),
+            seconds: 60,
+        }
+    }
+
+    fn dinner(until: Option<i64>) -> Custom {
+        Custom {
+            text: "Dinner".into(),
+            clears: Clears::Hour,
+            until,
+        }
+    }
+
+    fn sent(
+        prefs: &Preferences,
+        account: Id,
+        found: Option<&Playing>,
+        now: i64,
+    ) -> (String, Option<u32>) {
         let presence = prefs.presence(HOME, Some(account), false, found, now);
-        (presence.activity, presence.game)
+        (presence.activity, presence.game_seconds)
     }
 
     #[test]
     fn nothing_is_shown_until_a_server_is_turned_on_for_that_account() {
         let [own, other] = [(); 2].map(|()| Id::generate());
         let mut prefs = Preferences {
-            custom: Some(Custom {
-                text: "Dinner".into(),
-                until: None,
-            }),
+            custom: Some(dinner(None)),
             share_games: true,
             ..Preferences::default()
         };
-        assert_eq!(
-            sent(&prefs, own, Some("Hades II"), 0),
-            (String::new(), false)
-        );
+        assert_eq!(sent(&prefs, own, Some(&hades()), 0), (String::new(), None));
         prefs.show_on(HOME, own, true);
-        assert_eq!(sent(&prefs, own, None, 0), ("Dinner".into(), false));
-        assert_eq!(sent(&prefs, other, None, 0), (String::new(), false));
+        assert_eq!(sent(&prefs, own, None, 0), ("Dinner".into(), None));
+        assert_eq!(sent(&prefs, other, None, 0), (String::new(), None));
         let elsewhere = prefs.presence("elsewhere.example:443", Some(own), false, None, 0);
         assert_eq!(elsewhere.activity, "");
         assert_eq!(prefs.presence(HOME, None, false, None, 0).activity, "");
@@ -166,30 +225,25 @@ mod tests {
     fn own_words_go_before_a_game_until_they_expire() {
         let own = Id::generate();
         let mut prefs = Preferences {
-            custom: Some(Custom {
-                text: "Dinner".into(),
-                until: Some(100),
-            }),
+            custom: Some(dinner(Some(100))),
             ..Preferences::default()
         };
         prefs.show_on(HOME, own, true);
-        let game = Some("Hades II");
-        assert_eq!(sent(&prefs, own, game, 99), ("Dinner".into(), false));
-        assert_eq!(sent(&prefs, own, game, 100), (String::new(), false), "off");
+        let playing = hades();
+        let game = Some(&playing);
+        assert_eq!(sent(&prefs, own, game, 99), ("Dinner".into(), None));
+        assert_eq!(sent(&prefs, own, game, 100), (String::new(), None), "off");
         prefs.share_games = true;
-        assert_eq!(sent(&prefs, own, game, 100), ("Hades II".into(), true));
+        assert_eq!(sent(&prefs, own, game, 100), ("Hades II".into(), Some(60)));
         prefs.hidden_games.insert("Hades II".into());
-        assert_eq!(sent(&prefs, own, game, 100), (String::new(), false));
+        assert_eq!(sent(&prefs, own, game, 100), (String::new(), None));
     }
 
     #[test]
     fn do_not_disturb_and_the_activity_leave_each_other_alone() {
         let own = Id::generate();
         let mut prefs = Preferences {
-            custom: Some(Custom {
-                text: "Dinner".into(),
-                until: None,
-            }),
+            custom: Some(dinner(None)),
             ..Preferences::default()
         };
         prefs.show_on(HOME, own, true);
@@ -211,5 +265,19 @@ mod tests {
         );
         assert_eq!(tidy(&"å".repeat(200)).chars().count(), MAX_CHARS);
         assert_eq!(tidy(" \n"), "");
+    }
+
+    #[test]
+    fn the_last_few_activities_are_offered_again_once_each() {
+        let mut prefs = Preferences::default();
+        for text in ["one", "two", "three", "one", "four"] {
+            prefs.set_custom(Custom {
+                text: text.into(),
+                ..dinner(None)
+            });
+        }
+        let recent: Vec<_> = prefs.recent.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(recent, ["four", "one", "three"]);
+        assert_eq!(prefs.custom(0).unwrap().text, "four");
     }
 }

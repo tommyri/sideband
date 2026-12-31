@@ -9,7 +9,7 @@ use crate::{
 use serde::Serialize;
 use ss_client_core::{
     Client, ConnectionState,
-    activity::{Custom, tidy},
+    activity::{Clears, Custom, Playing, Recent, tidy},
     v1,
 };
 use ss_core::Id;
@@ -17,7 +17,7 @@ use ss_net::pins::ServerId;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -29,11 +29,34 @@ type Sent = Arc<tokio::sync::Mutex<Option<(Weak<Client>, v1::SetPresence)>>>;
 
 #[derive(Default)]
 pub(crate) struct Activity {
-    /// The game being played. Never saved.
-    game: Mutex<Option<String>>,
+    /// The game being played, and since when. Never saved.
+    game: Mutex<Option<(String, Instant)>>,
     /// One lock for each server. The presence is read under it, so the last
     /// one sent is the current one, and a slow server delays no other.
     sent: Mutex<BTreeMap<ServerId, Sent>>,
+}
+
+impl Activity {
+    fn playing(&self) -> Option<Playing> {
+        lock(&self.game).as_ref().map(|(name, since)| Playing {
+            name: name.clone(),
+            seconds: u32::try_from(since.elapsed().as_secs()).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// The same game keeps its start.
+    fn play(&self, game: Option<String>) {
+        let mut playing = lock(&self.game);
+        if playing.as_ref().map(|(name, _)| name) != game.as_ref() {
+            *playing = game.map(|name| (name, Instant::now()));
+        }
+    }
+}
+
+/// Whether members see the same, as only the time played goes on.
+pub(crate) fn same(a: &v1::SetPresence, b: &v1::SetPresence) -> bool {
+    (a.status, &a.activity, a.game_seconds.is_some())
+        == (b.status, &b.activity, b.game_seconds.is_some())
 }
 
 fn now() -> i64 {
@@ -48,12 +71,12 @@ fn account(client: &Client) -> Option<Id> {
 
 /// What members of `server` should see now.
 pub(crate) fn presence(state: &AppState, server: &ServerId, client: &Client) -> v1::SetPresence {
-    let game = lock(&state.activity.game).clone();
+    let game = state.activity.playing();
     state.storage.activity().presence(
         server.as_str(),
         account(client),
         state.storage.notifications().dnd,
-        game.as_deref(),
+        game.as_ref(),
         now(),
     )
 }
@@ -74,7 +97,7 @@ pub(crate) async fn send(
     let next = presence(state, &server, client);
     let took = sent
         .as_ref()
-        .is_some_and(|(to, last)| to.ptr_eq(&Arc::downgrade(client)) && *last == next);
+        .is_some_and(|(to, last)| to.ptr_eq(&Arc::downgrade(client)) && same(last, &next));
     if took && !again {
         return Ok(());
     }
@@ -133,7 +156,7 @@ pub(crate) async fn watch(app: AppHandle) {
                 .await
                 .is_ok();
         }
-        let current = lock(&state.activity.game).clone();
+        let current = state.activity.playing().map(|game| game.name);
         let found = if prefs.share_games {
             let last = current.clone();
             let looked = tauri::async_runtime::spawn_blocking(move || {
@@ -149,7 +172,7 @@ pub(crate) async fn watch(app: AppHandle) {
             None
         };
         if found != current {
-            *lock(&state.activity.game) = found;
+            state.activity.play(found);
             changed = true;
         }
         if changed {
@@ -169,13 +192,21 @@ pub struct ActivityView {
     finds_games: bool,
     share_games: bool,
     /// The game being shown, or that would be on a server that is turned on.
-    game: Option<String>,
+    game: Option<Game>,
     hidden_games: BTreeSet<String>,
+    recent: Vec<Recent>,
+}
+
+#[derive(Serialize)]
+struct Game {
+    name: String,
+    /// Unix milliseconds.
+    since: i64,
 }
 
 fn view(state: &AppState) -> ActivityView {
     let prefs = state.storage.activity();
-    let found = lock(&state.activity.game).clone();
+    let found = state.activity.playing();
     ActivityView {
         custom: prefs.custom(now()).cloned(),
         servers: state
@@ -188,7 +219,11 @@ fn view(state: &AppState) -> ActivityView {
             .collect(),
         finds_games: games::SUPPORTED,
         share_games: prefs.share_games,
-        game: prefs.game(found.as_deref()).map(str::to_owned),
+        game: prefs.game(found.as_ref()).map(|game| Game {
+            name: game.name.clone(),
+            since: now() - i64::from(game.seconds) * 1000,
+        }),
+        recent: prefs.recent,
         hidden_games: prefs.hidden_games,
     }
 }
@@ -238,6 +273,7 @@ pub fn activity_snapshot(state: State<'_, AppState>) -> ActivityView {
 pub async fn set_activity(
     app: AppHandle,
     text: String,
+    clears: Clears,
     until: Option<i64>,
     servers: Vec<String>,
 ) -> Result<ActivityView, ApiError> {
@@ -253,7 +289,11 @@ pub async fn set_activity(
         .filter_map(|(id, client)| Some((id.as_str().to_owned(), account(client)?)))
         .collect();
     change(&app, move |prefs| {
-        prefs.custom = Some(Custom { text, until });
+        prefs.set_custom(Custom {
+            text,
+            clears,
+            until,
+        });
         for (server, account) in &connected {
             prefs.show_on(server, *account, false);
         }
@@ -292,7 +332,9 @@ pub async fn share_games(
     share: bool,
     game: Option<String>,
 ) -> Result<ActivityView, ApiError> {
-    *lock(&app.state::<AppState>().activity.game) = game.filter(|_| share);
+    app.state::<AppState>()
+        .activity
+        .play(game.filter(|_| share));
     change(&app, move |prefs| prefs.share_games = share).await
 }
 
@@ -331,13 +373,13 @@ mod tests {
         let own = account(&client).unwrap();
         let shown = || {
             let presence = world.server.registry().presence(own);
-            (presence.activity, presence.game)
+            (presence.activity, presence.game_since_ms.is_some())
         };
         let change = |change: fn(&mut ss_client_core::activity::Preferences)| {
             state.storage.change_activity(change).unwrap();
         };
 
-        *lock(&state.activity.game) = Some("Hades II".into());
+        state.activity.play(Some("Hades II".into()));
         change(|prefs| prefs.share_games = true);
         send(&state, &client, false).await.unwrap();
         assert_eq!(shown(), (String::new(), false), "no server is turned on");
@@ -352,6 +394,7 @@ mod tests {
         change(|prefs| {
             prefs.custom = Some(Custom {
                 text: "Dinner".into(),
+                clears: Clears::Never,
                 until: None,
             });
         });
