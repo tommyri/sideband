@@ -12,6 +12,8 @@ import { empty, useShortcuts, type Snapshot } from '../settings/shortcuts/store'
 import { VoiceDock } from '../voice/VoiceDock'
 import { defaults, useAudioStore } from '../settings/audio/store'
 import { forgetServerView, refreshVoice, revokeConversation, useVoiceStore } from '../voice/store'
+import { usePreferences } from '../notifications/api'
+import { defaults as defaultPreferences } from '../notifications/model'
 import { chatAction, chatSnapshot, loadHistory } from '../chat/api'
 import { navigateMessage, useChatNavigation } from '../chat/navigation'
 import { useAppStore } from '../../store/app-store'
@@ -37,6 +39,10 @@ vi.mock(import('../chat/api'), async (original) => ({
     canManage: false,
   })),
   chatAction: vi.fn(async () => {}),
+}))
+vi.mock('../notifications/api', async (original) => ({
+  ...(await original<typeof import('../notifications/api')>()),
+  usePreferences: vi.fn(),
 }))
 vi.mock('../voice/api', () => ({
   getServerView: vi.fn(),
@@ -1761,4 +1767,53 @@ it('refreshes a stale unread subtotal once after a remote read without entering 
   expect(loadDmPage).toHaveBeenCalledExactlyOnceWith('server')
   expect(chatSnapshot).not.toHaveBeenCalled()
   expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
+})
+
+it('reads unread channels out, also from a folded category', async () => {
+  const view = fixture()
+  view.channels[1] = { ...channel, unread: true, mentions: 1 }
+  view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general', unread: true })
+  vi.mocked(getServerView).mockResolvedValue(view)
+  useVoiceStore.setState({ views: { server: view }, active: null })
+  render(<ChannelWorkspace server="server" />)
+  expect(screen.getByRole('button', { name: 'Open Studio chat' })).toHaveAccessibleDescription(
+    /^Unread messages, 1 mention /,
+  )
+  expect(
+    screen.getByRole('button', { name: 'Open text channel general' }),
+  ).toHaveAccessibleDescription('Unread messages')
+  const category = screen.getByRole('button', { name: 'Social' })
+  expect(category).not.toHaveAccessibleDescription()
+  expect(category.querySelector('.unread-marker, .unread-count')).toBeNull()
+  fireEvent.click(category)
+  expect(screen.queryByRole('button', { name: 'Open text channel general' })).toBeNull()
+  expect(category).toHaveAccessibleName('Social')
+  expect(category).toHaveAccessibleDescription('Unread messages, 1 mention')
+  expect(category.querySelector('.unread-count')).toHaveTextContent('1')
+  fireEvent.click(screen.getByRole('button', { name: 'Collapse Channels' }))
+  expect(screen.getByRole('button', { name: 'Channels' })).toHaveAccessibleDescription(
+    'Unread messages',
+  )
+})
+
+it('leaves muted channels without a dot and keeps their mentions', () => {
+  const view = fixture()
+  view.channels[1] = { ...channel, unread: true, mentions: 1 }
+  view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general', unread: true })
+  vi.mocked(usePreferences).mockReturnValue({
+    ...defaultPreferences,
+    channels: { 'server/text': 'none', 'server/voice': 'none' },
+  })
+  useVoiceStore.setState({ views: { server: view }, active: null })
+  try {
+    render(<ChannelWorkspace server="server" />)
+    const general = screen.getByRole('button', { name: 'Open text channel general' })
+    expect(general).not.toHaveAccessibleDescription('Unread messages')
+    expect(general.querySelector('.unread-marker')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Open Studio chat' }).querySelector('.unread-count'),
+    ).toHaveTextContent('1')
+  } finally {
+    vi.mocked(usePreferences).mockReset()
+  }
 })

@@ -61,6 +61,10 @@ export const defaults: Preferences = {
   mutedServers: [],
   channels: {},
 }
+/** Whether a channel is muted, by itself or with its server. */
+export function isMuted(p: Preferences | undefined, server: string, channel: string) {
+  return !!p && silencedBy({ ...p, dnd: false }, server, channel) !== null
+}
 /** Why nothing in a channel alerts, not even a mention. */
 export function silencedBy(p: Preferences, server: string, channel: string) {
   if (p.dnd) return 'dnd'

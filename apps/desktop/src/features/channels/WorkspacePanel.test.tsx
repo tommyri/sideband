@@ -26,14 +26,20 @@ const pip: InstalledApp = {
   data: {},
   save: async () => {},
 }
-function Harness({ compact = false, connected = true, user = 'user', beside = false } = {}) {
+function Harness({
+  compact = false,
+  connected = true,
+  user = 'user',
+  beside = false,
+  mentions = 3,
+} = {}) {
   const [panel, setPanel] = useState<PanelKind | null>(null)
   const [app, setApp] = useState(beside ? pip : undefined)
   const controls = { panel, setPanel, connected }
   return (
     <>
       <nav>
-        <PanelButtons {...controls} roomChat pins unread={3} />
+        <PanelButtons {...controls} roomChat pins unread mentions={mentions} />
       </nav>
       <WorkspacePanel
         {...controls}
@@ -62,7 +68,8 @@ afterEach(() => {
 it('shows one panel at a time, handles Escape after menus and restores focus', () => {
   render(<Harness />)
   const chat = screen.getByRole('button', { name: 'Room chat' })
-  expect(chat).toHaveAccessibleDescription(/3 unread/)
+  expect(chat).toHaveAccessibleDescription('Unread messages, 3 mentions')
+  expect(chat).toHaveTextContent('3')
   click('Room chat')
   expect(screen.getByText('Message history')).toBeVisible()
   expect(chat).toHaveAttribute('aria-expanded', 'true')
@@ -167,4 +174,12 @@ it.each([false, true])('keeps an app beside chat until it is closed, compact: %s
   expect(screen.queryByRole('button', { name: 'Open Pip’s room' })).toBeNull()
   click('Close Pip')
   expect(screen.queryByRole('complementary')).toBeNull()
+})
+
+it('marks unread room chat with a dot, not a made-up number', () => {
+  render(<Harness mentions={0} />)
+  const chat = screen.getByRole('button', { name: 'Room chat' })
+  expect(chat).toHaveAccessibleDescription('Unread messages')
+  expect(chat.querySelector('.unread-marker')).not.toBeNull()
+  expect(chat).toHaveTextContent(/^\D*$/)
 })

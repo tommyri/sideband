@@ -77,6 +77,13 @@ impl Preferences {
         }
     }
 
+    /// Whether `channel` is muted, by itself or with its server. Do not
+    /// disturb is a pause, not a choice about one channel.
+    pub fn muted(&self, server: &str, channel: &str) -> bool {
+        self.muted_servers.contains(server)
+            || self.channels.get(&format!("{server}/{channel}")) == Some(&Level::None)
+    }
+
     /// Whether cues for `server` may play.
     pub fn sounds(&self, server: &str) -> bool {
         !self.dnd && !self.muted_servers.contains(server)

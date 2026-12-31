@@ -2,7 +2,7 @@ import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
 import { receiveRoomMessage } from '../channels/roomMessages'
 import { useEffect, useRef, useState } from 'react'
 import { notificationPreferences, saveNotificationPreferences, testNotification } from './api'
-import { useAppStore } from '../../store/app-store'
+import { serversChanged, useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import { defaults, type Preferences, type Level } from './model'
 import { serverName } from '../../lib/serverName'
@@ -105,6 +105,8 @@ export function NotificationSettings({
       await saveNotificationPreferences(draft)
       receiveRoomMessage(null)
       setSaved(draft)
+      // Muting changes what the server icons show.
+      serversChanged()
       if (test) await testNotification()
       setStatus(
         test
