@@ -784,6 +784,7 @@ async fn the_last_presence_announced_is_the_current_one() {
         Msg::SetPresence(v1::SetPresence {
             status: i32::from(status),
             activity: String::new(),
+            game_seconds: None,
         })
     };
     for _ in 0..40 {

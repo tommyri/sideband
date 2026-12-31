@@ -44,6 +44,7 @@ pub struct AppState {
     pub emoji: crate::emoji::Emoji,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) stats: Arc<crate::stats::Stats>,
+    pub(crate) activity: crate::activity::Activity,
 }
 
 impl AppState {
@@ -75,6 +76,7 @@ impl AppState {
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
             audio_settings: Arc::new(audio_settings),
             diagnostics,
+            activity: crate::activity::Activity::default(),
             stats: Arc::new(crate::stats::Stats::new(path.join("profile.json"))),
         })
     }
