@@ -267,7 +267,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, instance) (rate(sideband_db_seconds_bucket[5m])))",
+          "expr": "max by (instance) (sideband_db_seconds{quantile=\"0.95\"})",
           "legendFormat": "{{instance}}"
         }
       ],

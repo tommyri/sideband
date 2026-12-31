@@ -336,7 +336,8 @@ The image uses only the exact alpha tag. The GitHub prerelease and both signed
 update manifests reference the same commit. Reruns can finish a draft and
 repair a feed. Use a fresh alpha number for changes to published binaries.
 Update the server manifest, workspace dependency requirements and Cargo
-lockfiles together. Packaging supplies the desktop version at build time.
+lockfiles together. Put the same version in `deploy/docker-compose.yml` and
+`deploy/docker-compose.nginx.yml`; the release stops if they differ. Packaging supplies the desktop version at build time.
 
 Install the first alpha from its GitHub release. **Settings → Updates and build** checks
 `desktop-alpha-updates` for that platform, with separate NSIS and MSI payloads
