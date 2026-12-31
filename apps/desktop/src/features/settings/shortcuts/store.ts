@@ -52,8 +52,14 @@ export async function refreshShortcuts() {
   useShortcuts.setState({ snapshot: s })
   return s
 }
+const shortcutKey = ({ trigger, modifiers: m }: Binding) =>
+  JSON.stringify([trigger, !!m?.ctrl, !!m?.shift, !!m?.alt, !!m?.meta])
+/** Deafening also mutes, so one shortcut for both only deafens. */
+export const muteSharesDeafen = (p: Preferences) =>
+  !!p.mute && !!p.deafen && shortcutKey(p.mute) === shortcutKey(p.deafen)
 export function conflicts(p: Preferences) {
-  const triggers = [p.ptt, p.mute, p.deafen, p.sharing]
+  const mute = muteSharesDeafen(p) ? null : p.mute
+  const triggers = [p.ptt, mute, p.deafen, p.sharing]
     .filter((b): b is Binding => !!b)
     .map((b) => JSON.stringify(b.trigger))
   return new Set(triggers).size !== triggers.length

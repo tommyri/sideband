@@ -78,6 +78,33 @@ it('blocks overlapping triggers even when modifiers differ', () => {
   ).toBe(true)
   expect(conflicts(empty)).toBe(false)
 })
+it('accepts one shortcut for mute and deafen, and says what it does', async () => {
+  const key = { trigger: { key: 'KeyM' } }
+  // The app fills in the modifiers that a new shortcut leaves out.
+  const none = { ctrl: false, shift: false, alt: false, meta: false }
+  const shared = { ...empty, mute: key, deafen: { ...key, modifiers: none } }
+  expect(conflicts(shared)).toBe(false)
+  expect(conflicts({ ...shared, ptt: key })).toBe(true)
+  expect(conflicts({ ...shared, sharing: key })).toBe(true)
+  expect(conflicts({ ...shared, mute: { ...key, modifiers: { ctrl: true } } })).toBe(true)
+
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'capture_shortcut'
+      ? { binding: key, label: 'M' }
+      : {
+          ...snapshot,
+          preferences: { ...empty, deafen: key },
+          labels: ['Not bound', 'Not bound', 'M'],
+        },
+  )
+  render(<ShortcutSettings close={() => {}} />)
+  await screen.findByText('Also turns off your microphone.')
+  expect(screen.queryByText(/Same shortcut as deafen/)).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Set shortcut for toggle mute' }))
+  expect(await screen.findByText(/Same shortcut as deafen/)).toBeVisible()
+  expect(screen.queryByRole('alert')).toBeNull()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled())
+})
 it('shows system-managed options rather than raw capture for a portal', async () => {
   vi.mocked(invokeBridge).mockResolvedValue({
     ...snapshot,

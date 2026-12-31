@@ -9,6 +9,7 @@ import {
   saveShortcuts,
   conflicts,
   empty,
+  muteSharesDeafen,
   refreshShortcuts,
   useShortcuts,
   type Preferences,
@@ -155,13 +156,20 @@ export function ShortcutSettings({ close }: { close: () => void }) {
               </label>
               <p>
                 Your compositor chooses the keys. Mouse capture is unavailable. Apply to register
-                the actions, then configure them in system settings.
+                the actions, then configure them in system settings. Deafen also turns off your
+                microphone.
               </p>
             </>
           ) : (
             actions.map((action) => (
               <div className="shortcut-row" key={action.key}>
-                <strong>{action.title}</strong>
+                <div>
+                  <strong>{action.title}</strong>
+                  {action.key === 'deafen' && <p>Also turns off your microphone.</p>}
+                  {action.key === 'mute' && muteSharesDeafen(draft) && (
+                    <p>Same shortcut as deafen, so it turns off sound too.</p>
+                  )}
+                </div>
                 {draft[action.key] && (
                   <>
                     <span>{labels[action.index]}</span>

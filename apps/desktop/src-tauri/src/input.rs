@@ -52,10 +52,19 @@ impl Preferences {
     pub(crate) fn has_ptt(&self) -> bool {
         self.portal || self.ptt.is_some()
     }
+    /// Mute and deafen may use the same shortcut. Deafening also closes the
+    /// microphone, so that shortcut only deafens. Toggling both would unmute
+    /// someone who was already muted.
+    fn mute_shares_deafen(&self) -> bool {
+        self.mute
+            .zip(self.deafen)
+            .is_some_and(|(m, d)| m.trigger == d.trigger && m.modifiers == d.modifiers)
+    }
     fn bindings(&self) -> Vec<Binding> {
+        let mute = self.mute.filter(|_| !self.mute_shares_deafen());
         [
             (self.ptt, ShortcutAction::PushToTalk),
-            (self.mute, ShortcutAction::ToggleMute),
+            (mute, ShortcutAction::ToggleMute),
             (self.deafen, ShortcutAction::ToggleDeafen),
             (self.sharing, ShortcutAction::ToggleSharing),
         ]
@@ -1013,6 +1022,40 @@ mod tests {
         p.mute = Some(Binding::key(ss_input::Code::KeyM));
         assert!(p.validate().is_ok());
         assert_eq!(p.bindings()[1].action, ShortcutAction::ToggleMute);
+    }
+    #[test]
+    fn one_shortcut_for_mute_and_deafen_only_deafens() {
+        let key = Binding::key(Code::KeyM);
+        let shared = Preferences {
+            mute: Some(key),
+            deafen: Some(key),
+            ..Preferences::default()
+        };
+        assert!(shared.validate().is_ok());
+        assert_eq!(
+            shared.bindings(),
+            [key.with_action(ShortcutAction::ToggleDeafen)]
+        );
+        for conflicting in [
+            Preferences {
+                ptt: Some(key),
+                ..shared.clone()
+            },
+            Preferences {
+                sharing: Some(key),
+                ..shared.clone()
+            },
+            // Ctrl+M and M would both fire, so this isn't one shortcut.
+            Preferences {
+                mute: Some(
+                    serde_json::from_str(r#"{"trigger":{"key":"KeyM"},"modifiers":{"ctrl":true}}"#)
+                        .unwrap(),
+                ),
+                ..shared.clone()
+            },
+        ] {
+            assert!(conflicting.validate().is_err());
+        }
     }
     #[test]
     fn diagnostics_keep_only_ten_semantic_events() {
