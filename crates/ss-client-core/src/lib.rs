@@ -60,6 +60,7 @@ pub mod reactions;
 pub mod role_admin;
 pub mod search;
 pub mod server_settings;
+pub mod sound_pack;
 pub mod state;
 pub mod stats;
 pub mod storage;

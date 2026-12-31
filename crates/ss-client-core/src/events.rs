@@ -128,6 +128,8 @@ pub enum ClientEvent {
     Removed {
         /// True for a ban.
         banned: bool,
+        /// True when only this session ended, and nobody was kicked.
+        signed_out: bool,
         /// Server-supplied reason.
         reason: String,
     },

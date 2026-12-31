@@ -231,7 +231,7 @@ async fn signed_out(client: &Client, events: &mut broadcast::Receiver<ClientEven
     timeout(WAIT, async {
         loop {
             match events.recv().await {
-                Ok(ClientEvent::Removed { banned, reason }) => {
+                Ok(ClientEvent::Removed { banned, reason, .. }) => {
                     assert!(!banned);
                     assert!(reason.contains("signed out"), "{reason}");
                     break;

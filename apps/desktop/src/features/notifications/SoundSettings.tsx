@@ -11,9 +11,18 @@ type Props = {
   onChange: (disabled: Sound[]) => void
   pack?: string
   onPack: (pack?: string) => void
+  onPackRemoved: (pack: string) => void
 }
 
-export function SoundSettings({ disabled = [], dnd, volumeOff, onChange, pack, onPack }: Props) {
+export function SoundSettings({
+  disabled = [],
+  dnd,
+  volumeOff,
+  onChange,
+  pack,
+  onPack,
+  onPackRemoved,
+}: Props) {
   const [playing, setPlaying] = useState<Sound>()
   const [failed, setFailed] = useState(false)
   const [packs, setPacks] = useState<SoundPack[]>([])
@@ -44,7 +53,13 @@ export function SoundSettings({ disabled = [], dnd, volumeOff, onChange, pack, o
         <h3 id="sound-title">Sounds</h3>
         <span>On this device</span>
       </header>
-      <SoundPacks packs={packs} setPacks={setPacks} chosen={chosen?.id} onChoose={onPack} />
+      <SoundPacks
+        packs={packs}
+        setPacks={setPacks}
+        chosen={chosen?.id}
+        onChoose={onPack}
+        onRemoved={onPackRemoved}
+      />
       {failed && !reason ? (
         <p role="alert">Can’t play a preview. Check your output device in Audio settings.</p>
       ) : (

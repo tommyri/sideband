@@ -15,7 +15,7 @@ mod linux;
 pub(crate) struct FileDialog {
     pub title: &'static str,
     pub filter: &'static str,
-    pub extension: &'static str,
+    pub extensions: &'static [&'static str],
     pub save_as: Option<&'static str>,
 }
 
@@ -25,7 +25,7 @@ impl FileDialog {
         let dialog = rfd::AsyncFileDialog::new()
             .set_parent(window)
             .set_title(self.title)
-            .add_filter(self.filter, &[self.extension]);
+            .add_filter(self.filter, self.extensions);
         let file = if let Some(name) = self.save_as {
             dialog.set_file_name(name).save_file().await
         } else {

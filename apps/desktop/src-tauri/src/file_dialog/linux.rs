@@ -37,7 +37,9 @@ async fn choose(
     dialog.set_local_only(true);
     let filter = FileFilter::new();
     filter.set_name(Some(options.filter));
-    filter.add_pattern(&format!("*.{}", options.extension));
+    for extension in options.extensions {
+        filter.add_pattern(&format!("*.{extension}"));
+    }
     dialog.add_filter(filter);
     if let Some(name) = options.save_as {
         dialog.set_current_name(name);
@@ -64,13 +66,13 @@ mod tests {
             FileDialog {
                 title: "Backup",
                 filter: "Backup",
-                extension: "sideband-backup",
+                extensions: &["sideband-backup"],
                 save_as: Some("My profile.sideband-backup"),
             },
             FileDialog {
                 title: "Open",
                 filter: "Backup",
-                extension: "sideband-backup",
+                extensions: &["sideband-backup"],
                 save_as: None,
             },
             crate::testing::REPORT_DIALOG,

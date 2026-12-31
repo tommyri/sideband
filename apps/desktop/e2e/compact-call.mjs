@@ -855,7 +855,7 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   const toggle = (name) => page.getByRole('switch', { name, exact: true })
   await (await openDock(page)).click()
   const panel = page.getByRole('region', { name: 'Sounds' })
-  assert.equal(await panel.getByRole('switch').count(), 10)
+  assert.equal(await panel.getByRole('switch').count(), 13)
   const dm = toggle('Direct messages')
   const listen = button('Preview Direct messages')
   const save = button('Save changes')
@@ -904,6 +904,26 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   }
   assert.ok(await listen.isDisabled())
   assert.ok(await dm.isEnabled())
+  // A pack with a long name, on the narrowest window.
+  await page.setViewportSize({ width: 380, height: 600 })
+  const name = 'LongUnbrokenPackName'.repeat(2)
+  await page.evaluate((name) => {
+    window.nextSoundPack = { id: 'long', name, author: 'Mina', sounds: ['join'] }
+  }, name)
+  await button('Install a sound pack').press('Enter')
+  const pack = page.getByRole('radio', { name: new RegExp('^' + name) })
+  await pack.waitFor()
+  assert.ok(await pack.isChecked())
+  await button('Remove ' + name).press('Enter')
+  await assertReachable(button('Keep'))
+  await assertReachable(button('Remove'))
+  assert.ok(
+    await page.locator('.notification-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  )
+  await button('Remove').press('Enter')
+  await page.getByText(name + ' is removed.').waitFor()
+  const install = button('Install a sound pack')
+  assert.ok(await install.evaluate((el) => el === document.activeElement))
   assert.deepEqual(errors, [])
 })
 

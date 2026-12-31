@@ -8,11 +8,12 @@ use crate::{
     types::ApiError,
 };
 use serde::Serialize;
+use ss_audio::mixer::StereoFrame;
 use ss_client_core::{
     ClientEvent, ConnectionState, StateStore,
     notifications::{self as policy, Preferences, Tracker},
     v1,
-    voice::Cue,
+    voice::{Clip, Cue},
 };
 use ss_core::Id;
 use std::{
@@ -21,6 +22,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -40,7 +42,7 @@ struct Runtime {
     tracker: Tracker,
 }
 
-fn runtime(app: &AppHandle) -> std::sync::MutexGuard<'_, Runtime> {
+fn runtime<R: tauri::Runtime>(app: &AppHandle<R>) -> std::sync::MutexGuard<'_, Runtime> {
     lock(app.state::<Mutex<Runtime>>().inner())
 }
 
@@ -115,8 +117,13 @@ pub async fn save_notification_preferences(
         .write(move |storage| storage.save_notifications(saved))
         .await
         .map_err(api_error)?;
+    let packs = Arc::clone(&state.sound_packs);
+    let chosen = preferences.sound_pack.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || packs.choose(chosen.as_deref())).await;
     if let Some(active) = state.voice.lock().await.as_ref() {
-        active.session.set_sounds(&preferences);
+        active
+            .session
+            .set_sounds(&preferences, state.sound_packs.current());
     }
     if preferences.dnd {
         let _ = app.notification().remove_all_active();
@@ -174,6 +181,9 @@ pub async fn observe(app: &AppHandle, server: &str, store: &StateStore, event: &
         && let Some(client) = state.client(&id)
     {
         let _ = client.set_presence(presence).await;
+    }
+    if let Some(cue) = policy::removal_cue(event, &prefs, server) {
+        play_later(app, server.to_owned(), cue);
     }
     voice_cues(app, &state, server, store, event, &prefs).await;
     let Some((channel, message_id)) = alert_candidate(event) else {
@@ -299,11 +309,7 @@ async fn notify_message(
         if let Some(active) = active.as_ref() {
             active.session.play_cue(cue);
         } else {
-            let app = app.clone();
-            let server = server.to_owned();
-            tauri::async_runtime::spawn(async move {
-                let _ = play_idle(&app, Some(server), cue).await;
-            });
+            play_later(app, server.to_owned(), cue);
         }
     }
     drop(active);
@@ -364,18 +370,20 @@ pub async fn preview_notification_sound(
     app: AppHandle,
     state: State<'_, AppState>,
     cue: Cue,
+    pack: Option<String>,
 ) -> Result<(), ApiError> {
+    let clip = state.sound_packs.preview(pack, cue).await;
     let active = state.voice.lock().await;
     let Some(voice) = active.as_ref() else {
         drop(active);
-        return play_idle(&app, None, cue).await;
+        return play_idle(&app, None, cue, clip).await;
     };
     let audio = crate::audio::load(&app)?;
-    if audio.master == 0 || audio.cues == 0 || !voice.session.preview_sound(cue) {
+    if audio.master == 0 || audio.cues == 0 || !voice.session.preview_sound(clip.clone()) {
         return Err(playback_error());
     }
     drop(active);
-    tokio::time::sleep(cue.duration()).await;
+    tokio::time::sleep(clip.duration()).await;
     Ok(())
 }
 
@@ -392,7 +400,43 @@ fn output_gain(
         .then(|| f32::from(audio.master) * f32::from(audio.cues) / 10000.0)
 }
 
-async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<(), ApiError> {
+/// How long voice on a server that is gone can take to end.
+const VOICE_ENDS: Duration = Duration::from_secs(1);
+
+/// Play a sound about `server` without waiting for it: with voice if that is
+/// active on another server, else on the output alone.
+pub(crate) fn play_later<R: tauri::Runtime>(app: &AppHandle<R>, server: String, cue: Cue) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let started = tokio::time::Instant::now();
+        loop {
+            let voice = state.voice.lock().await;
+            match voice.as_ref() {
+                None => break,
+                // A removal arrives before voice there has ended.
+                Some(active)
+                    if active.server.as_str() != server || started.elapsed() > VOICE_ENDS =>
+                {
+                    active.session.play_cue(cue);
+                    return;
+                }
+                Some(_) => {}
+            }
+            drop(voice);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let clip = state.sound_packs.current().clip(cue);
+        let _ = play_idle(&app, Some(server), cue, clip).await;
+    });
+}
+
+async fn play_idle<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    server: Option<String>,
+    cue: Cue,
+    clip: Clip,
+) -> Result<(), ApiError> {
     let playing = runtime(app).idle_playing.clone();
     if playing.swap(true, Ordering::AcqRel) {
         return Err(playback_error());
@@ -401,10 +445,12 @@ async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<
     let state = app.state::<AppState>();
     // Serialize output-only cues with device tests and voice setup.
     let _turn = state.joins.turn().await;
-    let _operation = state.operations.lock().await;
+    let operation = state.operations.lock().await;
     if state.voice.lock().await.is_some() || state.audio_test.in_progress().await {
         return Err(playback_error());
     }
+    // Signing in must not wait for a long sound. Voice still does, for the turn.
+    drop(operation);
     let audio = crate::audio::load(app)?;
     let gain = output_gain(
         &audio,
@@ -413,34 +459,70 @@ async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<
         cue,
     )
     .ok_or_else(playback_error)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        use ss_audio::device::{DeviceManager, GraphConfig};
-        let output = match audio.output.as_deref() {
-            Some(id) => Some(
-                DeviceManager::available_devices()
-                    .into_iter()
-                    .find(|d| d.output && d.id.as_str() == id)
-                    .ok_or_else(playback_error)?
-                    .id,
-            ),
-            None => None,
-        };
-        let (_stream, mut producer) = DeviceManager::new()
-            .open_playback(output.as_ref(), GraphConfig::STEREO)
-            .map_err(|_| playback_error())?;
-        for frame in cue.frames() {
-            for sample in frame {
-                producer
-                    .push((sample * gain).clamp(-1.0, 1.0))
-                    .map_err(|_| playback_error())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = Arc::clone(&stop);
+    let mut played =
+        tauri::async_runtime::spawn_blocking(move || play_on_output(&audio, &clip, gain, &stopped));
+    // A sound of a pack can take seconds. Voice and tests go first.
+    let mut check = tokio::time::interval(Duration::from_millis(20));
+    loop {
+        tokio::select! {
+            result = &mut played => return result.map_err(|_| playback_error())?,
+            _ = check.tick() => {
+                if state.joins.any() || state.audio_test.in_progress().await {
+                    stop.store(true, Ordering::Release);
+                }
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        Ok(())
-    })
-    .await
-    .map_err(|_| playback_error())?
+    }
+}
+
+fn play_on_output(
+    audio: &crate::audio::AudioPreferences,
+    clip: &Clip,
+    gain: f32,
+    stop: &AtomicBool,
+) -> Result<(), ApiError> {
+    use ss_audio::device::{DeviceManager, GraphConfig};
+    let output = match audio.output.as_deref() {
+        Some(id) => Some(
+            DeviceManager::available_devices()
+                .into_iter()
+                .find(|d| d.output && d.id.as_str() == id)
+                .ok_or_else(playback_error)?
+                .id,
+        ),
+        None => None,
+    };
+    let (_stream, mut producer) = DeviceManager::new()
+        .open_playback(output.as_ref(), GraphConfig::STEREO)
+        .map_err(|_| playback_error())?;
+    for mut frame in clip.frames() {
+        let last = stop.load(Ordering::Acquire);
+        if last {
+            fade_out(&mut frame);
+        }
+        for sample in frame {
+            producer
+                .push((sample * gain).clamp(-1.0, 1.0))
+                .map_err(|_| playback_error())?;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        if last {
+            break;
+        }
+    }
+    std::thread::sleep(Duration::from_millis(30));
+    Ok(())
+}
+
+/// End at zero, so that stopping doesn't click.
+fn fade_out(frame: &mut StereoFrame) {
+    let mut gain = 1.0_f32;
+    for pair in frame.as_chunks_mut::<2>().0 {
+        gain = (gain - 1.0 / 480.0).max(0.0);
+        *pair = pair.map(|sample| sample * gain);
+    }
 }
 
 pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {

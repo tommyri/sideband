@@ -1,5 +1,6 @@
 use crate::notifications::Preferences;
 use ss_audio::mixer::StereoFrame;
+use std::{sync::Arc, time::Duration};
 
 /// Explicit local previews bypass individual switches, but never Do not disturb.
 pub(super) const PREVIEW: u16 = 1 << 15;
@@ -13,8 +14,12 @@ pub(super) fn mask(prefs: &Preferences, server: &str) -> u16 {
     let voice_enabled = prefs.sounds(server);
     let mut mask = PREVIEW;
     for cue in Cue::ALL {
-        let message = matches!(cue, Cue::DirectMessage | Cue::Mention | Cue::ChannelMessage);
-        if (message || voice_enabled) && !prefs.disabled_sounds.contains(&cue) {
+        // Also a removal, which can come from another server.
+        let checked = matches!(
+            cue,
+            Cue::DirectMessage | Cue::Mention | Cue::ChannelMessage | Cue::Kicked | Cue::Banned
+        );
+        if (checked || voice_enabled) && !prefs.disabled_sounds.contains(&cue) {
             mask |= cue.bit();
         }
     }
@@ -47,10 +52,17 @@ pub enum Cue {
     Mute,
     /// Self-unmuted.
     Unmute,
+    /// A moderator moved the user to another room.
+    Moved,
+    /// Kicked from a server.
+    Kicked,
+    /// Banned from a server.
+    Banned,
 }
 
 impl Cue {
-    const ALL: [Self; 10] = [
+    /// Every sound, in the order of the settings page.
+    pub const ALL: [Self; 13] = [
         Self::DirectMessage,
         Self::Mention,
         Self::ChannelMessage,
@@ -59,8 +71,11 @@ impl Cue {
         Self::Mute,
         Self::Unmute,
         Self::Deafen,
+        Self::Moved,
         Self::Lost,
         Self::Restored,
+        Self::Kicked,
+        Self::Banned,
     ];
 
     // The mask is local to the worker. Only the names are persisted.
@@ -81,31 +96,92 @@ impl Cue {
             Self::Deafen => include_bytes!("wood/deafen.pcm"),
             Self::Lost => include_bytes!("wood/lost.pcm"),
             Self::Restored => include_bytes!("wood/restored.pcm"),
+            Self::Moved => include_bytes!("wood/moved.pcm"),
+            Self::Kicked => include_bytes!("wood/kicked.pcm"),
+            Self::Banned => include_bytes!("wood/banned.pcm"),
         }
     }
 
-    /// The mixer and output-only player both consume 10 ms stereo frames.
-    pub fn frames(self) -> impl ExactSizeIterator<Item = StereoFrame> {
-        self.samples().as_chunks::<960>().0.iter().map(stereo)
-    }
-
-    pub(super) fn playback(self, preview: bool) -> Playback {
-        Playback {
-            enabled_by: if preview { PREVIEW } else { self.bit() },
-            remaining: self.samples().as_chunks::<960>().0.iter(),
-        }
-    }
-
-    /// Length of the sound, excluding the output device's buffering.
-    pub fn duration(self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.frames().len() as u64 * 10)
+    /// The Wood sound.
+    pub fn clip(self) -> Clip {
+        Clip(Samples::Wood(self.samples().as_chunks().0))
     }
 }
 
-/// A cursor into the original samples. Never allocate or synthesize on the worker.
+/// 10 ms of mono 48 kHz signed 16-bit little-endian PCM.
+pub(crate) type Chunk = [u8; 960];
+
+#[derive(Clone)]
+enum Samples {
+    Wood(&'static [Chunk]),
+    Pack(Arc<[Chunk]>),
+}
+
+/// One sound, ready to play. Clones share the samples.
+#[derive(Clone)]
+pub struct Clip(Samples);
+
+impl Clip {
+    /// A sound from mono 48 kHz signed 16-bit little-endian PCM. A part of a
+    /// frame at the end is left out.
+    pub fn from_pcm(pcm: &[u8]) -> Self {
+        Self(Samples::Pack(pcm.as_chunks().0.into()))
+    }
+
+    fn chunks(&self) -> &[Chunk] {
+        match &self.0 {
+            Samples::Wood(chunks) => chunks,
+            Samples::Pack(chunks) => chunks,
+        }
+    }
+
+    /// What [`Self::from_pcm`] reads.
+    pub fn pcm(&self) -> &[u8] {
+        self.chunks().as_flattened()
+    }
+
+    /// The mixer and output-only player both consume 10 ms stereo frames.
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = StereoFrame> + '_ {
+        self.chunks().iter().map(stereo)
+    }
+
+    /// Length of the sound, excluding the output device's buffering.
+    pub fn duration(&self) -> Duration {
+        Duration::from_millis(self.chunks().len() as u64 * 10)
+    }
+
+    pub(super) fn playback(self, enabled_by: u16) -> Playback {
+        Playback {
+            enabled_by,
+            clip: self,
+            next: 0,
+        }
+    }
+}
+
+impl std::fmt::Debug for Clip {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Clip({:?})", self.duration())
+    }
+}
+
+/// A place in a sound. Never decode or synthesize on the worker.
 pub(super) struct Playback {
     pub enabled_by: u16,
-    pub remaining: std::slice::Iter<'static, [u8; 960]>,
+    clip: Clip,
+    next: usize,
+}
+
+impl Playback {
+    pub fn remaining(&self) -> usize {
+        self.clip.chunks().len() - self.next
+    }
+
+    pub fn next_frame(&mut self) -> Option<StereoFrame> {
+        let frame = self.clip.chunks().get(self.next).map(stereo)?;
+        self.next += 1;
+        Some(frame)
+    }
 }
 
 pub(super) fn stereo(chunk: &[u8; 960]) -> StereoFrame {
@@ -139,7 +215,12 @@ mod tests {
         prefs.muted_servers.insert("voice".into());
         assert_eq!(
             mask(&prefs, "voice"),
-            PREVIEW | Cue::DirectMessage.bit() | Cue::Mention.bit() | Cue::ChannelMessage.bit()
+            PREVIEW
+                | Cue::DirectMessage.bit()
+                | Cue::Mention.bit()
+                | Cue::ChannelMessage.bit()
+                | Cue::Kicked.bit()
+                | Cue::Banned.bit()
         );
         assert!(prefs.plays("other", Cue::DirectMessage));
         assert!(!prefs.plays("voice", Cue::DirectMessage));
@@ -156,10 +237,10 @@ mod tests {
             assert!(sounds.insert(cue.samples()));
             assert_eq!(flags & cue.bit(), 0);
             flags |= cue.bit();
-            assert!((1..=18).contains(&cue.frames().len()));
+            assert!((1..=18).contains(&cue.clip().frames().len()));
             assert_eq!(cue.samples().len() % 960, 0);
             let mut peak = 0f32;
-            let frames = cue.frames().collect::<Vec<_>>();
+            let frames = cue.clip().frames().collect::<Vec<_>>();
             assert!(frames[0][0].abs() < f32::EPSILON);
             assert!(frames.last().unwrap()[959].abs() < f32::EPSILON);
             for frame in frames {

@@ -132,9 +132,12 @@ async fn leaving_voice_never_waits_for_an_attempt_without_an_answer() {
             .await
             .unwrap();
         assert_eq!(list.servers.len(), 2);
-        at_once("leaving voice", leave_voice(app.state()))
-            .await
-            .unwrap();
+        at_once(
+            "leaving voice",
+            leave_voice(app.handle().clone(), app.state()),
+        )
+        .await
+        .unwrap();
         assert!(state.voice.lock().await.is_none());
         talking.seat_is_freed().await;
         // Another server, then the one that is still connecting.
@@ -161,9 +164,12 @@ async fn leaving_voice_never_waits_for_a_credential_prompt() {
     let prompt = state.profile_writes.lock().await;
     let (result, ()) = during(&state, other.saved_session(), async {
         assert!(state.operations.try_lock().is_ok());
-        at_once("leaving voice", leave_voice(app.state()))
-            .await
-            .unwrap();
+        at_once(
+            "leaving voice",
+            leave_voice(app.handle().clone(), app.state()),
+        )
+        .await
+        .unwrap();
         at_once("the server list", get_snapshot(app.state()))
             .await
             .unwrap();

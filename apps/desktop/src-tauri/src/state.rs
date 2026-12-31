@@ -44,6 +44,7 @@ pub struct AppState {
     pub emoji: crate::emoji::Emoji,
     pub(crate) diagnostics: crate::diagnostics::Diagnostics,
     pub(crate) stats: Arc<crate::stats::Stats>,
+    pub(crate) sound_packs: Arc<crate::sound_packs::SoundPacks>,
 }
 
 impl AppState {
@@ -55,11 +56,16 @@ impl AppState {
         let diagnostics = crate::diagnostics::Diagnostics::new();
         let audio_settings =
             crate::audio::settings::Settings::open(path, |message| diagnostics.record(message));
+        let storage = DesktopStorage::open(path.join("sessions.json"))?;
+        let sound_packs = crate::sound_packs::SoundPacks::open(
+            path.join("sound-packs"),
+            storage.notifications().sound_pack.as_deref(),
+        );
         Ok(Self {
             directory: tokio::sync::watch::channel(0).0,
             transfers: Mutex::new(std::collections::HashMap::new()),
             clients: std::sync::Mutex::new(Clients::default()),
-            storage: Arc::new(DesktopStorage::open(path.join("sessions.json"))?),
+            storage: Arc::new(storage),
             profile_path: path.join("profile.json"),
             relay_keys: Arc::default(),
             profile_sync: crate::profile::relay::ProfileSync::default(),
@@ -75,6 +81,7 @@ impl AppState {
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
             audio_settings: Arc::new(audio_settings),
             diagnostics,
+            sound_packs: Arc::new(sound_packs),
             stats: Arc::new(crate::stats::Stats::new(path.join("profile.json"))),
         })
     }

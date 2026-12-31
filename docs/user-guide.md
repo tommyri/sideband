@@ -1135,8 +1135,25 @@ doesn’t open your microphone, send an alert or save any changes.
 - **Messages** separates DMs, mentions and ordinary channel messages. A
   mention in a DM plays only the DM sound. The quieter channel sound plays
   for ordinary messages in channels set to **All messages**.
-- **Voice** covers joining, leaving, muting, unmuting and deafening.
-- **Connection** covers losing and restoring the connection during voice.
+- **Voice** covers joining, leaving, muting, unmuting, deafening and being
+  moved to another room by a moderator.
+- **Connection** covers losing and restoring the connection during voice, and
+  being kicked or banned from a server.
+
+#### Change the sounds
+
+Sideband comes with sounds called **Wood**. To hear others, install a sound
+pack:
+
+1. Under **Sounds**, choose **Install a sound pack** and select the file. Sideband
+   opens its own packs (`.sideband-sounds` or `.zip`) and TeamSpeak 3 packs
+   (`.ts3_soundpack`).
+2. Use **Preview** to listen to the new pack.
+3. Save your changes to start using it.
+
+Only you hear your pack, and only on this computer. Where a pack has no sound,
+you hear the Wood one. To go back, choose **Wood** and save. The bin beside a
+pack removes it. [Make a sound pack](sound-packs.md)
 
 Below Sounds, use **Mute this server** or choose **All messages**,
 **Mentions only** or **None** for a conversation. Channels default to

@@ -8,18 +8,29 @@ type Props = {
   setPacks: (packs: SoundPack[]) => void
   chosen?: string
   onChoose: (pack?: string) => void
+  /** The pack is gone, also from what is saved. */
+  onRemoved: (pack: string) => void
 }
 
 const message = (e: unknown) =>
   e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e)
 
 /** Installing and removing apply at once. The choice waits for Save. */
-export function SoundPacks({ packs, setPacks, chosen, onChoose }: Props) {
+export function SoundPacks({ packs, setPacks, chosen, onChoose, onRemoved }: Props) {
   const [removing, setRemoving] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const install = useRef<HTMLButtonElement>(null)
+  /** Where focus goes once the button it was on is gone. */
+  const focus = useRef<string>(undefined)
+
+  useEffect(() => {
+    if (!focus.current || busy) return
+    const target = focus.current === 'install' ? install.current : null
+    ;(target ?? document.getElementById(focus.current))?.focus()
+    focus.current = undefined
+  })
 
   useEffect(() => {
     let live = true
@@ -56,10 +67,10 @@ export function SoundPacks({ packs, setPacks, chosen, onChoose }: Props) {
     run(async () => {
       await removeSoundPack(pack.id)
       setPacks(packs.filter((p) => p.id !== pack.id))
-      if (chosen === pack.id) onChoose(undefined)
+      onRemoved(pack.id)
       setRemoving(undefined)
       setStatus(`${pack.name} is removed.`)
-      install.current?.focus()
+      focus.current = 'install'
     })
 
   const row = (id: string | undefined, name: string, detail: string, pack?: SoundPack) => (
@@ -82,7 +93,10 @@ export function SoundPacks({ packs, setPacks, chosen, onChoose }: Props) {
             <button
               type="button"
               className="button secondary"
-              onClick={() => setRemoving(undefined)}
+              onClick={() => {
+                setRemoving(undefined)
+                focus.current = 'remove-' + id
+              }}
             >
               Keep
             </button>
@@ -99,6 +113,7 @@ export function SoundPacks({ packs, setPacks, chosen, onChoose }: Props) {
           <button
             type="button"
             className="icon-button"
+            id={'remove-' + id}
             aria-label={'Remove ' + name}
             onClick={() => setRemoving(id)}
           >
