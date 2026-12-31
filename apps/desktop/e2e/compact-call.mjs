@@ -14,6 +14,7 @@ import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
+import { checkPins, checkPinStates } from './pins.mjs'
 import { checkSettingsReset } from './settings-reset.mjs'
 import {
   checkStats,
@@ -394,6 +395,18 @@ for (const viewport of [
     await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: false })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     await checkSearchDismissal(page, openGeneral)
+  })
+  test(`Pinned messages at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkPins(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+      assertReachable,
+    )
   })
   test(`Search and Move field alignment at ${viewport.width}px and 125% size`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -777,6 +790,30 @@ async function openAudioSettings(page) {
   await page.getByRole('button', { name: 'More voice actions' }).click()
   await page.getByRole('menuitem', { name: 'Audio settings' }).click()
 }
+
+test('Pinned messages in the narrowest window', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 380, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkPins(
+    page,
+    'http://127.0.0.1:' + server.httpServer.address().port,
+    member,
+    openGeneral,
+    assertReachable,
+  )
+})
+test('Pinned messages without permission, empty and failed', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkPinStates(
+    page,
+    'http://127.0.0.1:' + server.httpServer.address().port,
+    member,
+    openGeneral,
+  )
+})
 
 async function openGeneral(page) {
   const button = (name) => page.getByRole('button', { name, exact: true })

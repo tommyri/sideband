@@ -270,6 +270,79 @@ pub(crate) async fn read_overflow<T: serde::de::DeserializeOwned>(
     }
 }
 
+/// A pinned message, as it is now.
+pub struct PinnedMessage {
+    /// The message, without its reactions.
+    pub message: v1::Message,
+    /// Name of who pinned it. `None` when that account is gone.
+    pub pinned_by: Option<String>,
+    /// When, Unix milliseconds.
+    pub pinned_at: i64,
+}
+
+/// Most messages a server lets one channel pin.
+const MAX_PINS: usize = 50;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PinRow {
+    message: Message,
+    pinned_by: Option<String>,
+    pinned_at: String,
+}
+
+impl Client {
+    /// The pinned messages of a channel the member can read, the newest pin
+    /// first. They are read anew each time and not kept.
+    pub async fn pinned_messages(&self, channel: Id) -> Result<Vec<PinnedMessage>, Error> {
+        let session = self.http_session()?;
+        let generation = self.store.read().generation;
+        let url = session
+            .base
+            .join(&format!("api/v1/channels/{channel}/pins"))
+            .map_err(|_| Error::Protocol("invalid pins URL"))?;
+        let response = session
+            .http
+            .get(url)
+            .bearer_auth(&session.token)
+            .timeout(DEADLINE)
+            .send()
+            .await?;
+        let body = crate::http::read_bounded(response, MAX_PAGE_BYTES).await?;
+        let pins = decode_pins(&body, channel)?;
+        // Access can end, or the session change, while the list is on its way.
+        let state = self.store.read();
+        if state.generation != generation {
+            return Err(Error::StateChanged);
+        }
+        if !crate::authority::visible_conversation(&state, channel) {
+            return Err(Error::Protocol("this channel is no longer visible"));
+        }
+        Ok(pins)
+    }
+}
+
+fn decode_pins(body: &[u8], channel: Id) -> Result<Vec<PinnedMessage>, Error> {
+    let rows: Vec<PinRow> = serde_json::from_slice(body)?;
+    if rows.len() > MAX_PINS {
+        return Err(Error::Protocol("too many pinned messages"));
+    }
+    rows.into_iter()
+        .map(|row| {
+            let message = row.message.into_wire()?;
+            if id(&message.channel_id)? != channel {
+                return Err(Error::Protocol("pin belongs to another channel"));
+            }
+            let _ = id(&message.id)?;
+            Ok(PinnedMessage {
+                message,
+                pinned_by: row.pinned_by,
+                pinned_at: number(&row.pinned_at)?,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 fn decode(body: &[u8], channel: Id) -> Result<Vec<v1::Message>, Error> {
     decode_rows(serde_json::from_slice(body)?, channel)
@@ -333,6 +406,8 @@ struct Message {
     webhook_name: Option<String>,
     #[serde(default)]
     test: bool,
+    #[serde(default)]
+    pinned: bool,
     topic: Option<v1::Topic>,
     group: Option<v1::PostGroup>,
     about: Option<About>,
@@ -376,6 +451,7 @@ impl Message {
             webhook_id: optional(self.webhook_id)?,
             webhook_name: self.webhook_name,
             test: self.test,
+            pinned: self.pinned,
             topic: self.topic,
             group: self.group,
             about: self.about.map(About::into_wire).transpose()?,

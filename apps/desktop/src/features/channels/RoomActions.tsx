@@ -76,14 +76,11 @@ export function ChannelActions({
         </span>
       )}
       {voice && (
-        <small
-          className={!occupants && channel.userLimit == null ? 'sr-only' : undefined}
-          id={'occupancy-' + channel.id}
-        >
+        // The people are listed below the row, so only screen readers get the number.
+        <span className="sr-only" id={'occupancy-' + channel.id}>
           {occupants}
-          {channel.userLimit != null ? '/' + channel.userLimit : ''}{' '}
-          <span className="sr-only">in voice</span>
-        </small>
+          {channel.userLimit != null ? '/' + channel.userLimit : ''} in voice
+        </span>
       )}
     </>
   )

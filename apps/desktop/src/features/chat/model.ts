@@ -17,6 +17,8 @@ export function grouped(previous: BridgeMessage | undefined, message: BridgeMess
     message.authorId &&
     previous.authorId === message.authorId &&
     !message.replyTo &&
+    // Its header says that it is pinned.
+    !message.pinned &&
     day(previous.createdAt) === day(message.createdAt) &&
     message.createdAt - previous.createdAt >= 0 &&
     message.createdAt - previous.createdAt < 7 * 60_000,

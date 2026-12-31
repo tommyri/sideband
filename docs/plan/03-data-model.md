@@ -69,6 +69,8 @@ link_previews    (url_hash PK, url, status INTEGER, title NULL, description NULL
                   alternates NULL /*json; 0033: server only*/)
 message_links    (message_id FK, url_hash FK, position INTEGER,
                   PRIMARY KEY(message_id, url_hash))
+message_pins     (seq PK, message_id FK UNIQUE, channel_id FK,
+                  pinned_by FK users, pinned_at)  -- 0039 (#191)
 read_states      (user_id FK, channel_id FK, last_read_message_id,
                   PRIMARY KEY(user_id, channel_id))
 

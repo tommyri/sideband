@@ -663,7 +663,8 @@ fn failure(error: &v1::Error) -> Response {
         v1::ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         v1::ErrorCode::Conflict
         | v1::ErrorCode::MessageReactionLimit
-        | v1::ErrorCode::MemberReactionLimit => StatusCode::CONFLICT,
+        | v1::ErrorCode::MemberReactionLimit
+        | v1::ErrorCode::PinLimit => StatusCode::CONFLICT,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let mut response = (

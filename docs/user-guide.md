@@ -872,6 +872,14 @@ Select a voice room once, or its chat icon in Channels, to read or post without 
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
 
+**Pinned messages.** Choose the pin in the channel header to see what is pinned
+in a text channel or voice room, newest pin first. **Jump to message** opens
+the original. To pin, open a message's menu (**More actions**) and choose **Pin
+message**. Unpin it there, or with the × in the list. Pinning needs **Manage
+messages** in that channel, and a channel holds up to 50 pins. An edited message
+is shown as it is now, and a deleted one leaves the list. Direct messages have
+no pins.
+
 **Pictures and video.** Open a picture to see it full size. Use Left and
 Right to browse pictures from that message, + and − to zoom, and the
 percentage button to fit the picture again. Choose **Save** to download
@@ -1431,7 +1439,7 @@ On a new server, choose **Roles → Mod** to review the permissions. Nobody gets
 
 If another admin changes the same assignment, Sideband keeps your edits visible. Review them before reloading the saved roles. Reloading discards your draft after confirmation.
 
-The standard Mod can kick, time out and mute lower-ranked members. Someone who was kicked can return. A Mod can move peers and lower-ranked members between visible voice rooms, even past Connect and capacity limits. The person being moved must be able to see the destination. In channels where **Manage messages** applies, a Mod can delete other people’s messages and skip slow mode.
+The standard Mod can kick, time out and mute lower-ranked members. Someone who was kicked can return. A Mod can move peers and lower-ranked members between visible voice rooms, even past Connect and capacity limits. The person being moved must be able to see the destination. In channels where **Manage messages** applies, a Mod can delete other people’s messages, pin messages and skip slow mode.
 
 Mod adds no ban, private room bypass or server management powers. To let someone look after just one room, appoint them in that room’s settings.
 
