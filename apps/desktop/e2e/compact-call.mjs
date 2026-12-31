@@ -41,6 +41,7 @@ import assert from 'node:assert/strict'
 import { after, before } from 'node:test'
 import { test } from './shard.mjs'
 import { chromium } from 'playwright'
+import { noTouching } from './touching.mjs'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import {
@@ -92,7 +93,7 @@ const draft = 'I can bring the recorder.\nMeet you by the north entrance.'
 let browser, server
 before(async () => {
   server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
-  browser = await chromium.launch()
+  browser = noTouching(await chromium.launch())
 })
 after(async () => {
   try {
