@@ -63,6 +63,7 @@ Section names keep the issue number of the work that drew them. All screens use 
 | Server administration · Offline | **Edits while offline · #267 · desktop**, **Changed while offline · #267 · desktop** |
 | Profiles, sync and recovery · Recovery | **When a sync server is offline**, **Backup transfer · #47** |
 | Device pairing · Pairing | **Add a computer · #47, #52**, **Phone pairing concept** |
+| Drafts · Idle sharing (#197, #198) | **→ Chat and voice · Share details · #197, #198** and **→ Interaction plan · Live sharing bar · #198**. Present **Idle sharing**. Use Left and Right to compare Idle, Measuring… and live metrics. Awaiting review. |
 
 These designs are approved or explored but not built, so every scenario is there:
 
