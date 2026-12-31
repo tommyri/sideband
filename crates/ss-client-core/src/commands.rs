@@ -20,6 +20,7 @@ empty_commands! {
     mark_read: MarkRead, leave_dm: LeaveDm, add_dm_members: AddDmMembers,
     update_channel: UpdateChannel, delete_channel: DeleteChannel, move_channel: MoveChannel,
     revoke_invite: RevokeInvite, kick_user: KickUser, ban_user: BanUser, unban_user: UnbanUser,
+    remove_member_device: RemoveMemberDevice, delete_member: DeleteMember,
     set_member_timeout: SetMemberTimeout,
     move_user: MoveUser, server_mute_user: ServerMuteUser, delete_role: DeleteRole,
     set_room_invitation: SetRoomInvitation,

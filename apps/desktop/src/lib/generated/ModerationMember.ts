@@ -43,4 +43,12 @@ canKick: boolean,
 /**
  * Permission and hierarchy allow banning.
  */
-canBan: boolean, };
+canBan: boolean, 
+/**
+ * The caller may remove this member's devices and delete the account.
+ */
+canManageAccount: boolean, 
+/**
+ * Holds the administrator permission, which protects the account from deletion.
+ */
+administrator: boolean, };

@@ -623,6 +623,12 @@ impl State {
         if self.own_user.as_ref().is_some_and(|own| own.id == user.id) {
             self.own_user = Some(user.clone());
         }
+        if user.deleted {
+            // Loaded messages name their author, who is "Deleted member" now.
+            for cache in self.messages.values_mut() {
+                cache.author_deleted(user);
+            }
+        }
         self.members.insert(key, member);
         Ok(())
     }
@@ -979,15 +985,18 @@ impl State {
             }
             Msg::Kicked(event) => E::Removed {
                 banned: false,
+                cause: v1::SignOutCause::Unspecified,
                 reason: event.reason,
             },
             Msg::Banned(event) => E::Removed {
                 banned: true,
+                cause: v1::SignOutCause::Unspecified,
                 reason: event.reason,
             },
             // The token is dead: like a kick, the client must not reconnect.
             Msg::SessionRevoked(event) => E::Removed {
                 banned: false,
+                cause: event.cause(),
                 reason: event.reason,
             },
             Msg::ServerNotice(event) => E::Notice(event.text),

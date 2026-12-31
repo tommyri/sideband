@@ -1152,6 +1152,7 @@ impl Runner {
         self.store.removed();
         let _ = self.events.send(ClientEvent::Removed {
             banned,
+            cause: v1::SignOutCause::Unspecified,
             reason: reason.to_owned(),
         });
     }

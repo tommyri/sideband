@@ -49,6 +49,7 @@ const ROUTES: &[(&str, &str, Input)] = &[
     ("GET", "/api/v1/webhooks", Nothing),
     ("GET", "/api/v1/moderation/members", Nothing),
     ("GET", "/api/v1/moderation/bans", Nothing),
+    ("GET", "/api/v1/moderation/devices?user={id}", Nothing),
     ("GET", "/api/v1/search?q=a", Nothing),
     ("GET", "/api/v1/recent-channels", Nothing),
     (

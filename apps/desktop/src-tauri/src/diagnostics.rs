@@ -552,6 +552,7 @@ mod tests {
         d.observe(&ClientEvent::Notice("private message".into()));
         d.observe(&ClientEvent::Removed {
             banned: false,
+            cause: ss_client_core::v1::SignOutCause::Unspecified,
             reason: "private reason".into(),
         });
         let events = d.history.latest_events(d.started_ms, LOG_LIMIT);

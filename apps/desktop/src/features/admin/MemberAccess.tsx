@@ -1,7 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { ModerationDevice } from '../../lib/generated/ModerationDevice'
+import { errorText } from '../chat/api'
+import { useAdminDialog } from '../settings/adminSection'
+import { deleteMember, memberDevices, moderationPage, removeMemberDevice } from './moderation'
+import { useSureWrite } from './useSureWrite'
 import { ArrowLeft } from 'lucide-react'
 import { useTime } from '../display/time'
-import { invokeBridge } from '../../lib/tauri'
 import './member-access.css'
 
 export type Person = {
@@ -11,7 +15,8 @@ export type Person = {
   banned: boolean
   administrator: boolean
 }
-type Device = { id: string; addedAt: number; lastUsedAt: number | null; connected: boolean }
+/** A member connects with the computer they still have, to tell it apart. */
+const refreshMs = 10_000
 
 function Dialog({
   title,
@@ -22,14 +27,11 @@ function Dialog({
   keep: () => void
   children: ReactNode
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useAdminDialog()
   const id = useId()
   useLayoutEffect(() => {
-    const element = dialog.current
-    element?.showModal()
-    element?.querySelector<HTMLElement>('input, .button.secondary')?.focus()
-    return () => element?.close()
-  }, [])
+    dialog.current?.querySelector<HTMLElement>('input, .button.secondary')?.focus()
+  }, [dialog])
   return (
     <dialog
       ref={dialog}
@@ -50,48 +52,78 @@ function Dialog({
 export function MemberDevices({
   person,
   server,
+  serverName,
+  connected,
   back,
   deleteAccount,
 }: {
   person: Person
   server: string
+  serverName: string
+  connected: boolean
   back: () => void
   deleteAccount: () => void
 }) {
-  const { shortDay, dateTime } = useTime()
-  const [devices, setDevices] = useState<Device[]>([])
-  const [target, setTarget] = useState<Device>()
+  const { addedOn, dateTime } = useTime()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [devices, setDevices] = useState<ModerationDevice[]>()
+  const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // How many others there were when it was chosen, so an open dialog never
+  // turns into the other one.
+  const [target, setTarget] = useState<{ device: ModerationDevice; others: number }>()
+  useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), [])
   useEffect(() => {
-    void invokeBridge<Device[]>('member_devices', { userId: person.id }).then(setDevices)
-  }, [person.id])
-  const used = (d: Device) =>
+    if (!connected) return
+    let active = true
+    const read = () =>
+      memberDevices(server, person.id).then(
+        (next) => {
+          if (!active) return
+          setDevices(next)
+          setError('')
+        },
+        (e: unknown) => active && setError(errorText(e)),
+      )
+    void read()
+    const timer = setInterval(() => void read(), refreshMs)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [server, person.id, connected])
+  const added = (d: ModerationDevice) => `Added ${addedOn(Number(d.addedAt))}`
+  const used = (d: ModerationDevice) =>
     d.connected
       ? 'Connected now'
       : d.lastUsedAt
-        ? `Last used ${dateTime.format(d.lastUsedAt)}`
-        : 'Not used in the last 90 days'
-  const only = devices.length === 1
+        ? `Last used ${dateTime.format(Number(d.lastUsedAt))}`
+        : 'Not signed in'
   return (
     <div className="member-devices">
       <button type="button" className="member-devices-back" onClick={back}>
         <ArrowLeft size={16} aria-hidden /> Back to members
       </button>
-      <h3>{person.name}’s devices</h3>
+      <h3 ref={heading} tabIndex={-1}>
+        {person.name}’s devices
+      </h3>
       <p>
-        Computers that can sign in as @{person.username} on {server}. The server doesn’t know their
-        names. To tell them apart, ask {person.name} to connect with the one they still have.
+        Computers that can sign in as @{person.username} on {serverName}. The server doesn’t know
+        their names. To tell them apart, ask {person.name} to connect with the one they still have.
       </p>
       {notice && (
         <p className="member-devices-notice" role="status">
           {notice}
         </p>
       )}
+      {error && connected && <p role="alert">{error}</p>}
+      {!devices && !error && connected && <p role="status">Loading devices…</p>}
+      {devices?.length === 0 && <p>No device can sign in to this account.</p>}
       <ul className="device-list">
-        {devices.map((d) => (
+        {devices?.map((d) => (
           <li key={d.id} className="device-row">
             <span>
-              <strong>Added {shortDay.format(d.addedAt)}</strong>
+              <strong>{added(d)}</strong>
               <small className={d.connected ? 'member-device-connected' : undefined}>
                 {used(d)}
               </small>
@@ -99,8 +131,12 @@ export function MemberDevices({
             <button
               type="button"
               className="button secondary"
-              aria-label={`Remove device added ${shortDay.format(d.addedAt)}`}
-              onClick={() => setTarget(d)}
+              aria-label={`Remove device ${added(d).toLowerCase()}`}
+              disabled={!connected}
+              onClick={() => {
+                setNotice('')
+                setTarget({ device: d, others: devices.length - 1 })
+              }}
             >
               Remove
             </button>
@@ -111,43 +147,25 @@ export function MemberDevices({
         {person.name} can also do this themselves from another computer, in Settings → Profile and
         devices. Most computers have a name there.
       </p>
-      {target && !only && (
-        <Dialog
-          title={`Remove this device from ${person.name}’s account?`}
+      {target && target.others > 0 && (
+        <RemoveDevice
+          person={person}
+          server={server}
+          serverName={serverName}
+          connected={connected}
+          device={target.device.id}
+          description={`${added(target.device)} · ${used(target.device)}`}
+          others={target.others}
           keep={() => setTarget(undefined)}
-        >
-          <p className="device-offline">
-            Added {shortDay.format(target.addedAt)} · {used(target)}
-          </p>
-          <p>
-            It’s signed out of {server} straight away and can’t sign in as {person.name} again.{' '}
-            {devices.length === 2
-              ? `${person.name}’s other device stays signed in.`
-              : `${person.name}’s other devices stay signed in.`}
-          </p>
-          <p>
-            It keeps messages and files it already downloaded. This only covers {server}, so{' '}
-            {person.name} should also remove it in their own settings.
-          </p>
-          <div className="device-remove-actions">
-            <button type="button" className="button secondary" onClick={() => setTarget(undefined)}>
-              Keep device
-            </button>
-            <button
-              type="button"
-              className="button device-remove"
-              onClick={() => {
-                setDevices((v) => v.filter((d) => d.id !== target.id))
-                setNotice('Device removed.')
-                setTarget(undefined)
-              }}
-            >
-              Remove device
-            </button>
-          </div>
-        </Dialog>
+          done={() => {
+            setDevices((v) => v?.filter((d) => d.id !== target.device.id))
+            setNotice('Device removed.')
+            setTarget(undefined)
+            heading.current?.focus({ preventScroll: true })
+          }}
+        />
       )}
-      {target && only && (
+      {target?.others === 0 && (
         <Dialog title={`This is ${person.name}’s only device`} keep={() => setTarget(undefined)}>
           <p>
             Without it, {person.name} could never sign in to this account again, not even with a
@@ -175,16 +193,98 @@ export function MemberDevices({
   )
 }
 
-export function DeleteAccount({
+function RemoveDevice({
   person,
+  server,
+  serverName,
+  connected,
+  device,
+  description,
+  others,
   keep,
-  remove,
+  done,
 }: {
   person: Person
+  server: string
+  serverName: string
+  connected: boolean
+  device: string
+  description: string
+  others: number
   keep: () => void
-  remove: () => void
+  done: () => void
+}) {
+  const { name } = person
+  const { submit, saving, blocked, error, lost } = useSureWrite(connected, {
+    act: () => removeMemberDevice(server, person.id, device),
+    made: async () => !(await memberDevices(server, person.id)).some((d) => d.id === device),
+    done,
+  })
+  return (
+    <Dialog title={`Remove this device from ${name}’s account?`} keep={() => !saving && keep()}>
+      <p className="device-offline">{description}</p>
+      <p>
+        It’s signed out of {serverName} straight away and can’t sign in as {name} again.{' '}
+        {others === 1
+          ? `${name}’s other device stays signed in.`
+          : `${name}’s other devices stay signed in.`}
+      </p>
+      <p>
+        It keeps messages and files it already downloaded. This only covers {serverName}, so {name}{' '}
+        should also remove it in their own settings.
+      </p>
+      <Trouble connected={connected} lost={lost} error={error} />
+      <div className="device-remove-actions">
+        <button type="button" className="button secondary" disabled={saving} onClick={keep}>
+          Keep device
+        </button>
+        <button
+          type="button"
+          className="button device-remove"
+          disabled={blocked}
+          onClick={() => void submit()}
+        >
+          {saving ? 'Removing…' : 'Remove device'}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
+function Trouble({ connected, lost, error }: { connected: boolean; lost: string; error: string }) {
+  const text = lost || (connected ? error : 'You’re offline. Reconnect to continue.')
+  return text ? (
+    <p className="member-access-error" role="alert">
+      {text}
+    </p>
+  ) : null
+}
+
+export function DeleteAccount({
+  person,
+  server,
+  connected,
+  keep,
+  openRoles,
+  done,
+}: {
+  person: Person
+  server: string
+  connected: boolean
+  keep: () => void
+  openRoles: () => void
+  done: () => void
 }) {
   const [typed, setTyped] = useState('')
+  const { submit, saving, blocked, error, lost } = useSureWrite(connected, {
+    act: () => deleteMember(server, person.id),
+    made: async () => {
+      const query = person.username
+      const page = await moderationPage({ serverId: server, bans: false, before: null, query })
+      return page.members.some(({ id }) => id === person.id) ? false : page.nextCursor ? null : true
+    },
+    done,
+  })
   const { name, username } = person
   if (person.administrator)
     return (
@@ -197,14 +297,14 @@ export function DeleteAccount({
           <button type="button" className="button secondary" onClick={keep}>
             Close
           </button>
-          <button type="button" className="button secondary" onClick={keep}>
+          <button type="button" className="button secondary" onClick={openRoles}>
             Open roles
           </button>
         </div>
       </Dialog>
     )
   return (
-    <Dialog title={`Delete ${name}’s account?`} keep={keep}>
+    <Dialog title={`Delete ${name}’s account?`} keep={() => !saving && keep()}>
       <p className="device-offline">
         {name} is signed out on every device and loses their roles. This can’t be undone.
       </p>
@@ -226,19 +326,25 @@ export function DeleteAccount({
       )}
       <label>
         Type {username} to confirm
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <input
+          value={typed}
+          disabled={saving}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+        />
       </label>
+      <Trouble connected={connected} lost={lost} error={error} />
       <div className="device-remove-actions">
-        <button type="button" className="button secondary" onClick={keep}>
+        <button type="button" className="button secondary" disabled={saving} onClick={keep}>
           Keep account
         </button>
         <button
           type="button"
           className="button device-remove"
-          disabled={typed !== username}
-          onClick={remove}
+          disabled={blocked || typed !== username}
+          onClick={() => void submit()}
         >
-          Delete account
+          {saving ? 'Deleting…' : 'Delete account'}
         </button>
       </div>
     </Dialog>

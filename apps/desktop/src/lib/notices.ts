@@ -26,6 +26,14 @@ export const useServerNotices = create<{
 function text(event: AppEvent['event']): Omit<ServerNotice, 'id'> | null {
   switch (event.kind) {
     case 'removed': {
+      if (event.byAdmin)
+        return {
+          tone: 'alert',
+          text:
+            event.byAdmin === 'device'
+              ? 'An administrator removed this device from your account on this server.'
+              : 'Your account on this server was deleted by an administrator.',
+        }
       const what = event.banned
         ? 'You were banned from this server'
         : 'You were removed from this server'

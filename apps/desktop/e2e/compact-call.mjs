@@ -5,6 +5,7 @@ import { checkServerAccess } from './server-access.mjs'
 import { checkSyncServers } from './sync-servers.mjs'
 import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
+import { checkMemberAccess } from './member-access.mjs'
 import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkMemberPicture } from './member-picture.mjs'
@@ -102,6 +103,17 @@ after(async () => {
     await server?.close()
   }
 })
+
+for (const viewport of [
+  { width: 380, height: 680 },
+  { width: 1440, height: 900 },
+])
+  test(`administrators remove a device and an account at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkMemberAccess(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
 
 for (const viewport of [
   { width: 760, height: 600 },

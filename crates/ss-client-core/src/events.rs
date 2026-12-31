@@ -134,6 +134,8 @@ pub enum ClientEvent {
     Removed {
         /// True for a ban.
         banned: bool,
+        /// What an administrator did, when that ended it.
+        cause: v1::SignOutCause,
         /// Server-supplied reason.
         reason: String,
     },

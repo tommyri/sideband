@@ -845,7 +845,24 @@ export function connectRoom(options) {
             createPosition: adminRoles.length || null,
           }
         case 'get_moderation_page':
-          return { members: [], bans: [], nextCursor: null, canBan: false }
+          return {
+            members: options.moderationMembers ?? [],
+            bans: [],
+            nextCursor: null,
+            canBan: !!options.moderationMembers,
+          }
+        case 'get_member_devices':
+          return options.memberDevices[args.userId]
+        case 'remove_member_device':
+          options.memberDevices[args.userId] = options.memberDevices[args.userId].filter(
+            (device) => device.id !== args.deviceId,
+          )
+          return
+        case 'delete_member':
+          options.moderationMembers = options.moderationMembers.filter(
+            (member) => member.id !== args.userId,
+          )
+          return
         case 'audit_page':
         case 'invite_page':
           return []

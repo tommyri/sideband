@@ -484,6 +484,7 @@ pub(crate) fn revoked_frame() -> v1::ServerEnvelope {
         request_id: 0,
         msg: Some(server_envelope::Msg::SessionRevoked(v1::SessionRevoked {
             reason: "bot token revoked".into(),
+            ..Default::default()
         })),
     }
 }

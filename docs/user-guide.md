@@ -1262,7 +1262,7 @@ connection drops. If you didn’t save or share one, revoke it and create anothe
 | Menu action | Needs | What you do there |
 |---|---|---|
 | **Invites** | Create invites; Manage server to see and revoke everyone's | Create invites with a use limit and expiry; revoke them |
-| **Members** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban |
+| **Members** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban. Administrators can also [remove a lost device or delete an account](#remove-a-members-device-or-account) |
 | **Roles and permissions** | Manage roles or Manage channels | Create, edit, reorder and delete roles; assign roles to members; set per-channel overrides |
 | **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
@@ -1276,6 +1276,32 @@ connection drops. If you didn’t save or share one, revoke it and create anothe
 Open a member’s profile for **Server mute**, **Kick** or **Ban**.
 To [move a member between voice rooms](#move-members-between-voice-rooms),
 drag them in Channels.
+
+### Remove a member’s device or account
+
+Only administrators can do this, and never to themselves. Open **Server
+administration → Members** and choose **⋯** beside the member.
+
+**Devices…** lists the computers that can sign in as that member, with the day
+each was added and when it was last used. Use it when someone has lost a
+computer. Sideband doesn’t give the server the names of computers, so ask the
+member to connect with one they still have: it shows **Connected now**. Choose
+**Remove** beside the lost one. It’s signed out straight away and can’t sign in
+to that account again. The member’s other computers stay signed in.
+
+You can’t remove a member’s only device, because no backup could open the
+account after that. If they have a backup, ask them to restore it on another
+computer and connect. Then remove the lost one. If they don’t, delete the
+account and invite them again.
+
+**Delete account…** can’t be undone. The member is signed out everywhere and
+loses their roles. Their messages and files stay and show **Deleted member**.
+Type the username to confirm. The person can join again as a new member, and
+the username is free. To keep someone out, ban them and keep the account:
+deleting it also ends the ban. To delete an administrator’s account, first take
+away the role in **Roles and permissions**.
+
+The person sees that an administrator did this, and it’s in the audit log.
 
 ### Who can join
 

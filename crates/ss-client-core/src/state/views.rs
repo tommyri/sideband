@@ -175,6 +175,8 @@ pub(super) enum Input {
     Revoke(Id),
     Permissions,
     Left,
+    /// An account was deleted.
+    Deleted,
     Other,
 }
 
@@ -213,6 +215,14 @@ impl Input {
             | Msg::RoleUpdated(_)
             | Msg::RoleDeleted(_) => return Self::Permissions,
             Msg::MemberLeft(_) => return Self::Left,
+            Msg::MemberUpdated(e)
+                if e.member
+                    .as_ref()
+                    .and_then(|m| m.user.as_ref())
+                    .is_some_and(|user| user.deleted) =>
+            {
+                return Self::Deleted;
+            }
             _ => return Self::Other,
         };
         let Some(channel) = row.and_then(|m| id(&m.channel_id).ok()) else {
@@ -276,6 +286,11 @@ impl Input {
                 vec![Members, Permissions, Channels]
             }
             (ClientEvent::MembersChanged, Self::Left) => vec![Members, Call],
+            // Loaded messages show another author now.
+            (ClientEvent::MembersChanged, Self::Deleted) => [Members, Call]
+                .into_iter()
+                .chain(state.messages.keys().copied().map(Conversation))
+                .collect(),
             (ClientEvent::MembersChanged, _) => vec![Members],
             (ClientEvent::VoiceChanged, _) => vec![Call],
             (ClientEvent::ServerSettingsChanged(_), _) => vec![View::Status],

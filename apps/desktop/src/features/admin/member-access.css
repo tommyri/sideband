@@ -24,6 +24,15 @@
 .member-devices .device-row .button {
   margin-top: 0;
 }
+.member-devices > p.member-devices-notice {
+  margin-top: 12px;
+}
+.member-manager p[role='status'] {
+  margin-block: 12px;
+}
+.member-access-dialog .device-remove-actions {
+  gap: 12px;
+}
 .member-devices .device-row small.member-device-connected,
 .member-devices > p.member-devices-notice {
   color: var(--mint);
@@ -67,4 +76,8 @@
 }
 .member-access-dialog .device-remove:disabled {
   opacity: 0.5;
+}
+.member-access-dialog .member-access-error {
+  margin-top: 12px;
+  color: var(--alert);
 }

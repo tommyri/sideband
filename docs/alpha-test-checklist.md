@@ -298,6 +298,17 @@ Run MR1–MR8 for [roles and permissions #208](https://github.com/tommyri/sideba
 | MR7 · Preview one channel | In **Channels**, choose a visible text channel and Mod, then allow Send messages. Check a member’s access before and after saving. Try Inherit and Deny. | The explanation identifies the decisive role. Only Save changes affects the connected member. Other channels keep their previous rules. |
 | MR8 · Concurrent edits | Change the same assignment or rule from two admin accounts. Save one, then try the other. Repeat with different targets. | The stale edit stays visible and cannot overwrite the newer change. Reload asks before discarding. Independent edits can save. |
 
+## Mac and Windows · remove a device and an account
+
+Use a test server where you are an administrator, and a test member on two computers.
+
+| Step | Do | Expect |
+|---|---|---|
+| MA1 · Remove a device | Open **Server administration → Members → ⋯ → Devices…** for the member. Close Sideband on one of the member’s computers and wait 10 seconds. Remove that device, then open Sideband there again. | The list shows which computer is connected. The removed computer can’t sign in to that account. The other one stays connected. |
+| MA2 · Remove a connected device | Pair the computer again and remove it while it’s connected. | It’s signed out at once and says that an administrator removed it. |
+| MA3 · The only device | Choose **Remove** for the last device. | Nothing is removed. The dialog explains how to use a backup and offers to delete the account. |
+| MA4 · Delete the account | Delete the member’s account while they’re connected and have written messages. | They’re told that an administrator deleted it. Everyone sees **Deleted member** on the old messages at once. A new invite lets them join with the same username. |
+
 ## Mac and Windows · adjust a friend’s voice
 
 For [live voice volume #193](https://github.com/tommyri/sideband/issues/193), have two friends talk while one shares sound. Repeat from a voice tile and from **Members** at 760 × 600 and desktop size.
