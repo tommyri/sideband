@@ -247,6 +247,9 @@
     gap: 0;
     font-size: 12px;
   }
+  .chat-send-tools .chat-send {
+    margin-left: 6px;
+  }
   .gif-staged {
     padding: 8px;
     gap: 6px;

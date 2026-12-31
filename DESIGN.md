@@ -105,7 +105,7 @@ Every scroll area uses the same slim pill, without a track or arrows. It takes 1
 
 Follow the [size examples and interaction plan](docs/design/replay/desktop-consistency.md). Use 40 px for single-line forms, 36 px for dense settings and 42 px for onboarding and the main search row. Match an adjacent action to its field. Align labels and field edges across a row. Keep hints and errors below the control they describe. Multiline editors, checkboxes, color inputs, ranges, emoji and custom tools have their own dimensions.
 
-Leave 4 px between label and field, 8 px between related actions, 12–16 px between groups and 24 px between sections. In Roles, leave 16 px on both sides of **Create role** and 12 px between rows. Keep the focus outline clear when text wraps. In compact profile setup, scroll the fields and keep the actions in view.
+Controls never touch: a new control next to an existing one needs a gap in their shared container, also where the row wraps and in the smallest window. The browser tests fail when two controls on any screen they open are too close (`apps/desktop/e2e/touching.mjs`). Leave 4 px between label and field, 8 px between related actions, 12–16 px between groups and 24 px between sections. In Roles, leave 16 px on both sides of **Create role** and 12 px between rows. Keep the focus outline clear when text wraps. In compact profile setup, scroll the fields and keep the actions in view.
 
 ## Shapes
 
@@ -121,7 +121,9 @@ The share picker starts with no selection. Put **Screens** and **Windows** above
 
 ## Notification sounds
 
-Under **Settings → Notifications**, group the 13 device switches by Messages, Voice and Connection. Pair each switch with a named **Preview** button. A muted event can still be previewed. Keep the name and keyboard focus stable during playback. Do not disturb and zero volume disable previews and leave the switches editable. Keep the Save action in view when the list scrolls. Above the switches, list Wood and the installed sound packs as radio rows. Installing and removing apply at once; the choice waits for Save. Confirm a removal in its row, with focus on **Remove**. Under a sound that the chosen pack lacks, say **Plays the Wood sound**. See **Settings → Notification sounds · #111 → Sounds · Preview while off**.
+Under **Settings → Notifications**, group the 13 device switches by Messages, Voice and Connection. Pair each switch with a named **Preview** button. A muted event can still be previewed. While a sound plays, its button is a mint **Stop** of the same width that keeps the keyboard focus. Another preview takes over, and leaving the page stops the sound. Do not disturb and zero volume disable previews and leave the switches editable. Keep the Save action in view when the list scrolls. Above the switches, list Wood and the installed sound packs as radio rows. Installing and removing apply at once; the choice waits for Save. Confirm a removal in its row, with focus on **Remove**. Under a sound that the chosen pack lacks, say **Plays the Wood sound**. See **Settings → Notification sounds · #111 → Sounds · Preview while off**.
+
+**Make your own** opens the sound pack maker in place of the page, with a button back to Notifications. Save the draft as it changes and say **Draft saved**. Place files by name and list the ones that match no sound, or can't be read, under **files need a look**. A sound opens its editor below its row: the waveform with a box to drag, both edges as sliders for the keyboard, and typed start and end times. For a file over a minute, show the whole file above a close-up of 20 seconds. In a narrow window, Preview shows only its icon and keeps its name for screen readers.
 
 Use the original Wood cues for both notifications and previews. The quieter channel sound distinguishes an ordinary message from a mention. Pair each sound with a visible state so members can use Sideband with sounds off.
 

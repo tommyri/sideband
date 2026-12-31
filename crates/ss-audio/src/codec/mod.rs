@@ -8,6 +8,7 @@
 
 mod decoder;
 mod encoder;
+mod file;
 // opusic-c does not expose decoder complexity outside its DRED feature, nor
 // arbitrary DRED offsets. Keep the missing bindings in one audited boundary.
 #[allow(unsafe_code)]
@@ -16,6 +17,7 @@ mod packet;
 
 pub use decoder::Decoder;
 pub use encoder::Encoder;
+pub use file::FileDecoder;
 pub use packet::OpusPacket;
 
 /// Codec sample rate for all voice profiles.

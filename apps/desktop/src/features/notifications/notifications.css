@@ -49,7 +49,7 @@
 .notification-option small {
   margin-top: 5px;
 }
-.sound-preview[aria-busy='true'] {
+.sound-preview[data-playing] {
   color: var(--mint);
   background: var(--voice-tint);
   border-color: var(--mint);
@@ -128,7 +128,7 @@
   gap: 8px;
 }
 .sound-packs > .button {
-  margin: 12px 0 6px;
+  margin: 12px 8px 6px 0;
 }
 .sound-row:has(small) {
   padding-block: 4px;
@@ -176,7 +176,7 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
-.sound-preview:enabled:hover:not([aria-busy='true']) {
+.sound-preview:enabled:hover:not([data-playing]) {
   background: var(--panel-hover);
 }
 .notification-settings .sound-preview:focus-visible {

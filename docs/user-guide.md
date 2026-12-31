@@ -443,7 +443,7 @@ While you share your screen, Sideband holds back its own alerts and message prev
 
 ### Sounds
 
-Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. Their volume is **Cue volume** in **Audio**.
+Under **Sounds**, turn each sound on or off and choose **Preview** to hear it. **Stop** ends it early. Their volume is **Cue volume** in **Audio**.
 
 ### Change the sounds
 
@@ -455,7 +455,7 @@ Sideband comes with sounds called **Wood**. To hear others, install a sound pack
 
 Where a pack has no sound, you hear Wood. To go back, choose **Wood** and save. The bin beside a pack removes it.
 
-No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or [make your own](sound-packs.md).
+No pack yet? Try [Radio Operator](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.sideband-sounds), or choose **Make your own** and drop in some audio files. See [Make a sound pack](sound-packs.md).
 
 ## Apps
 
