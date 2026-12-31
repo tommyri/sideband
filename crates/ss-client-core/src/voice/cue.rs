@@ -155,6 +155,7 @@ impl Clip {
             enabled_by,
             clip: self,
             next: 0,
+            ending: false,
         }
     }
 }
@@ -170,6 +171,7 @@ pub(super) struct Playback {
     pub enabled_by: u16,
     clip: Clip,
     next: usize,
+    ending: bool,
 }
 
 impl Playback {
@@ -178,9 +180,27 @@ impl Playback {
     }
 
     pub fn next_frame(&mut self) -> Option<StereoFrame> {
-        let frame = self.clip.chunks().get(self.next).map(stereo)?;
+        let mut frame = self.clip.chunks().get(self.next).map(stereo)?;
         self.next += 1;
+        if self.ending {
+            fade_out(&mut frame);
+            self.next = self.clip.chunks().len();
+        }
         Some(frame)
+    }
+
+    /// End with the next frame.
+    pub fn end(&mut self) {
+        self.ending = true;
+    }
+}
+
+/// End at zero, so that stopping doesn't click.
+pub fn fade_out(frame: &mut StereoFrame) {
+    let mut gain = 1.0_f32;
+    for pair in frame.as_chunks_mut::<2>().0 {
+        gain = (gain - 1.0 / 480.0).max(0.0);
+        *pair = pair.map(|sample| sample * gain);
     }
 }
 

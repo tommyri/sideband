@@ -37,3 +37,5 @@ export function usePreferences() {
   }, [preferences])
   return preferences
 }
+/** The preview then ends, without an error. */
+export const stopPreview = () => invokeBridge<void>('stop_sound_preview')

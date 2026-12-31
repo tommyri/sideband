@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from './shard.mjs'
 import { chromium } from 'playwright'
+import { noTouching } from './touching.mjs'
 
 const pageUrl = new URL('../../../crates/ss-server/src/http/join.html', import.meta.url)
 const html = readFileSync(pageUrl, 'utf8')
@@ -42,7 +43,7 @@ export async function invitationPage(browser, options, install = false) {
 }
 
 test('HTTPS invitations hand off only on a guest gesture, using the page origin', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   for (const [https, voice, width, height] of [
     [8443, 443, 760, 600],
@@ -91,7 +92,7 @@ test('HTTPS invitations hand off only on a guest gesture, using the page origin'
 })
 
 test('a cancelled launch can retry in the original tab without storing the invitation', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   const { page, requests } = await invitationPage(browser)
   const landing = `https://${host}:8443/join`
@@ -140,7 +141,7 @@ test('a cancelled launch can retry in the original tab without storing the invit
 })
 
 test('invalid fragments and non-public origins cannot launch a handoff', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   const { page } = await invitationPage(browser)
   await page.goto(`https://${host}/join#${code}`)
@@ -169,7 +170,7 @@ test('invalid fragments and non-public origins cannot launch a handoff', async (
 })
 
 test('Get Sideband opens only the pinned public revision. Returning requires a new gesture', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   const { page, requests, visits } = await invitationPage(
     browser,
@@ -218,7 +219,7 @@ test('Get Sideband opens only the pinned public revision. Returning requires a n
 })
 
 test('copy keeps the original invitation, handles denial and forgets stale results on a new link', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   for (const install of [true, false]) {
     const { page, visits } = await invitationPage(browser, {}, install)
@@ -280,7 +281,7 @@ test('copy keeps the original invitation, handles denial and forgets stale resul
 })
 
 test('phone invitations explain how to continue on a computer without launching or downloading', async (t) => {
-  const browser = await chromium.launch()
+  const browser = noTouching(await chromium.launch())
   t.after(() => browser.close())
   const { page, requests, visits } = await invitationPage(
     browser,

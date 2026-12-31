@@ -34,7 +34,13 @@ export type Sound = (typeof soundGroups)[number][1][number][0]
 export const soundCount = soundGroups.reduce((n, [, sounds]) => n + sounds.length, 0)
 
 /** An installed pack. Sideband's own sounds, Wood, aren't one. */
-export type SoundPack = { id: string; name: string; author: string; sounds: Sound[] }
+export type SoundPack = {
+  id: string
+  name: string
+  author: string
+  sounds: Sound[]
+  mine?: boolean
+}
 
 export type Level = 'all' | 'mentions' | 'none'
 export type Preferences = {

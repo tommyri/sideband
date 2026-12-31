@@ -46,6 +46,7 @@ pub(super) enum Update {
     },
     Cue(Cue),
     Preview(Clip),
+    StopPreview,
     Bitrate(u32),
     DeviceBackend {
         backend: DeviceBackend,
@@ -1221,6 +1222,7 @@ impl Runtime {
                 self.shared.playback.invalidate();
             }
             Update::Preview(clip) => self.graph.preview(clip),
+            Update::StopPreview => self.graph.stop_preview(),
             Update::Cue(cue) => {
                 if self.shared.cue_mask.load(Ordering::Relaxed) & cue.bit() != 0 {
                     let clip = self.shared.sounds.lock().clip(cue);

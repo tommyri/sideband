@@ -12,7 +12,7 @@ use ss_audio::mixer::StereoFrame;
 use ss_client_core::{
     ClientEvent, ConnectionState, StateStore,
     notifications::{self as policy, Preferences, Tracker},
-    voice::{Clip, Cue},
+    voice::{Clip, Cue, fade_out},
 };
 use ss_core::Id;
 use std::{
@@ -37,6 +37,8 @@ struct Target {
 #[derive(Default)]
 struct Runtime {
     idle_playing: Arc<AtomicBool>,
+    /// Stops the latest preview.
+    stop_preview: Arc<AtomicBool>,
     next: i32,
     targets: BTreeMap<i32, Target>,
     tracker: Tracker,
@@ -402,18 +404,55 @@ pub async fn preview_notification_sound(
     cue: Cue,
     pack: Option<String>,
 ) -> Result<(), ApiError> {
+    let stop = begin_preview(&app);
     let clip = state.sound_packs.preview(pack, cue).await;
+    play_preview(&app, &state, cue, clip, stop).await
+}
+
+/// Call this before anything that takes time, so that a stop is never missed.
+pub(crate) fn begin_preview<R: tauri::Runtime>(app: &AppHandle<R>) -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    runtime(app).stop_preview = Arc::clone(&stop);
+    stop
+}
+
+/// The command that plays the preview then ends, without an error.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value, reason = "Tauri passes these by value")]
+pub fn stop_sound_preview(app: AppHandle) {
+    runtime(&app).stop_preview.store(true, Ordering::Release);
+}
+
+pub(crate) async fn play_preview(
+    app: &AppHandle,
+    state: &AppState,
+    cue: Cue,
+    clip: Clip,
+    stop: Arc<AtomicBool>,
+) -> Result<(), ApiError> {
+    if stop.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let active = state.voice.lock().await;
     let Some(voice) = active.as_ref() else {
         drop(active);
-        return play_idle(&app, None, cue, clip).await;
+        return play_idle(app, None, cue, clip, stop).await;
     };
-    let audio = crate::audio::load(&app)?;
+    let audio = crate::audio::load(app)?;
     if audio.master == 0 || audio.cues == 0 || !voice.session.preview_sound(clip.clone()) {
         return Err(playback_error());
     }
     drop(active);
-    tokio::time::sleep(clip.duration()).await;
+    let end = Instant::now() + clip.duration();
+    while Instant::now() < end {
+        if stop.load(Ordering::Acquire) {
+            if let Some(voice) = state.voice.lock().await.as_ref() {
+                voice.session.stop_preview();
+            }
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     Ok(())
 }
 
@@ -457,7 +496,7 @@ pub(crate) fn play_later<R: tauri::Runtime>(app: &AppHandle<R>, server: String, 
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let clip = state.sound_packs.current().clip(cue);
-        let _ = play_idle(&app, Some(server), cue, clip).await;
+        let _ = play_idle(&app, Some(server), cue, clip, Arc::default()).await;
     });
 }
 
@@ -466,6 +505,7 @@ async fn play_idle<R: tauri::Runtime>(
     server: Option<String>,
     cue: Cue,
     clip: Clip,
+    stop: Arc<AtomicBool>,
 ) -> Result<(), ApiError> {
     let playing = runtime(app).idle_playing.clone();
     if playing.swap(true, Ordering::AcqRel) {
@@ -489,7 +529,6 @@ async fn play_idle<R: tauri::Runtime>(
         cue,
     )
     .ok_or_else(playback_error)?;
-    let stop = Arc::new(AtomicBool::new(false));
     let stopped = Arc::clone(&stop);
     let mut played =
         tauri::async_runtime::spawn_blocking(move || play_on_output(&audio, &clip, gain, &stopped));
@@ -598,15 +637,6 @@ fn feed(
         wait(Duration::from_millis(5))?;
     }
     Ok(())
-}
-
-/// End at zero, so that stopping doesn't click.
-fn fade_out(frame: &mut StereoFrame) {
-    let mut gain = 1.0_f32;
-    for pair in frame.as_chunks_mut::<2>().0 {
-        gain = (gain - 1.0 / 480.0).max(0.0);
-        *pair = pair.map(|sample| sample * gain);
-    }
 }
 
 #[cfg(test)]

@@ -2,11 +2,12 @@
 
 A sound pack changes the sounds that Sideband plays for you, such as when
 someone joins your room or when you're kicked from a server. Anyone can make
-one. You need some WAV files and a way to zip them, and no code.
+one, right in Sideband. You need some audio files, and no code.
 
 You need a version of the desktop app later than 0.1.4-alpha.10. To use a pack that someone
 else made, see [Change the sounds](user-guide.md#change-the-sounds).
 
+- [Make it in Sideband](#make-it-in-sideband)
 - [Start from the example](#start-from-the-example)
 - [Make one from scratch](#make-one-from-scratch)
 - [All sounds](#all-sounds)
@@ -16,9 +17,37 @@ else made, see [Change the sounds](user-guide.md#change-the-sounds).
 - [TeamSpeak 3 packs](#teamspeak-3-packs)
 - [The file, for tools](#the-file-for-tools)
 
+## Make it in Sideband
+
+1. Open **Settings → Notifications**. Under **Sounds**, choose **Make your own**.
+2. Give the pack a name.
+3. Drop your audio files on the page, or choose **Choose files**. Sideband places a
+   file by its name: `kicked.mp3` goes to **Kicked from a server**. For the
+   others, pick a sound under **Use for…**. You can also drop a file straight on a
+   sound, or choose **Choose file** beside it.
+4. Choose **Preview** to hear a sound and **Stop** to end it, or **Edit** to pick the part to play.
+   Drag the box or its edges, or type the times. A sound can be up to 5 seconds.
+5. Choose **Save and use**. To give the pack to others, choose **Share as file**
+   and send them the file.
+
+You need only one sound. Sideband plays its own sound, called Wood, for the rest.
+
+**Files that work:** MP3, WAV, M4A, Ogg (Vorbis or Opus) and FLAC, up to 6 hours
+long. For a file longer than a minute, first choose a spot in the whole file, and
+then the part in the close-up below it. A file of hours takes a while to
+read. You can already use the part that's read. The pack holds only the parts
+that you chose, and your files stay as they are.
+
+**Come back later:** Sideband keeps your draft as you work, also when you close
+the app. To change a pack that you made here, choose the pencil beside it
+under **Sounds**. A file is only needed again to choose another part of it.
+
+You can also make a pack by hand, as a zip file of WAV files. That's handy when a
+script makes your sounds. The rest of this page is about that.
+
 ## Start from the example
 
-This is the quickest way. The example has all 13 sounds with the right names.
+The example has all 13 sounds with the right names.
 
 1. Download **[radio-operator.zip](https://github.com/tommyri/sideband/raw/main/examples/sound-packs/radio-operator.zip)**.
 2. Unpack it. Safari on a Mac already did that for you.

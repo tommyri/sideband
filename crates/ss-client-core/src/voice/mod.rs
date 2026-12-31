@@ -9,7 +9,7 @@ mod playback;
 mod speech;
 mod worker;
 
-pub use cue::{Clip, Cue};
+pub use cue::{Clip, Cue, fade_out};
 pub use membership::Membership;
 pub use speech::{Heard, Speech, SpeechTotals};
 pub use worker::released;
@@ -712,6 +712,12 @@ impl VoiceSession {
             worker.shared.cue_mask.load(Ordering::Relaxed) & cue::PREVIEW != 0
                 && worker.updates.try_send(Update::Preview(clip)).is_ok()
         })
+    }
+
+    pub fn stop_preview(&self) {
+        if let Some(worker) = &self.worker {
+            let _ = worker.updates.try_send(Update::StopPreview);
+        }
     }
 
     /// Play a voice cue or a message alert authorized by its own server policy.

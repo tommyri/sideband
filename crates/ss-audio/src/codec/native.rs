@@ -15,15 +15,15 @@ fn int(value: usize) -> Result<i32, Error> {
     i32::try_from(value).map_err(|_| Error::Configuration)
 }
 
-fn packet_len(packet: &[u8]) -> Result<i32, Error> {
-    if packet.is_empty() || packet.len() > MAX_PACKET_BYTES {
+fn packet_len(packet: &[u8], limit: usize) -> Result<i32, Error> {
+    if packet.is_empty() || packet.len() > limit {
         return Err(Error::Packet);
     }
     int(packet.len())
 }
 
 pub(super) fn packet_info(packet: &[u8]) -> Result<(usize, usize), Error> {
-    let length = packet_len(packet)?;
+    let length = packet_len(packet, MAX_PACKET_BYTES)?;
     let mut sizes = [0i16; 48];
     // SAFETY: packet is nonempty and length-bounded. Sizes has all 48 entries
     // required by libopus; other outputs are documented optional/null pointers.
@@ -88,8 +88,19 @@ impl Decoder {
         fec: bool,
         pcm: &mut [f32],
     ) -> Result<usize, Error> {
+        self.decode_up_to(MAX_PACKET_BYTES, packet, fec, pcm)
+    }
+
+    /// Packets in files can be larger than the ones Sideband sends.
+    pub(super) fn decode_up_to(
+        &mut self,
+        limit: usize,
+        packet: Option<&[u8]>,
+        fec: bool,
+        pcm: &mut [f32],
+    ) -> Result<usize, Error> {
         let (data, length) = match packet {
-            Some(packet) => (packet.as_ptr(), packet_len(packet)?),
+            Some(packet) => (packet.as_ptr(), packet_len(packet, limit)?),
             None => (ptr::null(), 0),
         };
         let samples = int(pcm.len() / self.channels)?;
@@ -177,7 +188,7 @@ impl Dred {
     }
 
     pub(super) fn parse(&mut self, packet: &[u8], samples: usize) -> Result<(), Error> {
-        let length = packet_len(packet)?;
+        let length = packet_len(packet, MAX_PACKET_BYTES)?;
         if !(1..=48_000).contains(&samples) {
             return Err(Error::DredDuration);
         }

@@ -1,4 +1,4 @@
-import { Trash2, Upload } from 'lucide-react'
+import { Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { installSoundPack, removeSoundPack, soundPacks } from './api'
 import { soundCount, type SoundPack } from './model'
@@ -10,13 +10,15 @@ type Props = {
   onChoose: (pack?: string) => void
   /** The pack is gone, also from what is saved. */
   onRemoved: (pack: string) => void
+  /** Make a pack, or change one that was made here. */
+  onMake: (pack?: string) => void
 }
 
 const message = (e: unknown) =>
   e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e)
 
 /** Installing and removing apply at once. The choice waits for Save. */
-export function SoundPacks({ packs, setPacks, chosen, onChoose, onRemoved }: Props) {
+export function SoundPacks({ packs, setPacks, chosen, onChoose, onRemoved, onMake }: Props) {
   const [removing, setRemoving] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -110,15 +112,28 @@ export function SoundPacks({ packs, setPacks, chosen, onChoose, onRemoved }: Pro
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            className="icon-button"
-            id={'remove-' + id}
-            aria-label={'Remove ' + name}
-            onClick={() => setRemoving(id)}
-          >
-            <Trash2 aria-hidden size={16} />
-          </button>
+          <>
+            {pack.mine && (
+              <button
+                type="button"
+                className="icon-button"
+                id={'change-' + id}
+                aria-label={'Change ' + name}
+                onClick={() => onMake(id)}
+              >
+                <Pencil aria-hidden size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              id={'remove-' + id}
+              aria-label={'Remove ' + name}
+              onClick={() => setRemoving(id)}
+            >
+              <Trash2 aria-hidden size={16} />
+            </button>
+          </>
         ))}
     </div>
   )
@@ -146,6 +161,15 @@ export function SoundPacks({ packs, setPacks, chosen, onChoose, onRemoved }: Pro
         onClick={() => void add()}
       >
         <Upload aria-hidden size={16} /> Install a sound pack
+      </button>
+      <button
+        type="button"
+        id="make-sound-pack"
+        className="button secondary"
+        disabled={busy}
+        onClick={() => onMake()}
+      >
+        <Plus aria-hidden size={16} /> Make your own
       </button>
       {error ? (
         <p role="alert">{error}</p>
