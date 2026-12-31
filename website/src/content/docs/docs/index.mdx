@@ -6,6 +6,15 @@ template: splash
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components'
 
+## Use Sideband
+
+<LinkCard title="User guide" href="/docs/app/" description="Join a server, set up your microphone and push-to-talk, share your screen, and look after roles and rooms." />
+
+<CardGrid>
+  <LinkCard title="Join a server" href="/docs/app/join/" />
+  <LinkCard title="Fix a problem in the app" href="/docs/app/help/" />
+</CardGrid>
+
 ## Run a server
 
 <LinkCard title="Host and manage a server" href="/docs/server/" description="Install Sideband on your own machine, invite people, and keep it backed up, updated and safe. For people who know their way around Linux." />
@@ -14,14 +23,8 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components'
   <LinkCard title="Install with Docker" href="/docs/server/docker/" />
   <LinkCard title="Install with systemd" href="/docs/server/systemd/" />
   <LinkCard title="Back up and restore" href="/docs/server/backups/" />
-  <LinkCard title="Fix a problem" href="/docs/server/troubleshooting/" />
+  <LinkCard title="Fix a server problem" href="/docs/server/troubleshooting/" />
 </CardGrid>
-
-## Use Sideband
-
-This guide is on GitHub for now.
-
-<LinkCard title="User guide" href="https://github.com/tommyri/sideband/blob/main/docs/user-guide.md" description="Join a server, set up your microphone and push-to-talk, share your screen, and look after roles and rooms." />
 
 ## Build something
 

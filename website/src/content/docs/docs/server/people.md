@@ -72,7 +72,7 @@ Use the app if you can. A ban from the terminal doesn't disconnect someone who i
 - **Mod** exists from the start, but nobody has it until you give it to someone.
 - People can only change roles and members below their own highest role. All administrators are equal, and there's no owner above them.
 
-The [user guide](https://github.com/tommyri/sideband/blob/main/docs/user-guide.md#for-administrators) covers roles, private rooms, slow mode and the rest of the administration window.
+The [user guide](/docs/app/administration/) covers roles, private rooms, slow mode and the rest of the administration window.
 
 ## Nobody can administer the server
 

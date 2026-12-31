@@ -456,6 +456,8 @@ You can also drag your own name in the channel list onto another voice room to
 switch to it. While you drag, rooms you can enter are outlined; the room you
 are in and rooms you can’t join are dimmed, with the reason under the room.
 
+### Choose how you talk
+
 Use the gear beside your account to open **Settings → Audio**. From the room
 toolbar, choose **More voice actions → Audio settings**.
 
@@ -485,6 +487,8 @@ server name above the channel list and choose **Disconnect from server**.
 The latency in **Voice details** measures the network round trip.
 It excludes the time spent capturing and playing audio.
 
+### Change someone’s volume
+
 To adjust one person’s voice, select their tile or name in **Members**
 and choose **View profile**, or right-click to open their controls.
 Drag **Playback volume** or use the arrow keys to hear the change as you
@@ -497,6 +501,8 @@ separate, so you can adjust the level while muted. Neither control changes
 shared sound or what anyone else hears. Sideband remembers the volume for
 your profile, server and friend on this computer. If an older setting could
 belong to several profiles, each starts at 100%.
+
+### Close or quit Sideband
 
 Closing the window keeps Sideband running in the tray, or in the menu bar on a
 Mac, and you stay in voice. Choose **Quit** in the tray menu to stop it. To quit
@@ -862,7 +868,7 @@ See **Settings → Audio → Keyboard shortcuts** for the built-in mute, deafen 
 | Escape | Server or message menu | Return to the server menu button or the originating message |
 | Escape | Message history | Back to the message box |
 
-Global shortcuts (previous section) are yours to choose; the app sets none.
+[Global shortcuts](#push-to-talk-outside-the-app) are yours to choose; the app sets none.
 
 ## Chat, messages and notifications
 
@@ -875,7 +881,9 @@ Select a voice room once, or its chat icon in Channels, to read or post without 
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
 
-**Pinned messages.** Choose the pin in the channel header to see what is pinned
+### Pinned messages
+
+Choose the pin in the channel header to see what is pinned
 in a text channel or voice room, newest pin first. **Jump to message** opens
 the original. To pin, open a message's menu (**More actions**) and choose **Pin
 message**. Unpin it there, or with the × in the list. Pinning needs **Manage
@@ -883,7 +891,9 @@ messages** in that channel, and a channel holds up to 50 pins. An edited message
 is shown as it is now, and a deleted one leaves the list. Direct messages have
 no pins.
 
-**Pictures and video.** Open a picture to see it full size. Use Left and
+### Pictures and video
+
+Open a picture to see it full size. Use Left and
 Right to browse pictures from that message, + and − to zoom, and the
 percentage button to fit the picture again. Choose **Save** to download
 it or **Close** or Escape to return. Select Play on a video to watch it
@@ -900,14 +910,18 @@ Larger attachments wait for **Load image** or **Load video**. See
 Audio attachments wait for you to choose **Load audio**.
 If this device can’t play a file, download it to use another player.
 
-**GIFs.** Choose **GIF** beside Emoji, search and select a result to preview it.
+### GIFs
+
+Choose **GIF** beside Emoji, search and select a result to preview it.
 Choose **Add to message**, then **Send** when ready. **Remove** keeps your text
 and reply. Escape goes back to the results, then closes the picker. Your
 server sends search terms to Gifbox and delivers the clips. This requires
 permission to attach files and a [configured server](self-hosting.md#optional-gif-search).
 If a GIF disappears from Gifbox, the rest of the message stays readable.
 
-**Links.** Paste a link to see its source in the composer. Sideband waits
+### Links
+
+Paste a link to see its source in the composer. Sideband waits
 until you send the message to look up public information. Choose **Remove
 preview** before sending to keep the link and skip its card for everyone.
 **Undo** restores it. You can also wrap the URL in angle brackets.
@@ -993,7 +1007,9 @@ to hide that card for this session. Its link is written out again. Choose
 **Show link preview** to bring the card back. To see plain links on this computer, turn off **Settings → Privacy →
 Show link previews**. The server may still fetch previews for other readers.
 
-**Files.** Choose **Download** to save a file in **Downloads → Sideband
+### Files
+
+Choose **Download** to save a file in **Downloads → Sideband
 downloads**. Cancel stops a transfer in progress. After saving, choose
 **Show in folder** to find it. **Open** is available for recognized
 documents and media. Only open files you trust. If a file has expired or
@@ -1012,6 +1028,8 @@ in the conversation. Previews close and earlier download links stop
 working. Copies you've already saved on your device are unaffected.
 Admins can review
 [upload storage and retention](self-hosting.md#upload-storage-and-retention).
+
+### Emoji
 
 Type `:` and the start of a name for emoji suggestions. Tab accepts the first
 one. Enter does too once you have typed two or more characters of the name;
@@ -1074,7 +1092,9 @@ While writing, replying or editing, you can also paste a server emoji's
 arrow press, or remove it with Backspace or Delete. Selection, cut, copy
 and undo work across text and emoji. Names inside code stay as typed.
 
-**Reactions** sit under a message, one per emoji with its count; yours are
+### Reactions
+
+Reactions sit under a message, one per emoji with its count; yours are
 highlighted in mint. Click one to add yours or take it back. To add another,
 choose **Add reaction** (the smiley with a plus) when you hover over or focus
 a message, or the same item first in **More actions**, and pick an emoji,
@@ -1087,6 +1107,8 @@ When it refuses a reaction, the reaction goes back and a note in the
 bottom-right corner says why. On a server without reactions none of this
 shows.
 
+### Direct messages
+
 **Direct messages** is just below **Welcome**. Open it to see recent
 conversations on this server without marking them read. Search by name,
 username or group participant, or choose **New message** to start one.
@@ -1098,11 +1120,15 @@ conversations, up to **99+**. A dot means there’s unread activity and the
 count is still unknown. Your own messages don’t count. When you read to the
 end of a conversation, its badge clears across your devices.
 
+### Unread messages
+
 The number on a server’s icon counts messages for you: mentions and unread
 direct messages. A red dot means there are other new messages. The dot at the
 bottom of the icon shows the connection. In Channels, a dot marks new
 messages and a number counts your mentions. A folded category shows the same
 for the channels inside it.
+
+### Reply, edit and delete
 
 Hover over a message or focus it in the history to reveal **Reply**. Open **More actions** (the
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
@@ -1122,10 +1148,14 @@ away about three seconds after you’ve seen both the line and the newest
 message, or as soon as you send one. It waits while Sideband is in the
 background or you’re reading further up. Messages you watch arrive get no line.
 
+### See who is here
+
 Choose **Members** in the conversation header to see the server roster or
 the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
 very narrow window, **Channels** returns to the channel list and server rail.
+
+### Notifications and sounds
 
 Open **Settings → Notifications**. **Room message previews** briefly
 shows new messages when you’re looking at the room with chat closed.
@@ -1164,6 +1194,8 @@ messages. Mentions still show their number.
 notifications and shows your presence as Do not disturb.
 
 Choose **Save settings** to apply changes. **Close** discards unsaved edits.
+
+### Updates
 
 Open **Settings → Updates and build → Release history** to see what changed
 in each desktop release, newest first. Choose a version to read its notes.
