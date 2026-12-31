@@ -730,7 +730,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/webhooks/{webhook_id}/groups/{group_id}/post` | Posts a waiting group now, without a body; requires `MANAGE_SERVER` → `{id}` |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |
 | GET | `/api/v1/moderation/bans?before=&q=` | BAN_MEMBERS; 50-row active ban metadata/capability page, expired/lifted bans omitted |
-| GET | `/api/v1/moderation/devices?user=` | `ADMINISTRATOR`, another member only; `{devices: [{id, addedAt, lastUsedAt, connected}]}` for the active devices. No names, since the server has none |
+| GET | `/api/v1/moderation/devices?user=` | `ADMINISTRATOR`; `{devices: [{id, addedAt, lastUsedAt, connected}]}` for the active devices. No names, since the server has none |
 | GET | `/api/v1/audit-log?before=&limit=&actor=&action=&since=&until=` | Requires `VIEW_AUDIT_LOG` |
 | GET | `/api/v1/invites?before=&limit=` | Invite metadata: managers see all; creators see their own |
 | POST | `/api/v1/channels/{id}/messages` | Bot API (`Authorization: Bot`): `SendMessage` JSON → `{messageId}` |
