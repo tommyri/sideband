@@ -47,7 +47,7 @@ and record the exact build and results below.
 ## Before testing
 
 - Record the desktop alpha tag, commit, macOS and Windows versions, and VPS image tag in the run record below. The release includes a `build-info.json` for each desktop platform. Use the matching versioned Docker image with your existing data volume and port mappings. [Release instructions](release.md#publish-a-matched-alpha)
-- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Add another computer** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-sideband-profile-on-mac-or-windows)
+- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Add another computer** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#profiles-and-devices)
 - For a fresh-profile check, use a separate OS user or a spare test installation. Keep your everyday profile and its Keychain entries intact.
 
 ## Connection help and problem reports

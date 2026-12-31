@@ -27,7 +27,7 @@ export default defineConfig({
           'docs/app',
           { label: 'Get started', items: ['join', 'profiles'].map(app) },
           { label: 'Talk and share', items: ['voice', 'screen-sharing', 'audio', 'push-to-talk'].map(app) },
-          { label: 'Chat', items: ['messages', 'notifications', 'apps'].map(app) },
+          { label: 'Chat', items: ['messages', 'links', 'emoji', 'notifications', 'apps', 'activity'].map(app) },
           { label: 'The app', items: ['display', 'stats', 'shortcuts', 'updates', 'help'].map(app) },
           { label: 'For administrators', items: ['administration', 'channels', 'roles'].map(app) },
         ],
