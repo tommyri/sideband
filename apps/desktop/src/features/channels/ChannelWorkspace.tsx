@@ -22,6 +22,10 @@ import { draftKey, useChatDraft } from '../chat/navigation'
 import { hasUploadDraft } from '../chat/useUploads'
 import { RoomPreview } from './RoomPreview'
 import { MemberAccess } from './memberAccess'
+import { UnreadMark } from './UnreadMark'
+import { marked, unreadIn } from './unread'
+import { usePreferences } from '../notifications/api'
+import { isMuted } from '../notifications/model'
 import { PanelButtons, WorkspacePanel, type PanelKind } from './WorkspacePanel'
 import { PanelDivider } from './PanelDivider'
 import { readPanelWidth } from './panelWidth'
@@ -80,6 +84,7 @@ import { ServerNotices } from '../onboarding/ServerNotices'
 export function ChannelWorkspace({ server }: { server: string }) {
   useStreamPolling(server)
   const view = useVoiceStore((s) => s.views[server])
+  const preferences = usePreferences()
   const selected = useVoiceStore((s) => s.selected[server])
   const select = useVoiceStore((s) => s.select)
   const busy = useVoiceStore((s) => s.busy)
@@ -525,17 +530,22 @@ export function ChannelWorkspace({ server }: { server: string }) {
     connected && view.canCreateInvites && !voiceRoom?.inviteOnly
       ? () => administer('invites')
       : undefined
+  // The folded list still says that something in it is new.
+  const rows = marked(view.channels, (channel) => isMuted(preferences, server, channel))
+  const waiting = !channelsOpen && (unread !== 0 || rows.some((c) => c.unread || c.mentions))
   const channelToggle = (drawer || isCollapsed) && (
     <button
       ref={channelsButton}
       className="button secondary room-channels-toggle"
       aria-label="Channels"
       title="Channels"
+      aria-description={waiting ? 'Unread messages' : undefined}
       aria-controls="channel-tree"
       aria-expanded={channelsOpen}
       onClick={() => toggleChannels(!showChannels)}
     >
       <PanelLeft size={18} aria-hidden="true" />
+      {waiting && <span className="unread-marker" aria-hidden="true" />}
     </button>
   )
   const chat = chatChannel && (
@@ -732,9 +742,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
               <h3 className="channels-label">Channels</h3>
               {/* The native view supplies the visible tree in server order.
                 Categories are top-level and cannot contain other categories. */}
-              {view.channels.map((channel) => {
+              {rows.map((channel) => {
                 if (channel.parentId && collapsed.has(channel.parentId)) return null
                 const participants = participantsByRoom.get(channel.id) ?? []
+                // A folded category speaks for the channels it hides.
+                const folded = collapsed.has(channel.id) && unreadIn(rows, channel.id)
                 const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
                 return (
                   <div
@@ -773,6 +785,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                           className="live-category"
                           {...reorder.source(channel)}
                           aria-expanded={!collapsed.has(channel.id)}
+                          aria-describedby={folded ? 'unread-' + channel.id : undefined}
                           onClick={() =>
                             setCollapsed((old) => {
                               const next = new Set(old)
@@ -783,6 +796,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                           }
                         >
                           <ChevronDown size={16} aria-hidden="true" /> {channel.name}
+                          {folded && <UnreadMark id={'unread-' + channel.id} {...folded} />}
                         </button>
                         {canCreate && (
                           <button
@@ -1004,7 +1018,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
                   resumeDraft={
                     chatBeside && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))
                   }
-                  unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
+                  unread={rows.find((c) => c.id === current?.id)?.unread}
+                  mentions={current?.mentions}
                 >
                   {current?.canManageRoom && !currentDm && (
                     <button
