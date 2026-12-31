@@ -384,17 +384,23 @@ Turn a server off and its members stop seeing it at once.
 
 ### Share the game you’re playing **(unverified)**
 
-On Windows, Sideband can show the game you’re playing from Steam or Epic Games,
-and Minecraft: Java Edition.
+On Windows, Sideband can show the game you’re playing from Steam, Epic Games,
+GOG, Ubisoft Connect, Battle.net or Xbox, and Minecraft: Java Edition.
 This is off until you turn on **Share the game I’m playing** in
 **Settings → Activity**. Sideband looks for the game on your computer and sends
 only its name, exactly as the settings page shows it. Members also see how long
 you’ve been playing. Other programs, folders and window titles never leave your
-computer, and a program Sideband doesn’t recognise shows nothing.
+computer, and a program that isn’t a known game or one you added shows nothing.
 
 An activity you typed is shown instead of the game. **Hide this game**
 hides one title, and **Hidden games** brings it back. The game disappears for
-others within about ten seconds after you close it.
+others within about 20 seconds after you close it.
+
+If Sideband doesn’t find your game, start it and choose **Add a game…** in
+**Settings → Activity**. Pick it from the open programs, then type the name
+others should see. The list of programs and the file names stay on this
+computer. **Remove** under **Games you added** stops showing it. This also works
+for emulators, which then show the one name you typed for every game in them.
 
 These choices stay on this computer, separately for each server and profile.
 If two of your computers are connected, what you typed goes before a game.

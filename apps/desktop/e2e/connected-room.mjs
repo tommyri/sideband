@@ -49,6 +49,8 @@ export function connectRoom(options) {
     // The start of `activity_snapshot`, and the game that is open.
     ownActivity = {},
     openGame = null,
+    // What "Add a game" offers, as { program, name, file }.
+    openPrograms = [],
     gameSince = Date.now() - 42 * 60_000,
     // What a damaged settings file reset, as { audio, shortcuts }.
     settingsReset = {},
@@ -222,12 +224,14 @@ export function connectRoom(options) {
     recent: [],
     ...ownActivity,
   }
+  const playing = () => {
+    const name = activity.addedGames.at(-1)?.name ?? openGame
+    return name && { name, since: gameSince }
+  }
   const activityChanged = () => {
     const { shareGames, hiddenGames, custom, servers } = activity
-    activity.game =
-      shareGames && openGame && !hiddenGames.includes(openGame)
-        ? { name: openGame, since: gameSince }
-        : null
+    const open = playing()
+    activity.game = shareGames && open && !hiddenGames.includes(open.name) ? open : null
     const shown = servers.includes(server.id)
     const game = shown && !custom ? activity.game : null
     members = members.map((member) =>
@@ -1110,7 +1114,15 @@ export function connectRoom(options) {
           if (args.show) activity.servers.push(args.server)
           return activityChanged()
         case 'find_game':
-          return openGame && { name: openGame, since: gameSince }
+          return playing()
+        case 'open_programs':
+          return structuredClone(openPrograms)
+        case 'add_game':
+          activity.addedGames.push({ name: args.name, program: args.program })
+          return activityChanged()
+        case 'remove_game':
+          activity.addedGames = activity.addedGames.filter((g) => g.program !== args.program)
+          return activityChanged()
         case 'share_games':
           activity.shareGames = args.share
           return activityChanged()

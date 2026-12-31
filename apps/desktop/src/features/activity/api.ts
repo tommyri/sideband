@@ -10,6 +10,13 @@ export interface Game {
   since: number
 }
 
+/** A program for the member to pick as a game. */
+export interface OpenProgram {
+  program: string
+  name: string
+  file: string
+}
+
 /** What this computer shows about its member, and where. */
 export interface OwnActivityView {
   custom: { text: string; clears: Clears; until: number | null } | null
@@ -51,6 +58,10 @@ export const shareGames = (share: boolean, game: Game | null = null) =>
   run('share_games', { share, game })
 /** The game being played, without showing it to anyone. */
 export const findGame = () => invokeBridge<Game | null>('find_game')
+
+export const openPrograms = () => invokeBridge<OpenProgram[]>('open_programs')
+export const addGame = (name: string, program: string) => run('add_game', { name, program })
+export const removeGame = (program: string) => run('remove_game', { program })
 
 /** Current for as long as something shows it. */
 export function useOwnActivity() {
